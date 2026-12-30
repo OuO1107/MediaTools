@@ -3,9 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Numerics;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Core;
@@ -99,10 +96,90 @@ public sealed class PhotoLayoutExportBatch
 
 public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
 {
+    private sealed class SummaryRequest { public string[] Sources { get; set; } = []; }
+    private sealed class SummaryResponse { public string? Summary { get; set; } public string FullTooltip { get; set; } = string.Empty; }
+    private sealed class OutputDirectoryRequest
+    {
+        public string OutputDirectory { get; set; } = string.Empty;
+        public string[] Sources { get; set; } = [];
+    }
+    private sealed class OutputDirectoryResponse { public string? Directory { get; set; } }
+    private sealed class PrintHintRequest
+    {
+        public int ActiveCount { get; set; }
+        public BoundsWire Bounds { get; set; } = new();
+        public int Ppi { get; set; }
+    }
+    private sealed class TextResponse { public string Text { get; set; } = string.Empty; }
+    private sealed class GridDimensionRequest
+    {
+        public int Rows { get; set; }
+        public int Columns { get; set; }
+        public bool ChangeRows { get; set; }
+        public int Value { get; set; }
+        public int ActiveCount { get; set; }
+    }
+    private sealed class GridDimensionResponse { public int Rows { get; set; } public int Columns { get; set; } }
+    private sealed class MoveIndexRequest { public int From { get; set; } public int Slot { get; set; } public int Count { get; set; } }
+    private sealed class MoveIndexResponse { public bool Valid { get; set; } public int To { get; set; } }
+    private sealed class ImportPlanRequest
+    {
+        public string[] Inputs { get; set; } = [];
+        public string[] KnownSources { get; set; } = [];
+        public string[] Extensions { get; set; } = [];
+    }
+    private sealed class ImportPlanResponse { public string[] Files { get; set; } = []; public string[] Candidates { get; set; } = []; }
+    private sealed class CaptureUndoRequest
+    {
+        public ModeStateWire Layout { get; set; } = new();
+        public PhotoWire[] Photos { get; set; } = [];
+    }
+    private sealed class SnapshotResponse { public string Snapshot { get; set; } = string.Empty; }
+    private sealed class RecordUndoRequest
+    {
+        public string[] Undo { get; set; } = [];
+        public string[] Redo { get; set; } = [];
+        public string Snapshot { get; set; } = string.Empty;
+    }
+    private sealed class ApplyHistoryRequest
+    {
+        public string[] Undo { get; set; } = [];
+        public string[] Redo { get; set; } = [];
+        public bool IsUndo { get; set; }
+        public string CurrentSnapshot { get; set; } = string.Empty;
+    }
+    private sealed class HistoryResponse
+    {
+        public bool Applied { get; set; }
+        public ModeStateWire? RestoredLayout { get; set; }
+        public PhotoResult[]? RestoredPhotos { get; set; }
+        public string[] Undo { get; set; } = [];
+        public string[] Redo { get; set; } = [];
+    }
+    private sealed class PrepareRequest
+    {
+        public PhotoWire[] Landscape { get; set; } = [];
+        public PhotoWire[] Portrait { get; set; } = [];
+        public ModeStateWire Layout { get; set; } = new();
+        public int OutputWidth { get; set; }
+        public PhotoWatermarkWire? Watermark { get; set; }
+    }
+    private sealed class PreparedJobDto
+    {
+        public string Key { get; set; } = string.Empty;
+        public PhotoResult[] Photos { get; set; } = [];
+        public BoundsResult Bounds { get; set; } = new();
+        public double PixelsPerUnit { get; set; }
+    }
+    private sealed class PrepareResponse
+    {
+        public PreparedJobDto[] Jobs { get; set; } = [];
+        public PhotoWatermarkResult? Watermark { get; set; }
+    }
+
     private const int MaximumHistoryItems = 80;
     public static IReadOnlyList<string> ImageExtensions { get; } = Array.AsReadOnly(new[]
         { ".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".heif" });
-    private static readonly Regex NaturalParts = new(@"(\d+)", RegexOptions.CultureInvariant);
 
     private sealed class Tile(PhotoLayoutPhoto photo) : IPhotoLayoutTile
     {
@@ -123,7 +200,6 @@ public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
         public double RotationDegrees => PhotoLayoutEngine.NormalizeRotation(Photo.RotationDegrees);
     }
 
-    private sealed record Snapshot(PhotoLayoutModeState Layout, PhotoLayoutPhoto[] Photos);
     private readonly List<Tile> _landscape = [];
     private readonly List<Tile> _portrait = [];
     private readonly List<string> _undoHistory = [];
@@ -205,29 +281,34 @@ public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
 
     public string? GetImportDirectorySummary(out string fullTooltip)
     {
-        string[] dirs = AllPhotos.Select(photo => Path.GetDirectoryName(photo.SourcePath) ?? string.Empty)
-            .Where(dir => !string.IsNullOrWhiteSpace(dir)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        fullTooltip = string.Join(Environment.NewLine, dirs);
-        return dirs.Length == 0 ? null : dirs.Length == 1 ? dirs[0] : $"{dirs[0]} 等 {dirs.Length} 个目录";
+        SummaryResponse response = PhotoNativeBridge.Execute<SummaryRequest, SummaryResponse>(
+            "photo.layout.workspace.import-summary",
+            new SummaryRequest { Sources = AllPhotos.Select(photo => photo.SourcePath).ToArray() });
+        fullTooltip = response.FullTooltip ?? string.Empty;
+        return response.Summary;
     }
 
     public string? GetOutputDirectory()
     {
-        if (!string.IsNullOrWhiteSpace(_settings.OutputDirectory)) return _settings.OutputDirectory;
-        string? source = StoredPhotos.FirstOrDefault()?.SourcePath;
-        return string.IsNullOrWhiteSpace(source) ? null
-            : Path.Combine(Path.GetDirectoryName(source) ?? string.Empty, "拼版输出");
+        OutputDirectoryResponse response = PhotoNativeBridge.Execute<OutputDirectoryRequest, OutputDirectoryResponse>(
+            "photo.layout.workspace.output-directory", new OutputDirectoryRequest
+            {
+                OutputDirectory = _settings.OutputDirectory,
+                Sources = StoredPhotos.Select(photo => photo.SourcePath).ToArray()
+            });
+        return response.Directory;
     }
 
     public string GetPrintSizeHint(PhotoLayoutBounds bounds)
     {
-        if (Active.Count == 0) return string.Empty;
-        double maxScale = Math.Min(16000 / bounds.Width, 16000 / bounds.Height);
-        maxScale = Math.Min(maxScale, Math.Sqrt(40_000_000 / (bounds.Width * bounds.Height)));
-        double scale = Math.Min(1, maxScale);
-        int width = Math.Max(1, (int)Math.Round(bounds.Width * scale));
-        int height = Math.Max(1, (int)Math.Round(bounds.Height * scale));
-        return $"预计 {width} × {height} px · {width / (double)_settings.Ppi:0.##} × {height / (double)_settings.Ppi:0.##} 英寸";
+        TextResponse response = PhotoNativeBridge.Execute<PrintHintRequest, TextResponse>(
+            "photo.layout.workspace.print-hint", new PrintHintRequest
+            {
+                ActiveCount = Active.Count,
+                Bounds = BoundsWire.From(bounds),
+                Ppi = _settings.Ppi
+            });
+        return response.Text ?? string.Empty;
     }
 
     public PhotoLayoutBounds CalculateLayout() => PhotoLayoutBatchPlanner.ApplyLayout(Active.Select(tile => tile.Photo).ToArray(), Options);
@@ -235,15 +316,16 @@ public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
 
     public PhotoLayoutModeState WithGridDimension(bool changeRows, int value)
     {
-        // 单独改一边时，另一边随张数自动计算。两边都指定时保留能装下所有照片的组合。
-        int rows = changeRows ? value : Layout.Rows;
-        int columns = changeRows ? Layout.Columns : value;
-        if (rows * columns < Active.Count)
-        {
-            if (changeRows) columns = 0;
-            else rows = 0;
-        }
-        return Layout with { Rows = rows, Columns = columns };
+        GridDimensionResponse response = PhotoNativeBridge.Execute<GridDimensionRequest, GridDimensionResponse>(
+            "photo.layout.workspace.grid-dimension", new GridDimensionRequest
+            {
+                Rows = Layout.Rows,
+                Columns = Layout.Columns,
+                ChangeRows = changeRows,
+                Value = value,
+                ActiveCount = Active.Count
+            });
+        return Layout with { Rows = response.Rows, Columns = response.Columns };
     }
 
     public bool ChangeLayout(PhotoLayoutModeState next)
@@ -268,38 +350,65 @@ public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
         Layout = Layout with { Rows = 0, Columns = 0 };
     }
 
-    public string CaptureUndo() => JsonSerializer.Serialize(new Snapshot(Layout, StoredPhotos.ToArray()));
+    public string CaptureUndo()
+        => PhotoNativeBridge.Execute<CaptureUndoRequest, SnapshotResponse>(
+            "photo.layout.workspace.capture-undo", new CaptureUndoRequest
+            {
+                Layout = ModeStateWire.From(Layout),
+                Photos = StoredPhotos.Select(PhotoWire.From).ToArray()
+            }).Snapshot;
 
     public void RecordUndo(string snapshot)
     {
-        if (string.IsNullOrWhiteSpace(snapshot)) return;
-        _undoHistory.Add(snapshot);
-        if (_undoHistory.Count > MaximumHistoryItems) _undoHistory.RemoveAt(0);
-        _redoHistory.Clear();
+        HistoryResponse response = PhotoNativeBridge.Execute<RecordUndoRequest, HistoryResponse>(
+            "photo.layout.workspace.record-undo", new RecordUndoRequest
+            {
+                Undo = _undoHistory.ToArray(),
+                Redo = _redoHistory.ToArray(),
+                Snapshot = snapshot ?? string.Empty
+            });
+        ReplaceHistory(response);
     }
 
     public bool ApplyHistory(bool undo)
     {
-        List<string> from = undo ? _undoHistory : _redoHistory;
-        List<string> to = undo ? _redoHistory : _undoHistory;
-        if (from.Count == 0) return false;
-        Snapshot? restored = JsonSerializer.Deserialize<Snapshot>(from[^1]);
-        if (restored is null) return false;
-        to.Add(CaptureUndo());
-        from.RemoveAt(from.Count - 1);
-        Layout = restored.Layout;
-        SetPhotos(restored.Photos);
+        HistoryResponse response = PhotoNativeBridge.Execute<ApplyHistoryRequest, HistoryResponse>(
+            "photo.layout.workspace.apply-history", new ApplyHistoryRequest
+            {
+                Undo = _undoHistory.ToArray(),
+                Redo = _redoHistory.ToArray(),
+                IsUndo = undo,
+                CurrentSnapshot = CaptureUndo()
+            });
+        if (!response.Applied || response.RestoredLayout is null) return false;
+        ReplaceHistory(response);
+        Layout = response.RestoredLayout.ToState();
+        SetPhotos((response.RestoredPhotos ?? []).Select(PhotoResult.ToPhoto));
         return true;
+    }
+
+    private void ReplaceHistory(HistoryResponse response)
+    {
+        _undoHistory.Clear();
+        _undoHistory.AddRange(response.Undo ?? []);
+        _redoHistory.Clear();
+        _redoHistory.AddRange(response.Redo ?? []);
     }
 
     public bool MovePhoto(IPhotoLayoutTile photo, int slot)
     {
         int from = photo is Tile tile ? Active.IndexOf(tile) : -1;
-        int to = slot > from ? slot - 1 : slot;
-        if (from < 0 || to == from || to < 0 || to >= Active.Count) return false;
+        MoveIndexResponse response = PhotoNativeBridge.Execute<MoveIndexRequest, MoveIndexResponse>(
+            "photo.layout.workspace.move-index", new MoveIndexRequest
+            {
+                From = from,
+                Slot = slot,
+                Count = Active.Count
+            });
+        if (!response.Valid) return false;
         Tile moved = Active[from];
         Active.RemoveAt(from);
-        Active.Insert(to, moved);
+        Active.Insert(response.To, moved);
         return true;
     }
 
@@ -346,11 +455,17 @@ public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
         string[] inputs = paths.ToArray();
         if (AppPaths.IsTestIsolationEnabled && inputs.Any(path => !AppPaths.IsPathWithinTestRoot(path)))
             return new(false, "隔离模式未接收测试目录外的照片或文件夹。");
-        string[] files = await Task.Run(() => ExpandPhotoPaths(inputs).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
-        var known = StoredPhotos.Select(photo => photo.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        ImportPlanResponse plan = PhotoNativeBridge.Execute<ImportPlanRequest, ImportPlanResponse>(
+            "photo.layout.workspace.import-plan", new ImportPlanRequest
+            {
+                Inputs = inputs,
+                KnownSources = StoredPhotos.Select(photo => photo.SourcePath).ToArray(),
+                Extensions = ImageExtensions.ToArray()
+            });
+        string[] files = plan.Files ?? [];
         var additions = new List<PhotoLayoutPhoto>();
         int skipped = 0;
-        foreach (string path in files.Where(path => !known.Contains(path)).OrderBy(Path.GetFileName, NaturalPathComparer.Instance))
+        foreach (string path in plan.Candidates ?? [])
         {
             try
             {
@@ -385,21 +500,25 @@ public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
 
     public PhotoLayoutExportBatch PrepareExport()
     {
-        PhotoLayoutOptions options = Options;
-        var jobs = new List<PhotoLayoutGroup>();
-        foreach (var group in new[] { _landscape, _portrait })
+        PrepareResponse response = PhotoNativeBridge.Execute<PrepareRequest, PrepareResponse>(
+            "photo.layout.workspace.prepare-export", new PrepareRequest
+            {
+                Landscape = _landscape.Select(tile => PhotoWire.From(tile.Photo)).ToArray(),
+                Portrait = _portrait.Select(tile => PhotoWire.From(tile.Photo)).ToArray(),
+                Layout = ModeStateWire.From(Layout),
+                OutputWidth = _settings.OutputWidth,
+                Watermark = PhotoWatermarkWire.From(_watermark)
+            });
+        var jobs = new List<PhotoLayoutGroup>(response.Jobs.Length);
+        foreach (PreparedJobDto job in response.Jobs)
         {
-            if (group.Count == 0) continue;
-            var copies = group.Select(tile => tile.Photo.CopyForExport(options.Mode)).ToArray();
-            var bounds = PhotoLayoutBatchPlanner.ApplyLayout(copies, options);
-            jobs.Add(new PhotoLayoutGroup(copies[0].Id, copies, bounds) { PixelsPerUnit = 1 });
+            PhotoLayoutPhoto[] photos = (job.Photos ?? []).Select(PhotoResult.ToPhoto).ToArray();
+            Guid key = string.IsNullOrEmpty(job.Key) ? Guid.Empty : Guid.Parse(job.Key);
+            jobs.Add(new PhotoLayoutGroup(key, photos, job.Bounds.ToBounds()) { PixelsPerUnit = job.PixelsPerUnit });
         }
-        PhotoLayoutWatermark? watermark = null;
-        if (_watermark.TopEnabled || _watermark.BottomEnabled)
-        {
-            watermark = _watermark.Copy();
-            watermark.Normalize();
-        }
+        PhotoLayoutWatermark? watermark = response.Watermark is null
+            ? null
+            : PhotoWatermarkResult.ToWatermark(response.Watermark);
         return new(jobs, watermark);
     }
 
@@ -415,45 +534,5 @@ public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
         foreach (PhotoLayoutPhoto photo in photos)
             (IsPortrait(photo) ? _portrait : _landscape).Add(new Tile(photo));
         if (!HasBoth) Layout = Layout with { Portrait = _portrait.Count > 0 };
-    }
-
-    private static IEnumerable<string> ExpandPhotoPaths(IEnumerable<string> paths)
-    {
-        var result = new List<string>();
-        foreach (string path in paths.Where(value => !string.IsNullOrWhiteSpace(value)))
-        {
-            if (Directory.Exists(path))
-            {
-                foreach (string file in Directory.EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly))
-                    if (IsPhotoPath(file)) result.Add(Path.GetFullPath(file));
-            }
-            else if (File.Exists(path) && IsPhotoPath(path)) result.Add(Path.GetFullPath(path));
-        }
-        return result;
-    }
-
-    private static bool IsPhotoPath(string path) => ImageExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
-
-    private sealed class NaturalPathComparer : IComparer<string?>
-    {
-        internal static NaturalPathComparer Instance { get; } = new();
-
-        public int Compare(string? left, string? right)
-        {
-            if (ReferenceEquals(left, right)) return 0;
-            if (left is null) return -1;
-            if (right is null) return 1;
-            string[] a = NaturalParts.Split(Path.GetFileName(left));
-            string[] b = NaturalParts.Split(Path.GetFileName(right));
-            for (int index = 0; index < Math.Min(a.Length, b.Length); index++)
-            {
-                bool aNumber = BigInteger.TryParse(a[index], out BigInteger aValue);
-                bool bNumber = BigInteger.TryParse(b[index], out BigInteger bValue);
-                int comparison = aNumber && bNumber ? aValue.CompareTo(bValue)
-                    : StringComparer.OrdinalIgnoreCase.Compare(a[index], b[index]);
-                if (comparison != 0) return comparison;
-            }
-            return a.Length.CompareTo(b.Length);
-        }
     }
 }

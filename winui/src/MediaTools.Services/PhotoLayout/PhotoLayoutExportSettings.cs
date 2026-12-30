@@ -11,6 +11,9 @@ public enum PhotoLayoutExportFormat
 
 public sealed class PhotoLayoutExportSettings
 {
+    private sealed class MaxBytesRequest { public string Megabytes { get; set; } = "0"; }
+    private sealed class MaxBytesResponse { public long Bytes { get; set; } }
+
     public PhotoLayoutExportFormat Format { get; set; } = PhotoLayoutExportFormat.Jpeg;
     public double MaximumFileSizeMegabytes { get; set; } = 3;
     public int Ppi { get; set; } = 300;
@@ -20,27 +23,31 @@ public sealed class PhotoLayoutExportSettings
     public string OutputDirectory { get; set; } = string.Empty;
     public bool OpenOutputFolder { get; set; }
 
-    public long GetMaximumFileBytes() => checked((long)Math.Round(MaximumFileSizeMegabytes * 1024 * 1024));
+    public long GetMaximumFileBytes()
+    {
+        MaxBytesResponse response = PhotoNativeBridge.Execute<MaxBytesRequest, MaxBytesResponse>(
+            "photo.layout.settings.max-bytes",
+            new MaxBytesRequest { Megabytes = PhotoNativeBridge.D(MaximumFileSizeMegabytes) });
+        return response.Bytes;
+    }
 
     public (byte Blue, byte Green, byte Red) GetBackgroundColor()
     {
-        Normalize();
-        return (
-            Convert.ToByte(BackgroundColorHex.Substring(5, 2), 16),
-            Convert.ToByte(BackgroundColorHex.Substring(3, 2), 16),
-            Convert.ToByte(BackgroundColorHex.Substring(1, 2), 16));
+        ExportSettingsResult normalized = NormalizeCore();
+        return (normalized.BackgroundB, normalized.BackgroundG, normalized.BackgroundR);
     }
 
     public void Normalize()
     {
-        if (!Enum.IsDefined(Format)) Format = PhotoLayoutExportFormat.Jpeg;
-        MaximumFileSizeMegabytes = double.IsFinite(MaximumFileSizeMegabytes)
-            ? Math.Clamp(MaximumFileSizeMegabytes, 0.1, 100)
-            : 3;
-        Ppi = Math.Clamp(Ppi, 1, 2400);
-        OutputWidth = Math.Clamp(OutputWidth, 0, 16000);
-        BackgroundColorHex = IsHexColor(BackgroundColorHex) ? BackgroundColorHex.ToUpperInvariant() : "#000000";
-        OutputDirectory = OutputDirectory?.Trim() ?? string.Empty;
+        NormalizeCore();
+    }
+
+    private ExportSettingsResult NormalizeCore()
+    {
+        ExportSettingsResult result = PhotoNativeBridge.Execute<ExportSettingsWire, ExportSettingsResult>(
+            "photo.layout.settings.normalize", ExportSettingsWire.From(this));
+        result.ApplyTo(this);
+        return result;
     }
 
     public PhotoLayoutExportSettings Copy() => new()
@@ -54,14 +61,6 @@ public sealed class PhotoLayoutExportSettings
         OutputDirectory = OutputDirectory,
         OpenOutputFolder = OpenOutputFolder
     };
-
-    private static bool IsHexColor(string? value)
-    {
-        if (value is null || value.Length != 7 || value[0] != '#') return false;
-        for (int index = 1; index < value.Length; index++)
-            if (!Uri.IsHexDigit(value[index])) return false;
-        return true;
-    }
 }
 
 public sealed record PhotoLayoutBackendBounds(double Left, double Top, double Width, double Height);

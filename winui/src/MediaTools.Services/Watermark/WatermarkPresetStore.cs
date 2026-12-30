@@ -1,52 +1,148 @@
 #nullable enable
 using System;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Core;
+using MediaTools.Services.PhotoLayout;
 
 namespace MediaTools.Services.Watermark;
 
 public static class WatermarkPresetStore
 {
-    private static string Folder(Guid id) => Path.Combine(AppPaths.IsTestIsolationEnabled
-        ? Path.Combine(AppPaths.TestRoot, "Local") : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MediaTools", "Watermarks", id.ToString("N"));
+    private sealed class NameRequest { public string? Name { get; set; } }
+    private sealed class BoolResponse { public bool Value { get; set; } }
+    private sealed class FilePathRequest
+    {
+        public WatermarkPresetWire Preset { get; set; } = new();
+        public bool Portrait { get; set; }
+        public string BaseRoot { get; set; } = string.Empty;
+    }
+    private sealed class FilePathResponse { public string Path { get; set; } = string.Empty; }
+    private sealed class SelectValidateRequest { public string Path { get; set; } = string.Empty; }
+    private sealed class SelectPathResponse { public string FileName { get; set; } = string.Empty; }
+    private sealed class SlotSelectedRequest
+    {
+        public WatermarkSlotWire Slot { get; set; } = new();
+        public string Path { get; set; } = string.Empty;
+        public int Width { get; set; }
+        public int Height { get; set; }
+    }
+    private sealed class SlotResponse { public WatermarkSlotResult Slot { get; set; } = new(); }
+    private sealed class CachePlanRequest
+    {
+        public WatermarkPresetWire Draft { get; set; } = new();
+        public string Name { get; set; } = string.Empty;
+        public string BaseRoot { get; set; } = string.Empty;
+    }
+    private sealed class CachePlanResponse
+    {
+        public WatermarkPresetResult Saved { get; set; } = new();
+        public string LandscapePath { get; set; } = string.Empty;
+        public string PortraitPath { get; set; } = string.Empty;
+    }
+    private sealed class ImportBeginRequest
+    {
+        public string PresetId { get; set; } = string.Empty;
+        public string BaseRoot { get; set; } = string.Empty;
+        public string SourcePath { get; set; } = string.Empty;
+    }
+    private sealed class ImportBeginResponse
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Destination { get; set; } = string.Empty;
+        public string Temporary { get; set; } = string.Empty;
+    }
+    private sealed class ImportCommitRequest { public string Temporary { get; set; } = string.Empty; public string Destination { get; set; } = string.Empty; }
+    private sealed class ImportCleanupRequest { public string Temporary { get; set; } = string.Empty; }
+    private sealed class RemoveCacheRequest
+    {
+        public WatermarkPresetWire Preset { get; set; } = new();
+        public string BaseRoot { get; set; } = string.Empty;
+    }
 
-    internal static bool ValidName(string? name) => name is { Length: 36 } && name.EndsWith(".png", StringComparison.Ordinal)
-        && Guid.TryParseExact(name[..32], "N", out _);
+    internal static string BaseRoot => Path.Combine(AppPaths.IsTestIsolationEnabled
+        ? Path.Combine(AppPaths.TestRoot, "Local") : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "MediaTools", "Watermarks");
+
+    internal static bool ValidName(string? name)
+    {
+        BoolResponse response = PhotoNativeBridge.Execute<NameRequest, BoolResponse>(
+            "photo.watermark.preset.valid-name", new NameRequest { Name = name });
+        return response.Value;
+    }
 
     public static string FilePath(WatermarkPreset preset, bool portrait)
     {
-        var slot = preset.Slot(portrait);
-        if (slot.PendingPath != null) return slot.PendingPath;
-        var file = slot.CachedFileName;
-        return ValidName(file) ? Path.Combine(Folder(preset.Id), file) : "";
+        FilePathResponse response = PhotoNativeBridge.Execute<FilePathRequest, FilePathResponse>(
+            "photo.watermark.preset.file-path", new FilePathRequest
+            {
+                Preset = WatermarkNativeMapping.From(preset),
+                Portrait = portrait,
+                BaseRoot = BaseRoot
+            });
+        return response.Path ?? string.Empty;
     }
 
-    public static bool IsReady(WatermarkPreset preset, bool portrait) => File.Exists(FilePath(preset, portrait));
+    public static bool IsReady(WatermarkPreset preset, bool portrait)
+    {
+        BoolResponse response = PhotoNativeBridge.Execute<FilePathRequest, BoolResponse>(
+            "photo.watermark.preset.ready", new FilePathRequest
+            {
+                Preset = WatermarkNativeMapping.From(preset),
+                Portrait = portrait,
+                BaseRoot = BaseRoot
+            });
+        return response.Value;
+    }
 
     public static async Task<WatermarkSlot> SelectAsync(WatermarkSlot slot, string path,
         Func<string, CancellationToken, Task<(int Width, int Height)>> validate, CancellationToken token)
     {
-        if (!string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("请选择带透明区域的 PNG 水印。");
+        try
+        {
+            PhotoNativeBridge.Execute<SelectValidateRequest, SelectPathResponse>(
+                "photo.watermark.preset.select-validate", new SelectValidateRequest { Path = path });
+        }
+        catch (PhotoNativeException error)
+        {
+            throw new InvalidDataException(error.Message, error);
+        }
         var size = await validate(path, token).ConfigureAwait(false);
-        return slot with { PendingPath = path, CachedFileName = "", OriginalFileName = Path.GetFileName(path),
-            Width = size.Width, Height = size.Height };
+        SlotResponse response = PhotoNativeBridge.Execute<SlotSelectedRequest, SlotResponse>(
+            "photo.watermark.preset.slot-selected", new SlotSelectedRequest
+            {
+                Slot = WatermarkNativeMapping.From(slot),
+                Path = path,
+                Width = size.Width,
+                Height = size.Height
+            });
+        return WatermarkNativeMapping.ToSlot(WatermarkNativeMapping.ToWire(response.Slot));
     }
 
     public static async Task<WatermarkPreset> CacheCopyAsync(WatermarkPreset draft, string name,
         Func<string, CancellationToken, Task<(int Width, int Height)>> validate, CancellationToken token)
     {
-        if (!IsReady(draft, false) || !IsReady(draft, true))
-            throw new InvalidOperationException("请先配齐横版和竖版水印。");
-        var saved = draft.Copy() with { Id = Guid.NewGuid(), Name = name };
+        CachePlanResponse plan;
         try
         {
-            saved.LandscapeSlot = await ImportAsync(saved, false, FilePath(draft, false), validate, token).ConfigureAwait(false);
-            saved.PortraitSlot = await ImportAsync(saved, true, FilePath(draft, true), validate, token).ConfigureAwait(false);
+            plan = PhotoNativeBridge.Execute<CachePlanRequest, CachePlanResponse>(
+                "photo.watermark.preset.cache-plan", new CachePlanRequest
+                {
+                    Draft = WatermarkNativeMapping.From(draft),
+                    Name = name,
+                    BaseRoot = BaseRoot
+                });
+        }
+        catch (PhotoNativeException error)
+        {
+            throw new InvalidOperationException(error.Message, error);
+        }
+        WatermarkPreset saved = WatermarkNativeMapping.ToPreset(WatermarkNativeMapping.ToWire(plan.Saved));
+        try
+        {
+            saved.LandscapeSlot = await ImportAsync(saved, false, plan.LandscapePath, validate, token).ConfigureAwait(false);
+            saved.PortraitSlot = await ImportAsync(saved, true, plan.PortraitPath, validate, token).ConfigureAwait(false);
             return saved;
         }
         catch
@@ -59,37 +155,74 @@ public static class WatermarkPresetStore
     private static async Task<WatermarkSlot> ImportAsync(WatermarkPreset preset, bool portrait, string path,
         Func<string, CancellationToken, Task<(int Width, int Height)>> validate, CancellationToken token)
     {
-        string folder = Folder(preset.Id);
-        Directory.CreateDirectory(folder);
-        string name = Guid.NewGuid().ToString("N") + ".png";
-        string destination = Path.Combine(folder, name);
-        string temp = destination + ".part";
+        ImportBeginResponse begin;
         try
         {
-            await using (var input = File.OpenRead(path))
-            await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                await input.CopyToAsync(output, token).ConfigureAwait(false);
-            var size = await validate(temp, token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            File.Move(temp, destination);
-            return preset.Slot(portrait) with { PendingPath = null, CachedFileName = name,
-                Width = size.Width, Height = size.Height };
+            begin = PhotoNativeBridge.Execute<ImportBeginRequest, ImportBeginResponse>(
+                "photo.watermark.preset.import-begin", new ImportBeginRequest
+                {
+                    PresetId = preset.Id.ToString(),
+                    BaseRoot = BaseRoot,
+                    SourcePath = path
+                });
         }
-        finally { File.Delete(temp); }
+        catch (PhotoNativeException error)
+        {
+            throw new IOException(error.Message, error);
+        }
+        try
+        {
+            var size = await validate(begin.Temporary, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                PhotoNativeBridge.Execute<ImportCommitRequest, NativeEmptyResponse>(
+                    "photo.watermark.preset.import-commit", new ImportCommitRequest
+                    {
+                        Temporary = begin.Temporary,
+                        Destination = begin.Destination
+                    });
+            }
+            catch (PhotoNativeException error)
+            {
+                throw new IOException(error.Message, error);
+            }
+            return preset.Slot(portrait) with
+            {
+                PendingPath = null,
+                CachedFileName = begin.Name,
+                Width = size.Width,
+                Height = size.Height
+            };
+        }
+        finally
+        {
+            try
+            {
+                PhotoNativeBridge.Execute<ImportCleanupRequest, NativeEmptyResponse>(
+                    "photo.watermark.preset.import-cleanup", new ImportCleanupRequest { Temporary = begin.Temporary });
+            }
+            catch (PhotoNativeException error)
+            {
+                throw new IOException(error.Message, error);
+            }
+        }
     }
 
     public static void RemoveCache(WatermarkPreset preset)
     {
-        RemoveCache(preset.Id, preset.LandscapeSlot);
-        RemoveCache(preset.Id, preset.PortraitSlot);
-    }
-
-    private static void RemoveCache(Guid id, WatermarkSlot slot)
-    {
-        if (!ValidName(slot.CachedFileName)) return;
-        string folder = Folder(id);
-        if (!Directory.Exists(folder) || (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) return;
-        File.Delete(Path.Combine(folder, slot.CachedFileName));
-        if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+        try
+        {
+            PhotoNativeBridge.Execute<RemoveCacheRequest, NativeEmptyResponse>(
+                "photo.watermark.preset.remove-cache", new RemoveCacheRequest
+                {
+                    Preset = WatermarkNativeMapping.From(preset),
+                    BaseRoot = BaseRoot
+                });
+        }
+        catch (PhotoNativeException error)
+        {
+            throw new IOException(error.Message, error);
+        }
     }
 }

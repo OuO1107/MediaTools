@@ -18,15 +18,12 @@ public sealed class PhotoLayoutWatermark
 
     public void Normalize()
     {
-        SourcePath = SourcePath?.Trim() ?? string.Empty;
-        SplitRatio = double.IsFinite(SplitRatio) ? Math.Clamp(SplitRatio, 0.05, 0.95) : 0.5;
-        WidthPercent = double.IsFinite(WidthPercent) ? Math.Clamp(WidthPercent, 5, 100) : 100;
-        TopXPercent = double.IsFinite(TopXPercent) ? Math.Clamp(TopXPercent, 0, 100) : 50;
-        TopYPercent = double.IsFinite(TopYPercent) ? Math.Clamp(TopYPercent, 0, 100) : 0;
-        BottomXPercent = double.IsFinite(BottomXPercent) ? Math.Clamp(BottomXPercent, 0, 100) : 50;
-        BottomYPercent = double.IsFinite(BottomYPercent) ? Math.Clamp(BottomYPercent, 0, 100) : 100;
-        Opacity = double.IsFinite(Opacity) ? Math.Clamp(Opacity, 0, 1) : 1;
+        PhotoWatermarkResult normalized = PhotoNativeBridge.Execute<PhotoWatermarkWire, PhotoWatermarkResult>(
+            "photo.layout.watermark.normalize", PhotoWatermarkWire.From(this));
+        PhotoWatermarkResult.Apply(normalized, this);
     }
+
+    internal PhotoWatermarkWire ToWire() => PhotoWatermarkWire.From(this);
 
     public PhotoLayoutWatermark Copy() => new()
     {

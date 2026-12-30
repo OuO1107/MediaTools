@@ -1,8 +1,8 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using MediaTools.Core;
 using MediaTools.Core.Logging;
 
@@ -10,7 +10,42 @@ namespace MediaTools.Services.PhotoLayout;
 
 internal sealed class PhotoLayoutStateStore
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private sealed class StatePathsRequest { public string Directory { get; set; } = string.Empty; }
+    private sealed class StatePathsResponse
+    {
+        public string StatePath { get; set; } = string.Empty;
+        public string WatermarkStatePath { get; set; } = string.Empty;
+        public string ExportSettingsPath { get; set; } = string.Empty;
+        public string OrientationStatePath { get; set; } = string.Empty;
+    }
+    private sealed class PathRequest { public string Path { get; set; } = string.Empty; }
+    private sealed class LayoutResponse { public ModeStateWire State { get; set; } = new(); public string Warning { get; set; } = string.Empty; }
+    private sealed class PhotosResponse { public PhotoResult[] Photos { get; set; } = []; public string Warning { get; set; } = string.Empty; }
+    private sealed class WatermarkResponse { public PhotoWatermarkResult Watermark { get; set; } = new(); public string Warning { get; set; } = string.Empty; }
+    private sealed class ExportSettingsResponse { public ExportSettingsResult Settings { get; set; } = new(); public string Warning { get; set; } = string.Empty; }
+    private sealed class SaveCanvasRequest
+    {
+        public string StatePath { get; set; } = string.Empty;
+        public string OrientationPath { get; set; } = string.Empty;
+        public PhotoWire[] Photos { get; set; } = [];
+        public ModeStateWire Layout { get; set; } = new();
+        public string? TestRoot { get; set; }
+    }
+    private sealed class SaveWatermarkRequest
+    {
+        public string Path { get; set; } = string.Empty;
+        public PhotoWatermarkWire Watermark { get; set; } = new();
+        public string? TestRoot { get; set; }
+    }
+    private sealed class SaveWatermarkResponse { public PhotoWatermarkResult Watermark { get; set; } = new(); }
+    private sealed class SaveExportSettingsRequest
+    {
+        public string Path { get; set; } = string.Empty;
+        public ExportSettingsWire Settings { get; set; } = new();
+        public string? TestRoot { get; set; }
+    }
+    private sealed class SaveExportSettingsResponse { public ExportSettingsResult Settings { get; set; } = new(); }
+
     private readonly string _statePath;
     private readonly string _watermarkStatePath;
     private readonly string _exportSettingsPath;
@@ -19,105 +54,107 @@ internal sealed class PhotoLayoutStateStore
     internal PhotoLayoutStateStore(string? directory)
     {
         string root = directory ?? AppPaths.AppFolder;
-        _statePath = Path.Combine(root, "photo-layout.json");
-        _watermarkStatePath = Path.Combine(root, "photo-layout-watermark.json");
-        _exportSettingsPath = Path.Combine(root, "photo-layout-export-settings.json");
-        _orientationStatePath = Path.Combine(root, "photo-layout-orientation.json");
+        StatePathsResponse paths = PhotoNativeBridge.Execute<StatePathsRequest, StatePathsResponse>(
+            "photo.layout.state.paths", new StatePathsRequest { Directory = root });
+        _statePath = paths.StatePath;
+        _watermarkStatePath = paths.WatermarkStatePath;
+        _exportSettingsPath = paths.ExportSettingsPath;
+        _orientationStatePath = paths.OrientationStatePath;
     }
+
+    private static string? TestRoot => AppPaths.IsTestIsolationEnabled ? AppPaths.TestRoot : null;
 
     internal PhotoLayoutModeState LoadLayout()
     {
-        if (!File.Exists(_orientationStatePath)) return default;
-        try
-        {
-            JsonElement value = PhotoLayoutJsonStore.Load<JsonElement>(_orientationStatePath, 1024, JsonOptions);
-            // 旧版方向文件只有一个枚举值，照片仍沿用原来的列表格式。
-            PhotoLayoutModeState saved = value.ValueKind == JsonValueKind.Number
-                ? new(value.Deserialize<PhotoLayoutOrientation>(), false, 0, 0, 0)
-                : value.Deserialize<PhotoLayoutModeState>();
-            return new(Enum.IsDefined(saved.Mode) ? saved.Mode : PhotoLayoutOrientation.Horizontal, saved.Portrait,
-                Math.Clamp(saved.Gap, 0, 1000), Math.Clamp(saved.Rows, 0, 2000), Math.Clamp(saved.Columns, 0, 2000));
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-        {
-            AppLog.Warn("照片拼版", "拼版设置读取失败：" + error.Message);
-            return default;
-        }
+        LayoutResponse response = PhotoNativeBridge.Execute<PathRequest, LayoutResponse>(
+            "photo.layout.state.load-layout", new PathRequest { Path = _orientationStatePath });
+        if (!string.IsNullOrEmpty(response.Warning)) AppLog.Warn("照片拼版", response.Warning);
+        return response.State.ToState();
     }
 
     internal PhotoLayoutPhoto[] LoadPhotos()
     {
-        if (!File.Exists(_statePath)) return [];
-        try
-        {
-            return PhotoLayoutJsonStore.Load<PhotoLayoutPhoto[]>(_statePath, 32 * 1024 * 1024, JsonOptions)?
-                .Where(photo => photo is not null && photo.Id != Guid.Empty && !string.IsNullOrWhiteSpace(photo.SourcePath)
-                    && photo.PixelWidth > 0 && photo.PixelHeight > 0)
-                .DistinctBy(photo => photo.Id).ToArray() ?? [];
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-        {
-            AppLog.Warn("照片拼版", "画布状态读取失败：" + error.Message);
-            return [];
-        }
+        PhotosResponse response = PhotoNativeBridge.Execute<PathRequest, PhotosResponse>(
+            "photo.layout.state.load-photos", new PathRequest { Path = _statePath });
+        if (!string.IsNullOrEmpty(response.Warning)) AppLog.Warn("照片拼版", response.Warning);
+        return (response.Photos ?? []).Select(PhotoResult.ToPhoto).ToArray();
     }
 
     internal PhotoLayoutWatermark LoadWatermark()
     {
-        if (!File.Exists(_watermarkStatePath)) return new();
-        try
-        {
-            PhotoLayoutWatermark settings = PhotoLayoutJsonStore.Load<PhotoLayoutWatermark>(
-                _watermarkStatePath, 1024 * 1024, JsonOptions) ?? new();
-            settings.Normalize();
-            return settings;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-        {
-            AppLog.Warn("照片拼版", "水印设置读取失败：" + error.Message);
-            return new();
-        }
+        WatermarkResponse response = PhotoNativeBridge.Execute<PathRequest, WatermarkResponse>(
+            "photo.layout.state.load-watermark", new PathRequest { Path = _watermarkStatePath });
+        if (!string.IsNullOrEmpty(response.Warning)) AppLog.Warn("照片拼版", response.Warning);
+        return PhotoWatermarkResult.ToWatermark(response.Watermark);
     }
 
     internal PhotoLayoutExportSettings LoadExportSettings()
     {
-        if (!File.Exists(_exportSettingsPath)) return new() { OpenOutputFolder = true };
-        try
-        {
-            PhotoLayoutExportSettings settings = PhotoLayoutJsonStore.Load<PhotoLayoutExportSettings>(
-                _exportSettingsPath, 1024 * 1024, JsonOptions) ?? new();
-            settings.Normalize();
-            return settings;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-        {
-            AppLog.Warn("照片拼版", "导出设置读取失败：" + error.Message);
-            return new();
-        }
+        ExportSettingsResponse response = PhotoNativeBridge.Execute<PathRequest, ExportSettingsResponse>(
+            "photo.layout.state.load-export-settings", new PathRequest { Path = _exportSettingsPath });
+        if (!string.IsNullOrEmpty(response.Warning)) AppLog.Warn("照片拼版", response.Warning);
+        var settings = new PhotoLayoutExportSettings();
+        response.Settings.ApplyTo(settings);
+        return settings;
     }
 
-    internal void SaveCanvas(System.Collections.Generic.IEnumerable<PhotoLayoutPhoto> photos, PhotoLayoutModeState layout)
+    internal void SaveCanvas(IEnumerable<PhotoLayoutPhoto> photos, PhotoLayoutModeState layout)
     {
-        if (AppPaths.IsTestIsolationEnabled && (!AppPaths.IsPathWithinTestRoot(_statePath)
-            || !AppPaths.IsPathWithinTestRoot(_orientationStatePath)))
-            throw new IOException("测试隔离模式禁止写入测试目录外的拼版状态。");
-        PhotoLayoutJsonStore.SaveAtomic(_statePath, photos.ToArray(), JsonOptions);
-        PhotoLayoutJsonStore.SaveAtomic(_orientationStatePath, layout, JsonOptions);
+        var request = new SaveCanvasRequest
+        {
+            StatePath = _statePath,
+            OrientationPath = _orientationStatePath,
+            Photos = photos.Select(PhotoWire.From).ToArray(),
+            Layout = ModeStateWire.From(layout),
+            TestRoot = TestRoot
+        };
+        try
+        {
+            PhotoNativeBridge.Execute<SaveCanvasRequest, NativeEmptyResponse>("photo.layout.state.save-canvas", request);
+        }
+        catch (PhotoNativeException error)
+        {
+            throw new IOException(error.Message, error);
+        }
     }
 
     internal void SaveWatermark(PhotoLayoutWatermark watermark)
     {
-        if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(_watermarkStatePath))
-            throw new IOException("测试隔离模式禁止写入测试目录外的水印设置。");
-        watermark.Normalize();
-        PhotoLayoutJsonStore.SaveAtomic(_watermarkStatePath, watermark, JsonOptions);
+        var request = new SaveWatermarkRequest
+        {
+            Path = _watermarkStatePath,
+            Watermark = PhotoWatermarkWire.From(watermark),
+            TestRoot = TestRoot
+        };
+        try
+        {
+            SaveWatermarkResponse response = PhotoNativeBridge.Execute<SaveWatermarkRequest, SaveWatermarkResponse>(
+                "photo.layout.state.save-watermark", request);
+            PhotoWatermarkResult.Apply(response.Watermark, watermark);
+        }
+        catch (PhotoNativeException error)
+        {
+            throw new IOException(error.Message, error);
+        }
     }
 
     internal void SaveExportSettings(PhotoLayoutExportSettings settings)
     {
-        if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(_exportSettingsPath))
-            throw new IOException("测试隔离模式禁止写入测试目录外的导出设置。");
-        settings.Normalize();
-        PhotoLayoutJsonStore.SaveAtomic(_exportSettingsPath, settings, JsonOptions);
+        var request = new SaveExportSettingsRequest
+        {
+            Path = _exportSettingsPath,
+            Settings = ExportSettingsWire.From(settings),
+            TestRoot = TestRoot
+        };
+        try
+        {
+            SaveExportSettingsResponse response = PhotoNativeBridge.Execute<SaveExportSettingsRequest, SaveExportSettingsResponse>(
+                "photo.layout.state.save-export-settings", request);
+            response.Settings.ApplyTo(settings);
+        }
+        catch (PhotoNativeException error)
+        {
+            throw new IOException(error.Message, error);
+        }
     }
 }

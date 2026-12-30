@@ -1,7 +1,5 @@
 #nullable enable
-using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using MediaTools.Services.Watermark;
 
@@ -11,25 +9,31 @@ public sealed record PhotoLayoutWatermarkSource(string Label, string Path, doubl
 
 public static class PhotoLayoutWatermarkSourceCatalog
 {
+    private sealed class SourceRequest
+    {
+        public WatermarkOptionsWire PresetOptions { get; set; } = new();
+        public PhotoWatermarkWire Watermark { get; set; } = new();
+        public string WatermarksRoot { get; set; } = string.Empty;
+    }
+    private sealed class SourceDto
+    {
+        public string Label { get; set; } = string.Empty;
+        public string Path { get; set; } = string.Empty;
+        public double Opacity { get; set; }
+    }
+    private sealed class SourceResponse { public SourceDto[] Sources { get; set; } = []; }
+
     public static IReadOnlyList<PhotoLayoutWatermarkSource> Build(WatermarkOptions options, PhotoLayoutWatermark watermark)
     {
-        var sources = new List<PhotoLayoutWatermarkSource>();
-        foreach (WatermarkPreset preset in options.Presets ?? [])
-        {
-            Add(preset, false);
-            Add(preset, true);
-        }
-        if (!string.IsNullOrWhiteSpace(watermark.SourcePath) && File.Exists(watermark.SourcePath)
-            && !sources.Any(source => string.Equals(source.Path, watermark.SourcePath, StringComparison.OrdinalIgnoreCase)))
-            sources.Add(new("导入水印 · " + Path.GetFileName(watermark.SourcePath), watermark.SourcePath, watermark.Opacity));
-        return sources;
-
-        void Add(WatermarkPreset preset, bool portrait)
-        {
-            string path = WatermarkPresetStore.FilePath(preset, portrait);
-            if (path.Length == 0 || !File.Exists(path)) return;
-            string orientation = portrait ? "竖版" : "横版";
-            sources.Add(new(preset.Name + " · " + orientation, path, preset.Opacity));
-        }
+        SourceResponse response = PhotoNativeBridge.Execute<SourceRequest, SourceResponse>(
+            "photo.layout.watermark.sources", new SourceRequest
+            {
+                PresetOptions = WatermarkNativeMapping.From(options),
+                Watermark = PhotoWatermarkWire.From(watermark),
+                WatermarksRoot = WatermarkPresetStore.BaseRoot
+            });
+        return response.Sources
+            .Select(source => new PhotoLayoutWatermarkSource(source.Label, source.Path, source.Opacity))
+            .ToArray();
     }
 }

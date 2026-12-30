@@ -6,78 +6,190 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Core;
+using MediaTools.Services.PhotoLayout;
 
 namespace MediaTools.Services.Watermark;
 
 public static class WatermarkOutputPlanner
 {
+    private sealed class ExpandRequest { public string[] Inputs { get; set; } = []; }
+    private sealed class ExpandedEntry { public string Path { get; set; } = string.Empty; public string? Root { get; set; } }
+    private sealed class ExpandResponse { public ExpandedEntry[] Entries { get; set; } = []; }
+    private sealed class DestinationRequest
+    {
+        public QueueItemWire Item { get; set; } = new();
+        public WatermarkOptionsWire Options { get; set; } = new();
+        public string? TestRoot { get; set; }
+    }
+    private sealed class DestinationResponse { public string Path { get; set; } = string.Empty; }
+    private sealed class PublishRequest { public string Temporary { get; set; } = string.Empty; public string Target { get; set; } = string.Empty; }
+    private sealed class PublishResponse { public string Published { get; set; } = string.Empty; }
+    private sealed class PendingWire
+    {
+        public int ItemIndex { get; set; }
+        public string SourcePath { get; set; } = string.Empty;
+        public string Temporary { get; set; } = string.Empty;
+        public string Target { get; set; } = string.Empty;
+        public string Extension { get; set; } = string.Empty;
+    }
+    private sealed class RenderItemWire
+    {
+        public int Index { get; set; }
+        public string SourcePath { get; set; } = string.Empty;
+        public string WatermarkPath { get; set; } = string.Empty;
+        public string OutputPath { get; set; } = string.Empty;
+        public string Extension { get; set; } = string.Empty;
+        public int Quality { get; set; }
+        public bool KeepMetadata { get; set; }
+        public double Opacity { get; set; }
+        public long X { get; set; }
+        public long Y { get; set; }
+        public long Width { get; set; }
+        public long Height { get; set; }
+    }
+    private sealed class ExportPlanRequest
+    {
+        public QueueItemWire[] Items { get; set; } = [];
+        public WatermarkOptionsWire Options { get; set; } = new();
+        public string BaseRoot { get; set; } = string.Empty;
+        public string? TestRoot { get; set; }
+        public bool Batch { get; set; }
+        public int MaxDegreeOfParallelism { get; set; } = 1;
+    }
+    private sealed class ExportPlanResponse
+    {
+        public PendingWire[] Pending { get; set; } = [];
+        public RenderItemWire[] Request { get; set; } = [];
+        public string[] StagingDirectories { get; set; } = [];
+        public int Parallelism { get; set; }
+    }
+    private sealed class OutcomeDataWire
+    {
+        public int Index { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public long Bytes { get; set; }
+    }
+    private sealed class OutcomeWire
+    {
+        public int Index { get; set; }
+        public bool Ok { get; set; }
+        public bool Cancelled { get; set; }
+        public bool TimedOut { get; set; }
+        public string? Error { get; set; }
+        public OutcomeDataWire? Data { get; set; }
+        public bool ValidationError { get; set; }
+    }
+    private sealed class ApplyOutcomesRequest
+    {
+        public PendingWire[] Pending { get; set; } = [];
+        public OutcomeWire?[] Outcomes { get; set; } = [];
+    }
+    private sealed class ProgressEntryWire { public int Index { get; set; } public string SourcePath { get; set; } = string.Empty; }
+    private sealed class FailureWire { public string SourcePath { get; set; } = string.Empty; public string Error { get; set; } = string.Empty; }
+    private sealed class ApplyOutcomesResponse
+    {
+        public ProgressEntryWire[] Successful { get; set; } = [];
+        public FailureWire[] Failures { get; set; } = [];
+    }
+    private sealed class PublishPlannedRequest
+    {
+        public PendingWire[] Pending { get; set; } = [];
+        public int[] SuccessfulIndices { get; set; } = [];
+    }
+    private sealed class OutputEntryWire { public string SourcePath { get; set; } = string.Empty; public string Path { get; set; } = string.Empty; }
+    private sealed class PublishPlannedResponse
+    {
+        public OutputEntryWire[] Outputs { get; set; } = [];
+        public FailureWire[] Failures { get; set; } = [];
+    }
+    private sealed class OutputCleanupRequest
+    {
+        public string[] Files { get; set; } = [];
+        public string[] Directories { get; set; } = [];
+    }
+    private sealed class OutputCleanupFailure { public string Path { get; set; } = string.Empty; public string Message { get; set; } = string.Empty; }
+    private sealed class OutputCleanupResponse { public OutputCleanupFailure[] Failures { get; set; } = []; }
+
     public const string OutputFolder = "水印";
-    private static bool IsOutputFolder(string name) => name is OutputFolder or "已加水印";
     public static readonly IReadOnlyList<string> Extensions = [".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".heif"];
+
+    private static string? TestRoot => AppPaths.IsTestIsolationEnabled ? AppPaths.TestRoot : null;
 
     public static IEnumerable<(string Path, string? Root)> Expand(IEnumerable<string> inputs, CancellationToken token)
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (string input in inputs)
-        {
-            if (string.IsNullOrWhiteSpace(input)) continue;
-            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(input));
-            if (root.Split(Path.DirectorySeparatorChar).Any(IsOutputFolder)) continue;
-            var pending = new Stack<string>();
-            pending.Push(root);
-            while (pending.TryPop(out string? path))
-            {
-                token.ThrowIfCancellationRequested();
-                if (!seen.Add(path)) continue;
-                if (Directory.Exists(path))
-                {
-                    if (IsOutputFolder(Path.GetFileName(path))) continue;
-                    foreach (string child in Directory.EnumerateFileSystemEntries(path, "*", options))
-                    {
-                        token.ThrowIfCancellationRequested();
-                        pending.Push(child);
-                    }
-                }
-                else if (Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase) && File.Exists(path))
-                    yield return (path, path == root ? null : root);
-            }
-        }
+        ExpandResponse response = PhotoNativeBridge.Execute<ExpandRequest, ExpandResponse>(
+            "photo.watermark.output.expand",
+            new ExpandRequest { Inputs = inputs.ToArray() }, token);
+        return response.Entries.Select(entry => (entry.Path, entry.Root)).ToArray();
     }
 
     public static string Destination(WatermarkQueueItem item, WatermarkOptions options)
     {
-        string parent = Path.GetDirectoryName(item.SourcePath)!;
-        string directory = Path.Combine(parent, OutputFolder);
-        if (options.UseCustomOutputDirectory)
+        try
         {
-            if (!Path.IsPathFullyQualified(options.CustomOutputDirectory)) throw new IOException("请先选择输出文件夹。");
-            string relative = item.SourceRoot is null ? "" : Path.GetRelativePath(item.SourceRoot, parent);
-            if (Path.IsPathRooted(relative) || relative.Split(Path.DirectorySeparatorChar).Contains(".."))
-                throw new IOException("文件不在所选目录内。");
-            directory = Path.GetFullPath(Path.Combine(options.CustomOutputDirectory, relative));
+            DestinationResponse response = PhotoNativeBridge.Execute<DestinationRequest, DestinationResponse>(
+                "photo.watermark.output.destination", new DestinationRequest
+                {
+                    Item = QueueItemWire.From(item),
+                    Options = WatermarkNativeMapping.From(options),
+                    TestRoot = TestRoot
+                });
+            return response.Path;
         }
-        if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(directory))
-            throw new IOException("测试模式只允许写入测试目录。");
-        string extension = options.OutputFormat switch
+        catch (PhotoNativeException error)
         {
-            OutputFormat.Jpeg => ".jpg",
-            OutputFormat.Png => ".png",
-            _ when Path.GetExtension(item.SourcePath).ToLowerInvariant() is ".webp" or ".heic" or ".heif" => ".png",
-            _ => Path.GetExtension(item.SourcePath)
-        };
-        return Path.Combine(directory, Path.GetFileNameWithoutExtension(item.SourcePath) + extension);
+            throw new IOException(error.Message, error);
+        }
     }
 
-    private static string Publish(string temp, string target)
+    private static Exception TranslatePlanFailure(PhotoNativeException error)
     {
-        string stem = Path.Combine(Path.GetDirectoryName(target)!, Path.GetFileNameWithoutExtension(target));
-        for (int index = 0; ; index++)
+        string message = error.Message;
+        if (message.Contains("请先选择输出文件夹", StringComparison.Ordinal)
+            || message.Contains("文件不在所选目录内", StringComparison.Ordinal)
+            || message.Contains("测试模式只允许写入测试目录", StringComparison.Ordinal))
+            return new IOException(message, error);
+        return new InvalidOperationException(message, error);
+    }
+
+    private static WatermarkRenderItem ToRenderItem(RenderItemWire wire) => new(
+        wire.Index, wire.SourcePath, wire.WatermarkPath, wire.OutputPath, wire.Extension,
+        wire.Quality, wire.KeepMetadata, wire.Opacity, wire.X, wire.Y, wire.Width, wire.Height);
+
+    private static OutcomeWire? ToOutcomeWire(WatermarkRenderOutcome? outcome)
+    {
+        if (outcome is null) return null;
+        return new OutcomeWire
         {
-            string candidate = index == 0 ? target : $"{stem}_{index}{Path.GetExtension(target)}";
-            if (File.Exists(candidate)) continue;
-            try { File.Move(temp, candidate, overwrite: false); return candidate; }
-            catch (IOException) when (File.Exists(candidate) || Directory.Exists(candidate)) { }
+            Index = outcome.Index,
+            Ok = outcome.Ok,
+            Cancelled = outcome.Cancelled,
+            TimedOut = outcome.TimedOut,
+            Error = outcome.Error,
+            ValidationError = outcome.ValidationError,
+            Data = outcome.Data is null ? null : new OutcomeDataWire
+            {
+                Index = outcome.Data.Index,
+                Width = outcome.Data.Width,
+                Height = outcome.Data.Height,
+                Bytes = outcome.Data.Bytes
+            }
+        };
+    }
+
+    private static void CleanupOrThrow(IEnumerable<string> files, IEnumerable<string> directories)
+    {
+        OutputCleanupResponse response = PhotoNativeBridge.Execute<OutputCleanupRequest, OutputCleanupResponse>(
+            "photo.watermark.output.cleanup", new OutputCleanupRequest
+            {
+                Files = files.ToArray(),
+                Directories = directories.ToArray()
+            });
+        if (response.Failures.Length > 0)
+        {
+            IEnumerable<Exception> failures = response.Failures.Select(failure => new IOException(failure.Message));
+            throw new AggregateException("部分临时文件清理失败。", failures);
         }
     }
 
@@ -85,76 +197,83 @@ public static class WatermarkOutputPlanner
         WatermarkOptions options, Func<WatermarkQueueItem, string, string, CancellationToken, Task> render,
         Action<int, string> progress, Func<Task> beginPublish, CancellationToken token, int maxDegreeOfParallelism = 1)
     {
-        var pending = new List<(WatermarkQueueItem Item, string Temp, string Target)>(items.Count);
-        var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var preset = options.ActivePreset ?? throw new InvalidOperationException("请先导入水印。");
-        if (preset.Opacity <= 0) throw new InvalidOperationException("请提高水印不透明度。");
-        bool landscape = false, portrait = false;
-        int parallelism = Math.Clamp(maxDegreeOfParallelism, 1, 2);
-        foreach (var item in items)
-        {
-            token.ThrowIfCancellationRequested();
-            if (item.Skipped) continue;
-            if (item.Portrait) portrait = true;
-            else landscape = true;
-            if ((long)item.DisplayWidth * item.DisplayHeight > 12_000_000) parallelism = 1;
-        }
-        if (landscape && !WatermarkPresetStore.IsReady(preset, false) || portrait && !WatermarkPresetStore.IsReady(preset, true))
-            throw new InvalidOperationException("缺少对应方向的水印，请先补齐或跳过。");
-        int published = 0;
+        ExportPlanResponse plan;
         try
         {
-            string? previousDirectory = null;
-            int completed = 0;
-            foreach (var item in items)
-            {
-                token.ThrowIfCancellationRequested();
-                if (item.Skipped) continue;
-                string target = Destination(item, options);
-                string folder = Path.GetDirectoryName(target)!;
-                if (folder != previousDirectory) Directory.CreateDirectory(folder);
-                previousDirectory = folder;
-                string temp = Path.Combine(folder, $".{Guid.NewGuid():N}.part");
-                pending.Add((item, temp, target));
-                if (parallelism == 1 || items.Count == 1)
+            plan = PhotoNativeBridge.Execute<ExportPlanRequest, ExportPlanResponse>(
+                "photo.watermark.output.export-plan", new ExportPlanRequest
                 {
-                    await render(item, temp, Path.GetExtension(target).ToLowerInvariant(), token).ConfigureAwait(false);
+                    Items = items.Select(QueueItemWire.From).ToArray(),
+                    Options = WatermarkNativeMapping.From(options),
+                    BaseRoot = WatermarkPresetStore.BaseRoot,
+                    TestRoot = TestRoot,
+                    Batch = false,
+                    MaxDegreeOfParallelism = maxDegreeOfParallelism
+                }, token);
+        }
+        catch (PhotoNativeException error)
+        {
+            throw TranslatePlanFailure(error);
+        }
+        PendingWire[] pending = plan.Pending ?? [];
+        var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        int completed = 0;
+        try
+        {
+            if (plan.Parallelism == 1 || items.Count == 1)
+            {
+                foreach (PendingWire entry in pending)
+                {
+                    token.ThrowIfCancellationRequested();
+                    WatermarkQueueItem item = items[entry.ItemIndex];
+                    await render(item, entry.Temporary, entry.Extension, token).ConfigureAwait(false);
                     progress(++completed, item.SourcePath);
                 }
             }
-            if (completed == 0 && pending.Count > 0)
+            if (completed == 0 && pending.Length > 0)
             {
                 var gate = new object();
-                await Parallel.ForEachAsync(pending, new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = parallelism },
-                    async (entry, cancellationToken) =>
+                await Parallel.ForEachAsync(pending, new ParallelOptions
+                {
+                    CancellationToken = token,
+                    MaxDegreeOfParallelism = plan.Parallelism
+                }, async (entry, cancellationToken) =>
+                {
+                    WatermarkQueueItem item = items[entry.ItemIndex];
+                    await render(item, entry.Temporary, entry.Extension, cancellationToken).ConfigureAwait(false);
+                    lock (gate)
                     {
-                        await render(entry.Item, entry.Temp, Path.GetExtension(entry.Target).ToLowerInvariant(), cancellationToken).ConfigureAwait(false);
-                        lock (gate)
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            progress(++completed, entry.Item.SourcePath);
-                        }
-                    }).ConfigureAwait(false);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        progress(++completed, item.SourcePath);
+                    }
+                }).ConfigureAwait(false);
             }
             token.ThrowIfCancellationRequested();
             await beginPublish().ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            foreach (var entry in pending)
+            foreach (PendingWire entry in pending)
             {
-                outputs[entry.Item.SourcePath] = Publish(entry.Temp, entry.Target);
-                published++;
+                string published;
+                try
+                {
+                    published = PhotoNativeBridge.Execute<PublishRequest, PublishResponse>(
+                        "photo.watermark.output.publish", new PublishRequest
+                        {
+                            Temporary = entry.Temporary,
+                            Target = entry.Target
+                        }).Published;
+                }
+                catch (PhotoNativeException error)
+                {
+                    throw new IOException(error.Message, error);
+                }
+                outputs[items[entry.ItemIndex].SourcePath] = published;
             }
             return outputs;
         }
         finally
         {
-            List<Exception>? failures = null;
-            for (int index = published; index < pending.Count; index++)
-            {
-                try { File.Delete(pending[index].Temp); }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { (failures ??= []).Add(error); }
-            }
-            if (failures is not null) throw new AggregateException("部分临时文件清理失败。", failures);
+            CleanupOrThrow(pending.Select(entry => entry.Temporary), []);
         }
     }
 
@@ -174,100 +293,71 @@ public static class WatermarkOutputPlanner
         ArgumentNullException.ThrowIfNull(renderBatch);
         ArgumentNullException.ThrowIfNull(progress);
         ArgumentNullException.ThrowIfNull(beginPublish);
-        var pending = new List<(WatermarkQueueItem Item, string Temp, string Target)>(items.Count);
-        var stagingDirectories = new List<string>();
-        var stagingByFolder = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var failures = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var preset = options.ActivePreset ?? throw new InvalidOperationException("请先导入水印。");
-        if (preset.Opacity <= 0) throw new InvalidOperationException("请提高水印不透明度。");
-        bool landscape = false, portrait = false;
-        foreach (var item in items)
-        {
-            token.ThrowIfCancellationRequested();
-            if (item.Skipped) continue;
-            if (item.Portrait) portrait = true;
-            else landscape = true;
-        }
-        if (landscape && !WatermarkPresetStore.IsReady(preset, false) || portrait && !WatermarkPresetStore.IsReady(preset, true))
-            throw new InvalidOperationException("缺少对应方向的水印，请先补齐或跳过。");
+        ExportPlanResponse plan;
         try
         {
-            foreach (var item in items)
-            {
-                token.ThrowIfCancellationRequested();
-                if (item.Skipped) continue;
-                string target = Destination(item, options);
-                string folder = Path.GetDirectoryName(target)!;
-                if (!stagingByFolder.TryGetValue(folder, out string? stageDirectory))
+            plan = PhotoNativeBridge.Execute<ExportPlanRequest, ExportPlanResponse>(
+                "photo.watermark.output.export-plan", new ExportPlanRequest
                 {
-                    Directory.CreateDirectory(folder);
-                    stageDirectory = Path.Combine(folder, $".mts-watermark-{Guid.NewGuid():N}");
-                    Directory.CreateDirectory(stageDirectory);
-                    stagingByFolder[folder] = stageDirectory;
-                    stagingDirectories.Add(stageDirectory);
-                }
-                string extension = Path.GetExtension(target).ToLowerInvariant();
-                string temp = Path.Combine(stageDirectory, $"{pending.Count:D5}-{Guid.NewGuid():N}{extension}");
-                pending.Add((item, temp, target));
-            }
-            if (pending.Count > 0)
+                    Items = items.Select(QueueItemWire.From).ToArray(),
+                    Options = WatermarkNativeMapping.From(options),
+                    BaseRoot = WatermarkPresetStore.BaseRoot,
+                    TestRoot = TestRoot,
+                    Batch = true,
+                    MaxDegreeOfParallelism = 1
+                }, token);
+        }
+        catch (PhotoNativeException error)
+        {
+            throw TranslatePlanFailure(error);
+        }
+        PendingWire[] pending = plan.Pending ?? [];
+        var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var failures = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (pending.Length > 0)
             {
-                var request = new WatermarkRenderItem[pending.Count];
-                for (int index = 0; index < pending.Count; index++)
-                {
-                    var (item, temp, target) = pending[index];
-                    var rect = WatermarkLayoutCalculator.Calculate(item, preset);
-                    request[index] = new WatermarkRenderItem(index, item.SourcePath,
-                        WatermarkPresetStore.FilePath(preset, item.Portrait), temp,
-                        Path.GetExtension(target).ToLowerInvariant(), options.JpegQuality,
-                        options.KeepMetadata, preset.Opacity, rect.X, rect.Y, rect.Width, rect.Height);
-                }
+                WatermarkRenderItem[] request = plan.Request.Select(ToRenderItem).ToArray();
                 IReadOnlyList<WatermarkRenderOutcome> outcomes = await renderBatch(request, token).ConfigureAwait(false)
                     ?? throw new InvalidOperationException("水印后端没有返回结果。");
                 token.ThrowIfCancellationRequested();
-                var byIndex = new Dictionary<int, WatermarkRenderOutcome>();
-                foreach (var outcome in outcomes)
+                ApplyOutcomesResponse applied;
+                try
                 {
-                    if (outcome is null || outcome.Index < 0 || outcome.Index >= pending.Count || byIndex.ContainsKey(outcome.Index))
-                        throw new InvalidOperationException("水印后端返回的结果无效。");
-                    byIndex[outcome.Index] = outcome;
+                    applied = PhotoNativeBridge.Execute<ApplyOutcomesRequest, ApplyOutcomesResponse>(
+                        "photo.watermark.output.apply-outcomes", new ApplyOutcomesRequest
+                        {
+                            Pending = pending,
+                            Outcomes = outcomes.Select(ToOutcomeWire).ToArray()
+                        });
                 }
-                if (byIndex.Count != pending.Count)
-                    throw new InvalidOperationException("水印后端返回的结果不完整。");
-                if (byIndex.Values.Any(outcome => outcome.Cancelled))
-                    throw new OperationCanceledException(token);
+                catch (PhotoNativeException error)
+                {
+                    throw new InvalidOperationException(error.Message, error);
+                }
                 int completed = 0;
-                var successful = new List<int>(pending.Count);
-                for (int index = 0; index < pending.Count; index++)
+                var successful = new List<int>(pending.Length);
+                foreach (ProgressEntryWire entry in applied.Successful ?? [])
                 {
-                    var (item, temp, _) = pending[index];
-                    var outcome = byIndex[index];
-                    if (!outcome.Ok || outcome.Data is null)
-                    {
-                        failures[item.SourcePath] = outcome.Error ?? "水印处理失败。";
-                        TryDelete(temp);
-                        continue;
-                    }
-                    successful.Add(index);
-                    progress(++completed, item.SourcePath);
+                    progress(++completed, entry.SourcePath);
+                    successful.Add(entry.Index);
                 }
+                foreach (FailureWire failure in applied.Failures ?? [])
+                    failures[failure.SourcePath] = failure.Error;
                 token.ThrowIfCancellationRequested();
                 await beginPublish().ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                foreach (int index in successful)
-                {
-                    var (item, temp, target) = pending[index];
-                    try
+                PublishPlannedResponse published = PhotoNativeBridge.Execute<PublishPlannedRequest, PublishPlannedResponse>(
+                    "photo.watermark.output.publish-planned", new PublishPlannedRequest
                     {
-                        outputs[item.SourcePath] = Publish(temp, target);
-                    }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                    {
-                        failures[item.SourcePath] = error.Message;
-                        TryDelete(temp);
-                    }
-                }
+                        Pending = pending,
+                        SuccessfulIndices = successful.ToArray()
+                    });
+                foreach (OutputEntryWire output in published.Outputs ?? [])
+                    outputs[output.SourcePath] = output.Path;
+                foreach (FailureWire failure in published.Failures ?? [])
+                    failures[failure.SourcePath] = failure.Error;
             }
             else
             {
@@ -279,36 +369,7 @@ public static class WatermarkOutputPlanner
         }
         finally
         {
-            List<Exception>? cleanupFailures = null;
-            foreach (var entry in pending)
-            {
-                try
-                {
-                    if (File.Exists(entry.Temp)) File.Delete(entry.Temp);
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    (cleanupFailures ??= []).Add(error);
-                }
-            }
-            foreach (string stageDirectory in stagingDirectories)
-            {
-                try
-                {
-                    if (Directory.Exists(stageDirectory)) Directory.Delete(stageDirectory, recursive: false);
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    (cleanupFailures ??= []).Add(error);
-                }
-            }
-            if (cleanupFailures is not null) throw new AggregateException("部分临时文件清理失败。", cleanupFailures);
+            CleanupOrThrow(pending.Select(entry => entry.Temporary), plan.StagingDirectories ?? []);
         }
-    }
-
-    private static void TryDelete(string path)
-    {
-        try { if (File.Exists(path)) File.Delete(path); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 }

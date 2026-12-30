@@ -7,238 +7,192 @@ namespace MediaTools.Services.PhotoLayout;
 
 public static class PhotoLayoutEngine
 {
-    private const double ContactTolerance = 0.75;
+    private sealed class PhotoOpRequest
+    {
+        public PhotoWire Photo { get; set; } = new();
+        public string AspectRatio { get; set; } = "0";
+        public string Factor { get; set; } = "0";
+    }
+    private sealed class PhotoOpResponse { public PhotoResult Photo { get; set; } = new(); }
+    private sealed class RotationRequest { public string Degrees { get; set; } = "0"; }
+    private sealed class RotationResponse { public double Degrees { get; set; } }
+    private sealed class PhotosRequest { public PhotoWire[] Photos { get; set; } = []; }
+    private sealed class GroupDto
+    {
+        public string Key { get; set; } = string.Empty;
+        public int[] MemberIndices { get; set; } = [];
+        public BoundsResult Bounds { get; set; } = new();
+    }
+    private sealed class GroupsResponse { public GroupDto[] Groups { get; set; } = []; }
+    private sealed class TouchRequest { public PhotoWire First { get; set; } = new(); public PhotoWire Second { get; set; } = new(); }
+    private sealed class TouchResponse { public bool Touching { get; set; } }
+    private sealed class SnapRequest
+    {
+        public PhotoWire Moving { get; set; } = new();
+        public PhotoWire[] Source { get; set; } = [];
+        public string Threshold { get; set; } = "0";
+    }
+    private sealed class SnapDto
+    {
+        public string NeighborId { get; set; } = string.Empty;
+        public int Direction { get; set; }
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double Distance { get; set; }
+    }
+    private sealed class SnapResponse { public bool Found { get; set; } public SnapDto Snap { get; set; } = new(); }
+    private sealed class GroupSnapRequest
+    {
+        public PhotoWire[] MovingGroup { get; set; } = [];
+        public PhotoWire[] Source { get; set; } = [];
+        public string Threshold { get; set; } = "0";
+    }
+    private sealed class GroupSnapResponse { public bool Found { get; set; } public double DeltaX { get; set; } public double DeltaY { get; set; } }
+    private sealed class InsertionRequest
+    {
+        public PhotoWire?[] Source { get; set; } = [];
+        public string DropX { get; set; } = "0";
+        public string DropY { get; set; } = "0";
+        public string Threshold { get; set; } = "0";
+        public string TargetWidth { get; set; } = "0";
+        public string TargetHeight { get; set; } = "0";
+    }
+    private sealed class InsertionDto
+    {
+        public int Direction { get; set; }
+        public double Seam { get; set; }
+        public double X { get; set; }
+        public double Y { get; set; }
+        public string[] ShiftedPhotoIds { get; set; } = [];
+    }
+    private sealed class InsertionResponse { public bool Found { get; set; } public InsertionDto Insertion { get; set; } = new(); }
 
     public static void SetCropAspectRatio(PhotoLayoutPhoto photo, double aspectRatio)
     {
         if (!double.IsFinite(aspectRatio)) throw new ArgumentOutOfRangeException(nameof(aspectRatio));
-        if (aspectRatio <= 0)
-        {
-            photo.CropAspectRatio = 0;
-            return;
-        }
-
-        double width = Math.Max(1, photo.Width);
-        double height = Math.Max(1, photo.Height);
-        double centerX = photo.CenterX;
-        double centerY = photo.CenterY;
-        if (width / height > aspectRatio) width = height * aspectRatio;
-        else height = width / aspectRatio;
-        photo.X = centerX - width / 2;
-        photo.Y = centerY - height / 2;
-        photo.Width = width;
-        photo.Height = height;
-        photo.CropAspectRatio = aspectRatio;
+        PhotoOpResponse response = PhotoNativeBridge.Execute<PhotoOpRequest, PhotoOpResponse>(
+            "photo.layout.crop", new PhotoOpRequest
+            {
+                Photo = PhotoWire.From(photo),
+                AspectRatio = PhotoNativeBridge.D(aspectRatio)
+            });
+        PhotoResult.Apply(response.Photo, photo);
     }
 
     public static void ScalePhoto(PhotoLayoutPhoto photo, double factor)
     {
         if (!double.IsFinite(factor) || factor <= 0) throw new ArgumentOutOfRangeException(nameof(factor));
-        double width = Math.Max(1, photo.Width * factor);
-        double height = Math.Max(1, photo.Height * factor);
-        if (photo.CropAspectRatio > 0)
-        {
-            width = Math.Max(1, width);
-            height = width / photo.CropAspectRatio;
-        }
-        double centerX = photo.CenterX;
-        double centerY = photo.CenterY;
-        photo.X = centerX - width / 2;
-        photo.Y = centerY - height / 2;
-        photo.Width = width;
-        photo.Height = height;
+        PhotoOpResponse response = PhotoNativeBridge.Execute<PhotoOpRequest, PhotoOpResponse>(
+            "photo.layout.scale", new PhotoOpRequest
+            {
+                Photo = PhotoWire.From(photo),
+                Factor = PhotoNativeBridge.D(factor)
+            });
+        PhotoResult.Apply(response.Photo, photo);
     }
 
     public static double NormalizeRotation(double degrees)
     {
-        if (!double.IsFinite(degrees)) return 0;
-        double normalized = degrees % 360;
-        return normalized < 0 ? normalized + 360 : normalized;
+        RotationResponse response = PhotoNativeBridge.Execute<RotationRequest, RotationResponse>(
+            "photo.layout.normalize-rotation", new RotationRequest { Degrees = PhotoNativeBridge.D(degrees) });
+        return response.Degrees;
     }
 
     public static IReadOnlyList<PhotoLayoutGroup> GetGroups(IEnumerable<PhotoLayoutPhoto> source)
     {
-        PhotoLayoutPhoto[] photos = source.Where(photo => photo.Width > 0 && photo.Height > 0).ToArray();
-        var groups = new List<PhotoLayoutGroup>();
-        var visited = new HashSet<Guid>();
-        foreach (PhotoLayoutPhoto start in photos)
+        PhotoLayoutPhoto[] photos = source.ToArray();
+        GroupsResponse response = PhotoNativeBridge.Execute<PhotosRequest, GroupsResponse>(
+            "photo.layout.groups", new PhotosRequest { Photos = photos.Select(PhotoWire.From).ToArray() });
+        return response.Groups.Select(group =>
         {
-            if (!visited.Add(start.Id)) continue;
-            var members = new List<PhotoLayoutPhoto> { start };
-            var pending = new Queue<PhotoLayoutPhoto>();
-            pending.Enqueue(start);
-            while (pending.Count > 0)
-            {
-                PhotoLayoutPhoto current = pending.Dequeue();
-                foreach (PhotoLayoutPhoto candidate in photos)
-                {
-                    if (visited.Contains(candidate.Id) || !AreTouching(current, candidate)) continue;
-                    visited.Add(candidate.Id);
-                    members.Add(candidate);
-                    pending.Enqueue(candidate);
-                }
-            }
-            groups.Add(new(start.Id, members, BoundsOf(members)));
-        }
-        return groups.OrderBy(group => group.Bounds.Top).ThenBy(group => group.Bounds.Left).ToArray();
+            PhotoLayoutPhoto[] members = group.MemberIndices.Select(index => photos[index]).ToArray();
+            Guid key = string.IsNullOrEmpty(group.Key) ? Guid.Empty : Guid.Parse(group.Key);
+            return new PhotoLayoutGroup(key, members, group.Bounds.ToBounds());
+        }).ToArray();
     }
 
     public static PhotoLayoutBounds BoundsOf(IEnumerable<PhotoLayoutPhoto> source)
     {
-        PhotoLayoutPhoto[] photos = source.ToArray();
-        if (photos.Length == 0) throw new ArgumentException("至少需要一张照片。", nameof(source));
-        double left = photos.Min(photo => photo.X);
-        double top = photos.Min(photo => photo.Y);
-        double right = photos.Max(photo => photo.X + photo.Width);
-        double bottom = photos.Max(photo => photo.Y + photo.Height);
-        return new(left, top, right - left, bottom - top);
+        try
+        {
+            BoundsResult response = PhotoNativeBridge.Execute<PhotosRequest, BoundsResult>(
+                "photo.layout.bounds-of", new PhotosRequest { Photos = source.Select(PhotoWire.From).ToArray() });
+            return response.ToBounds();
+        }
+        catch (PhotoNativeException error)
+        {
+            throw new ArgumentException(error.Message, nameof(source));
+        }
     }
 
     public static bool TryFindSnap(PhotoLayoutPhoto moving, IEnumerable<PhotoLayoutPhoto> source, double threshold,
         out PhotoLayoutSnap snap)
     {
-        PhotoLayoutSnap? best = null;
-        foreach (PhotoLayoutPhoto other in source)
+        SnapResponse response = PhotoNativeBridge.Execute<SnapRequest, SnapResponse>(
+            "photo.layout.find-snap", new SnapRequest
+            {
+                Moving = PhotoWire.From(moving),
+                Source = source.Select(PhotoWire.From).ToArray(),
+                Threshold = PhotoNativeBridge.D(threshold)
+            });
+        if (!response.Found)
         {
-            if (other.Id == moving.Id) continue;
-            Consider(other, PhotoLayoutDirection.Right, other.X + other.Width, other.CenterY - moving.Height / 2,
-                Math.Abs(moving.X - (other.X + other.Width)), Math.Abs(moving.CenterY - other.CenterY), moving, threshold, ref best);
-            Consider(other, PhotoLayoutDirection.Left, other.X - moving.Width, other.CenterY - moving.Height / 2,
-                Math.Abs(moving.X + moving.Width - other.X), Math.Abs(moving.CenterY - other.CenterY), moving, threshold, ref best);
-            Consider(other, PhotoLayoutDirection.Down, other.CenterX - moving.Width / 2, other.Y + other.Height,
-                Math.Abs(moving.Y - (other.Y + other.Height)), Math.Abs(moving.CenterX - other.CenterX), moving, threshold, ref best);
-            Consider(other, PhotoLayoutDirection.Up, other.CenterX - moving.Width / 2, other.Y - moving.Height,
-                Math.Abs(moving.Y + moving.Height - other.Y), Math.Abs(moving.CenterX - other.CenterX), moving, threshold, ref best);
+            snap = default;
+            return false;
         }
-        snap = best ?? default;
-        return best.HasValue;
+        SnapDto value = response.Snap;
+        snap = new PhotoLayoutSnap(
+            string.IsNullOrEmpty(value.NeighborId) ? Guid.Empty : Guid.Parse(value.NeighborId),
+            (PhotoLayoutDirection)value.Direction, value.X, value.Y, value.Distance);
+        return true;
     }
 
     public static bool TryFindGroupSnap(IReadOnlyCollection<PhotoLayoutPhoto> movingGroup,
         IEnumerable<PhotoLayoutPhoto> source, double threshold, out (double DeltaX, double DeltaY) delta)
     {
-        HashSet<Guid> movingIds = movingGroup.Select(photo => photo.Id).ToHashSet();
-        PhotoLayoutSnap? best = null;
-        PhotoLayoutPhoto? bestPhoto = null;
-        foreach (PhotoLayoutPhoto member in movingGroup)
-        {
-            if (!TryFindSnap(member, source.Where(photo => !movingIds.Contains(photo.Id)), threshold, out PhotoLayoutSnap candidate)) continue;
-            if (best is null || candidate.Distance < best.Value.Distance)
+        GroupSnapResponse response = PhotoNativeBridge.Execute<GroupSnapRequest, GroupSnapResponse>(
+            "photo.layout.find-group-snap", new GroupSnapRequest
             {
-                best = candidate;
-                bestPhoto = member;
-            }
-        }
-        if (best is null || bestPhoto is null)
-        {
-            delta = default;
-            return false;
-        }
-        delta = (best.Value.X - bestPhoto.X, best.Value.Y - bestPhoto.Y);
-        return true;
+                MovingGroup = movingGroup.Select(PhotoWire.From).ToArray(),
+                Source = source.Select(PhotoWire.From).ToArray(),
+                Threshold = PhotoNativeBridge.D(threshold)
+            });
+        delta = response.Found ? (response.DeltaX, response.DeltaY) : default;
+        return response.Found;
     }
 
     public static bool TryFindInsertion(IEnumerable<PhotoLayoutPhoto> source, double dropX, double dropY,
         double threshold, double targetWidth, double targetHeight, out PhotoLayoutInsertion insertion)
     {
-        PhotoLayoutPhoto[] photos = source.ToArray();
-        PhotoLayoutInsertion? best = null;
-        double bestDistance = double.MaxValue;
-        foreach (PhotoLayoutGroup group in GetGroups(photos))
-        {
-            foreach (PhotoLayoutPhoto first in group.Photos)
-            foreach (PhotoLayoutPhoto second in group.Photos)
+        InsertionResponse response = PhotoNativeBridge.Execute<InsertionRequest, InsertionResponse>(
+            "photo.layout.find-insertion", new InsertionRequest
             {
-                if (Math.Abs(first.X + first.Width - second.X) <= ContactTolerance)
-                {
-                    double low = Math.Max(first.Y, second.Y);
-                    double high = Math.Min(first.Y + first.Height, second.Y + second.Height);
-                    double distance = Math.Abs(dropX - (first.X + first.Width));
-                    if (high > low && distance <= threshold && dropY >= low - threshold && dropY <= high + threshold && distance < bestDistance)
-                    {
-                        double seam = (first.X + first.Width + second.X) / 2;
-                        double centerY = (first.CenterY + second.CenterY) / 2;
-                        PhotoLayoutPhoto[] shifted = group.Photos.Where(photo => photo.X >= seam - ContactTolerance).ToArray();
-                        best = new(PhotoLayoutDirection.Right, seam, seam, centerY - targetHeight / 2,
-                            shifted.Select(photo => photo.Id).ToArray());
-                        bestDistance = distance;
-                    }
-                }
-                if (Math.Abs(second.X + second.Width - first.X) <= ContactTolerance)
-                {
-                    double low = Math.Max(first.Y, second.Y);
-                    double high = Math.Min(first.Y + first.Height, second.Y + second.Height);
-                    double distance = Math.Abs(dropX - (second.X + second.Width));
-                    if (high > low && distance <= threshold && dropY >= low - threshold && dropY <= high + threshold && distance < bestDistance)
-                    {
-                        double seam = (second.X + second.Width + first.X) / 2;
-                        double centerY = (first.CenterY + second.CenterY) / 2;
-                        PhotoLayoutPhoto[] shifted = group.Photos.Where(photo => photo.X >= seam - ContactTolerance).ToArray();
-                        best = new(PhotoLayoutDirection.Left, seam, seam, centerY - targetHeight / 2,
-                            shifted.Select(photo => photo.Id).ToArray());
-                        bestDistance = distance;
-                    }
-                }
-                if (Math.Abs(first.Y + first.Height - second.Y) <= ContactTolerance)
-                {
-                    double low = Math.Max(first.X, second.X);
-                    double high = Math.Min(first.X + first.Width, second.X + second.Width);
-                    double distance = Math.Abs(dropY - (first.Y + first.Height));
-                    if (high > low && distance <= threshold && dropX >= low - threshold && dropX <= high + threshold && distance < bestDistance)
-                    {
-                        double seam = (first.Y + first.Height + second.Y) / 2;
-                        double centerX = (first.CenterX + second.CenterX) / 2;
-                        PhotoLayoutPhoto[] shifted = group.Photos.Where(photo => photo.Y >= seam - ContactTolerance).ToArray();
-                        best = new(PhotoLayoutDirection.Down, seam, centerX - targetWidth / 2, seam,
-                            shifted.Select(photo => photo.Id).ToArray());
-                        bestDistance = distance;
-                    }
-                }
-                if (Math.Abs(second.Y + second.Height - first.Y) <= ContactTolerance)
-                {
-                    double low = Math.Max(first.X, second.X);
-                    double high = Math.Min(first.X + first.Width, second.X + second.Width);
-                    double distance = Math.Abs(dropY - (second.Y + second.Height));
-                    if (high > low && distance <= threshold && dropX >= low - threshold && dropX <= high + threshold && distance < bestDistance)
-                    {
-                        double seam = (second.Y + second.Height + first.Y) / 2;
-                        double centerX = (first.CenterX + second.CenterX) / 2;
-                        PhotoLayoutPhoto[] shifted = group.Photos.Where(photo => photo.Y >= seam - ContactTolerance).ToArray();
-                        best = new(PhotoLayoutDirection.Up, seam, centerX - targetWidth / 2, seam,
-                            shifted.Select(photo => photo.Id).ToArray());
-                        bestDistance = distance;
-                    }
-                }
-            }
+                Source = source.Select(photo => (PhotoWire?)PhotoWire.From(photo)).ToArray(),
+                DropX = PhotoNativeBridge.D(dropX),
+                DropY = PhotoNativeBridge.D(dropY),
+                Threshold = PhotoNativeBridge.D(threshold),
+                TargetWidth = PhotoNativeBridge.D(targetWidth),
+                TargetHeight = PhotoNativeBridge.D(targetHeight)
+            });
+        if (!response.Found)
+        {
+            insertion = default;
+            return false;
         }
-        insertion = best ?? default;
-        return best.HasValue;
+        InsertionDto value = response.Insertion;
+        insertion = new PhotoLayoutInsertion(
+            (PhotoLayoutDirection)value.Direction,
+            value.Seam,
+            value.X,
+            value.Y,
+            value.ShiftedPhotoIds.Select(id => string.IsNullOrEmpty(id) ? Guid.Empty : Guid.Parse(id)).ToArray());
+        return true;
     }
 
     public static bool AreTouching(PhotoLayoutPhoto first, PhotoLayoutPhoto second)
     {
-        bool horizontal = Math.Abs(first.X + first.Width - second.X) <= ContactTolerance
-            || Math.Abs(second.X + second.Width - first.X) <= ContactTolerance;
-        double verticalOverlap = Math.Min(first.Y + first.Height, second.Y + second.Height) - Math.Max(first.Y, second.Y);
-        if (horizontal && verticalOverlap > ContactTolerance) return true;
-
-        bool vertical = Math.Abs(first.Y + first.Height - second.Y) <= ContactTolerance
-            || Math.Abs(second.Y + second.Height - first.Y) <= ContactTolerance;
-        double horizontalOverlap = Math.Min(first.X + first.Width, second.X + second.Width) - Math.Max(first.X, second.X);
-        return vertical && horizontalOverlap > ContactTolerance;
-    }
-
-    private static void Consider(PhotoLayoutPhoto other, PhotoLayoutDirection direction, double x, double y,
-        double edgeDistance, double centerDistance, PhotoLayoutPhoto moving, double threshold, ref PhotoLayoutSnap? best)
-    {
-        double overlap = direction is PhotoLayoutDirection.Left or PhotoLayoutDirection.Right
-            ? Math.Min(moving.Y + moving.Height, other.Y + other.Height) - Math.Max(moving.Y, other.Y)
-            : Math.Min(moving.X + moving.Width, other.X + other.Width) - Math.Max(moving.X, other.X);
-        double maxCenterDistance = (direction is PhotoLayoutDirection.Left or PhotoLayoutDirection.Right
-            ? moving.Height + other.Height : moving.Width + other.Width) / 2 + threshold;
-        if (edgeDistance > threshold || overlap <= -threshold || centerDistance > maxCenterDistance) return;
-        double score = edgeDistance + centerDistance * 0.08;
-        if (best is null || score < best.Value.Distance)
-            best = new(other.Id, direction, x, y, score);
+        TouchResponse response = PhotoNativeBridge.Execute<TouchRequest, TouchResponse>(
+            "photo.layout.touching", new TouchRequest { First = PhotoWire.From(first), Second = PhotoWire.From(second) });
+        return response.Touching;
     }
 }

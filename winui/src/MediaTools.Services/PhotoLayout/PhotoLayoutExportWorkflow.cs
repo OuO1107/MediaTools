@@ -58,6 +58,22 @@ public sealed record PhotoLayoutExportCallbacks(Action<string> Feedback, Action<
 
 internal sealed class PhotoLayoutExportWorkflow(IPhotoLayoutRasterExporter renderer)
 {
+    private sealed class BeginRequest { public string OutputDirectory { get; set; } = string.Empty; }
+    private sealed class BeginResponse { public string StagingDirectory { get; set; } = string.Empty; }
+    private sealed class PlanPathsRequest { public string Directory { get; set; } = string.Empty; public int Count { get; set; } public string Extension { get; set; } = string.Empty; }
+    private sealed class PathsResponse { public string[] Paths { get; set; } = []; }
+    private sealed class StagedEntry { public string Temporary { get; set; } = string.Empty; public string Destination { get; set; } = string.Empty; }
+    private sealed class PublishRequest { public StagedEntry[] Staged { get; set; } = []; }
+    private sealed class GeneratedResponse { public string[] Generated { get; set; } = []; }
+    private sealed class CleanupRequest
+    {
+        public string[] Generated { get; set; } = [];
+        public string[] Staged { get; set; } = [];
+        public string? StagingDirectory { get; set; }
+    }
+    private sealed class CleanupFailure { public string Path { get; set; } = string.Empty; public string Message { get; set; } = string.Empty; public bool IsDirectory { get; set; } }
+    private sealed class CleanupResponse { public CleanupFailure[] Failures { get; set; } = []; }
+
     internal async Task<IReadOnlyList<string>> RunAsync(string outputDirectory, IReadOnlyList<PhotoLayoutGroup> jobs,
         PhotoLayoutWatermark? watermark, Func<PhotoLayoutExportSettings> copySettings,
         PhotoLayoutExportCallbacks callbacks, CancellationToken shutdown)
@@ -70,17 +86,20 @@ internal sealed class PhotoLayoutExportWorkflow(IPhotoLayoutRasterExporter rende
 
         try
         {
-            Directory.CreateDirectory(outputDirectory);
-            // All staged files live in one unique private directory on the same
-            // volume as the final outputs, so publishing is an atomic rename.
-            stagingDirectory = Path.Combine(outputDirectory, $".photolayout-stage-{Guid.NewGuid():N}");
-            Directory.CreateDirectory(stagingDirectory);
+            stagingDirectory = PhotoNativeBridge.Execute<BeginRequest, BeginResponse>(
+                "photo.layout.workflow.begin", new BeginRequest { OutputDirectory = outputDirectory }).StagingDirectory;
             while (true)
             {
                 staged.Clear();
                 PhotoLayoutExportSettings settings = copySettings();
                 string extension = settings.Format == PhotoLayoutExportFormat.Png ? ".png" : ".jpg";
-                string[] destinations = PlanOutputPaths(outputDirectory, jobs.Count, extension);
+                string[] destinations = PhotoNativeBridge.Execute<PlanPathsRequest, PathsResponse>(
+                    "photo.layout.workflow.plan-paths", new PlanPathsRequest
+                    {
+                        Directory = outputDirectory,
+                        Count = jobs.Count,
+                        Extension = extension
+                    }).Paths;
                 try
                 {
                     var batchJobs = new PhotoLayoutRasterJob[jobs.Count];
@@ -120,12 +139,17 @@ internal sealed class PhotoLayoutExportWorkflow(IPhotoLayoutRasterExporter rende
                 }
             }
 
-            foreach ((string temporary, string destination) in staged)
+            var publishRequest = new PublishRequest
             {
-                shutdown.ThrowIfCancellationRequested();
-                File.Move(temporary, destination, false);
-                generated.Add(destination);
-            }
+                Staged = staged.Select(entry => new StagedEntry
+                {
+                    Temporary = entry.TemporaryPath,
+                    Destination = entry.Destination
+                }).ToArray()
+            };
+            GeneratedResponse published = PhotoNativeBridge.Execute<PublishRequest, GeneratedResponse>(
+                "photo.layout.workflow.publish", publishRequest, shutdown);
+            generated.AddRange(published.Generated);
             committed = generated.AsReadOnly();
             ShowFeedback("已导出 " + string.Join("、", generated.Select(path => Path.GetFileName(path))));
             callbacks.Committed?.Invoke(committed);
@@ -138,23 +162,21 @@ internal sealed class PhotoLayoutExportWorkflow(IPhotoLayoutRasterExporter rende
         }
         finally
         {
-            if (committed.Count == 0)
-                foreach (string path in generated) TryDeleteOutput(path);
-            foreach ((string temporary, _) in staged) TryDeleteOutput(temporary);
-            if (stagingDirectory is not null)
+            var cleanupRequest = new CleanupRequest
             {
-                try
-                {
-                    if (Directory.Exists(stagingDirectory)) Directory.Delete(stagingDirectory, recursive: false);
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    string suffix = " 未能清理 " + Path.GetFileName(stagingDirectory);
-                    feedback += suffix;
-                    if (callbacks.AppendFeedback is { } append) append(suffix);
-                    else callbacks.Feedback(feedback);
-                    AppLog.Warn("照片拼版", "清理失败：" + stagingDirectory, error);
-                }
+                Generated = committed.Count == 0 ? generated.ToArray() : [],
+                Staged = staged.Select(entry => entry.TemporaryPath).ToArray(),
+                StagingDirectory = stagingDirectory
+            };
+            CleanupResponse cleanup = PhotoNativeBridge.Execute<CleanupRequest, CleanupResponse>(
+                "photo.layout.workflow.cleanup", cleanupRequest);
+            foreach (CleanupFailure failure in cleanup.Failures)
+            {
+                string suffix = " 未能清理 " + Path.GetFileName(failure.Path);
+                feedback += suffix;
+                if (callbacks.AppendFeedback is { } append) append(suffix);
+                else callbacks.Feedback(feedback);
+                AppLog.Warn("照片拼版", "清理失败：" + failure.Path, new IOException(failure.Message));
             }
         }
 
@@ -178,24 +200,5 @@ internal sealed class PhotoLayoutExportWorkflow(IPhotoLayoutRasterExporter rende
                 AppLog.Warn("照片拼版", "清理失败：" + path, error);
             }
         }
-    }
-
-    private static string[] PlanOutputPaths(string directory, int count, string extension)
-    {
-        var paths = new List<string>(count);
-        int index = 1;
-        while (paths.Count < count)
-        {
-            string name = $"拼版{index:00}";
-            if (File.Exists(Path.Combine(directory, name + ".jpg"))
-                || File.Exists(Path.Combine(directory, name + ".png")))
-            {
-                index++;
-                continue;
-            }
-            paths.Add(Path.Combine(directory, name + extension));
-            index++;
-        }
-        return paths.ToArray();
     }
 }
