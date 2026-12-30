@@ -4,7 +4,7 @@ use mt_backend::{Backend, FakeBackend};
 use mt_ui::{DEFAULT_ACCENT_RGB, Scheme, SystemColors, Tokens, rgb_hex};
 use std::sync::{Arc, Mutex};
 
-/// FOUNDATION §4.6 系统外观能力抽象，阶段 3 由 `mt-platform` 提供 Win32 实现。
+/// FOUNDATION §4.6 系统外观能力抽象，阶段 2 由 `mt-platform` 提供 Win32 实现。
 pub trait SystemAppearance: Send + Sync {
     /// 系统强调色（`0xRRGGBB`），未知返回 `None`。
     fn accent(&self) -> Option<u32>;

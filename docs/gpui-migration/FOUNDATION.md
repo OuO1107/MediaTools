@@ -499,8 +499,8 @@ GPUI 默认行高是字号的约 1.618 倍【源码】，单行控件里要显�
 | `Segmented` | `Segmented::new(id, items, selected)`，`.on_change()` | 槽圆角 8、内边距 2；项高 26、圆角 6；药丸用 `selection` 滑动 | 悬停、选中、禁用 |
 | `Switch` | `Switch::new(id, checked, label)` | 36×20，旋钮 14。用 base 层的开关自己画，组件库的旋钮是 16【源码】 | 四态加禁用 |
 | `Checkbox` | `Checkbox::new(id, checked, label)` | 组件库默认，颜色走映射 | 同上 |
-| `TextField` | `TextField::new(&state)`，`.error()`、`.prefix()` | 高 32，圆角 8，凹槽底；错误文字在下方 | 悬停、聚焦、错误、禁用、只读 |
-| `Select` | `Select::new(&state)` | 高 32，圆角 8 | 展开、禁用、空列表 |
+| `TextField` | `TextField::new(id, &state)`，`.error()`、`.prefix()` | 高 32，圆角 8，凹槽底；错误文字在下方 | 悬停、聚焦、错误、禁用、只读 |
+| `Select` | `Select::new(id, &state)` | 高 32，圆角 8 | 展开、禁用、空列表 |
 | `Card` | `Card::new()`，`.padding()` | 圆角 12，内边距 16，1px 描边。卡片不套卡片 | — |
 | `SettingRow` | `SettingRow::new(id, title, control)`，`.note()` | 内边距 `0,12`；宽 < 560 时控件折行，开关不折 | — |
 | `Disclosure` | `Disclosure::new(id, title, open)` | 头高 36，圆角 8 | 展开、收起 |
@@ -509,7 +509,7 @@ GPUI 默认行高是字号的约 1.618 倍【源码】，单行控件里要显�
 | `ProgressLine` | `ProgressLine::new(id, Option<f32>)` | 高 2；`None` 走不定进度 | 有值、不定 |
 | `EmptyState` | `EmptyState::new(icon, title, hint)` | 图标盒 44，圆角 12 | — |
 | `InlineNotice` | `InlineNotice::new(severity, title, message)`，`.action()` | 底色用 `notice.*` | 四种级别 |
-| `ConfirmDialog` | `confirm(ConfirmSpec { title, consequence, confirm, cancel, danger }, window, cx)` | `consequence` 必填；圆角 12，其余尺寸用组件库默认 | — |
+| `ConfirmDialog` | `confirm(ConfirmSpec { title, consequence, confirm, cancel, danger, on_confirm }, window, cx)` | `consequence` 必填；圆角 12，其余尺寸用组件库默认 | — |
 
 按钮按下（B1）：
 

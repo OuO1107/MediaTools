@@ -3,7 +3,7 @@
 - **时间**：2026-12-31（Asia/Shanghai，UTC+8）
 - **分支**：`OuO1107/gpui-frontend-20261231`（基于 `origin/OuO1107/onnx-rust-20261230 @ 7637171`）
 - **引擎与工具链**：`gpui-kit = "=1.2.0"`（`gpui-fast 0.1.25` + `[patch.crates-io]` 上游 PR #321 补丁 `desktop/patches/gpui-fast-windows`），Rust `1.101.0`（`x86_64-pc-windows-msvc`）
-- **真机环境**：办公室 Windows 11 主机，单屏 `3840×2160`（工作区 `3840×2100`，150% 缩放 / 144 DPI）
+- **真机环境**：办公室 Windows 10 Pro 19045 主机，单屏 `3840×2160`（工作区 `3840×2100`，150% 缩放 / 144 DPI）
 
 ---
 
@@ -73,6 +73,7 @@ $ Select-String -Path desktop\Cargo.lock -Pattern 'name = "gpui-fast-windows"' -
   - `mt-backend` 单元测试 + `tests/abi.rs`（FFI 五条硬规则 + 跨 FFI panic 拦截 + 0 缓冲泄漏）：4 passed / 0 failed
   - `mt-ui` 单元测试（色板亮度、T8、ARGB、动画曲线、32 图标存在性）：7 passed / 0 failed
   - `mt-ui/tests/components.rs` UI 集成测试：2 passed / 0 failed（覆盖主/副按钮配色分离；`Button` 鼠标按下与键盘空格/回车按下期间精确下移 `1px`、相邻兄弟元素坐标零变动、松手复原且**只触发 1 次回调**；禁用/忙碌按钮不动且不回调；`IconButton` / `Segmented` / `Switch` / `Checkbox` / `Disclosure` / `TextField` 中文输入与无障碍名验证）
+  - 说明：按 `FOUNDATION.md` §6.4，Windows 平台无 GPUI 无头渲染器，因此不单独建离屏截图测试 `mt-ui/tests/snapshots.rs`，真实界面截图统一通过 `mt-gallery` 真机窗口抓图验收（见第四节）。
   - `mt-app` 单元测试（坞几何/宽度阈值、Toast 队列、TaskHub 生命周期与关窗排空）：5 passed / 0 failed
   - `mt-app/tests/shell.rs` 外壳 UI 集成测试：3 passed / 0 failed（顶栏坞+齿轮+侧栏遍历全部 11 页且页面实体编号不变；T10 全部 11 个 `Alt` 快捷键顺序正确且命令面板聚焦输入时屏蔽切页仅 `Esc` 关闭；TaskHub 任务胶囊跳转/安装锁与连发 10 条 Toast 顺序展示）
 - `cargo xtask contract`：通过（20 模块 / 481 操作 / 11 个类型化操作，0 缺失）
@@ -125,7 +126,7 @@ test real_dll_six_point_roundtrip ... ok (finished in 2.02s)
   - 中央悬浮坞 `(620, 28)` -> **`1` (`HTCLIENT`)**（`.occlude()` 拦截成功，不误拖窗口）
   - 右侧圆钮（搜索）`(992, 28)` -> **`1` (`HTCLIENT`)**（`.occlude()` 拦截成功，不误拖窗口）
   - 最小化键 `(1136, 28)` -> **`8` (`HTMINBUTTON`)**
-  - 最大化键 `(1170, 28)` -> **`9` (`HTMAXBUTTON`)**（Win11 Snap Layout 入口由系统识别）
+  - 最大化键 `(1170, 28)` -> **`9` (`HTMAXBUTTON`)**
   - 关闭键 `(1204, 28)` -> **`20` (`HTCLOSE`)**
   - `SC_MAXIMIZE` -> `IsZoomed == true`；`SC_RESTORE` -> `IsZoomed == false`；`WM_CLOSE` -> 干净退出码 `0`。
 
@@ -149,5 +150,5 @@ test real_dll_six_point_roundtrip ... ok (finished in 2.02s)
 2. **物理屏音画同步**：归阶段 3a 分离 LUT 页验收，当前 **未验**。
 3. **100% / 200% 多档 DPI 切换**：本次在 150% DPI（144 dpi）真机通过，100% 与 200% 两档 **未验**。
 4. **Windows 系统主题实时跟随、系统高对比/关闭动画运行中动态响应**：`FOUNDATION.md` §4.6 明确地基只定义 `SystemAppearance` trait 与假实现，Win32 真实监听归阶段 2 `mt-platform`；阶段 1 已验浅/深/高对比切换与无动画逻辑，运行中实时跟系统变更 **未验**。
-5. **按钮 B1 按下主观手感与 Win11 最大化按钮悬停 Snap Layout 浮层**：自动化测试已证按下精确下移 `1px`、兄弟 0 位移、松手复原，真机 `WM_NCHITTEST` 已证最大化按钮返回 `HTMAXBUTTON=9`，但真人手动点击手感与悬停 1 秒 Snap 菜单视觉留待主人真机体验确认（**主观未验**）。
+5. **按钮 B1 按下主观手感与 Win11 最大化按钮悬停 Snap Layout 浮层**：自动化测试已证按下精确下移 `1px`、兄弟 0 位移、松手复原，真机 `WM_NCHITTEST` 已证最大化按钮返回 `HTMAXBUTTON=9`；B1 按下主观手感列为阶段 2 早期主人真机确认项，Snap Layout 浮层因当前办公室主机为 Win10（19045）无此功能，待 Win11 真机补验（**未验**）。
 6. **读屏软件（Narrator / NVDA）UIA 实机朗读**：全部可操作控件已配齐 `Role`、`accessibility_id`、`aria_label` 并在集成测试校验，实机读屏朗读 **未验**。
