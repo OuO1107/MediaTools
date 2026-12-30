@@ -21,6 +21,16 @@
 
 服务层操作使用 ingest.*、player.*、settings.*、updates.* 命名空间。同步回调语义沿用下文。私有 payload 与结果字段按模块定义，跨模块共享签名由总控登记后再变更。持久化 JSON 原文如含嵌套 PascalCase、未知字段或高精度整数，作为字符串传递，防止因传输层命名策略或数值转换导致来回不一致。会话、提交等已发生副作用的请求由宿主处理取消前后边界，避免末次状态检查丢失已提交的结果。
 
+2026-12-30 18:40 UTC+8，转码服务新增可选进度入口，旧调用和已派发的四个模块均兼容。format.* 沿用 v2 信封，外部编解码器为 FFmpeg、ffprobe。进度对象含 percent、stageText、usedTranscode。进度委托接收同步借用的 UTF-8 JSON，返回值与取消回调一致。宿主必须复制或反序列化后再返回，回调禁止跨边界抛异常。执行结束前必须等待全部回调完成。
+
+    int32_t mt_backend_execute_progress(const uint8_t *request, size_t request_len,
+        const uint8_t *binary, size_t binary_len,
+        int32_t (*cancel)(void *context), void *context,
+        int32_t (*progress)(void *context, const uint8_t *json, size_t length),
+        uint8_t **response, size_t *response_len);
+
+C# 使用 NativeBackendHost.ExecuteWithProgress<TRequest,TResponse,TProgress>(operation, payload, report, getCancellationStatus)。Rust 处理器通过 Cancellation::report(&value) 发送可序列化的进度。取消仅到发布前最后一次检查为止，已成功原子提交的任务由结果中的实际成品状态确认。
+
 同步调用。只读 UTF-8 JSON，无 BOM、尾零。可选二进制输入为连续字节，空段传 null,0。非空指针必须有效，长度不超过 isize::MAX。业务明确每段编码、形状、偏移与长度，校验越界、溢出、浮点有限性。小端，允许非对齐。禁止 JSON 传指针。大输出通过调用方拥有的暂存路径传递，响应只带状态与元数据。Rust 不保留输入、回调或上下文，返回前收齐线程和子进程。调用端在 finally 中将非空响应指针和原长度交回本 DLL 释放一次。
 
 execute 返回 0 表示有响应。-1 输出槽无效，-2 请求指针或长度无效，-3 二进制指针或长度无效，-4 响应序列化失败。处理失败、未知操作、版本错误和捕获的 panic 走 JSON 失败信封。异常不得跨 ABI。
