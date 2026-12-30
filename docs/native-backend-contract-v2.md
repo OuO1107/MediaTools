@@ -56,7 +56,7 @@ CPU 视频预览专用同步 Cdecl 导出。pixels 是调用方独占的 RGBA �
 
 此例二进制为 2³ × RGB × 4 字节的映射表。批次 payload.items 为非空对象数组，index 为从 0 连续递增的输入位置，路径为调用方校验过的绝对路径，公共参数与只读资源仅传一份。空集合由服务直接返回空结果。operation 私有字段和 data 由各模块定义并在交卷注明。目录枚举等非批量操作可用自有对象结构。
 
-响应仅六个字段，apiVersion 同上，success、cancelled、timedOut 是布尔，error 是字符串或 null，payload 是对象或 null。以下是某批次两项中第二项损坏的例子。
+响应仅六个字段，apiVersion 同上，success、cancelled、timedOut 是布尔，error 是字符串或 null。批次 payload 是对象或 null。单项成功响应按私有操作的 TResponse 类型读取，通常也是对象。方向兼容入口 sortplan.orientation.inherited 返回字符串，空串表示允许继承。sorter.onnx.softmax 的 maximumBits 是 f32 的 u32 位模式，二进制输入是小端 f32 数组，响应为等长的 u32 位模式数组，以保留公开方法的非有限浮点语义。以下是某批次两项中第二项损坏的例子。
 
     {"apiVersion":2,"success":false,"cancelled":false,"timedOut":false,"error":"图片解码失败","payload":{"workerThreads":4,"items":[{"index":0,"ok":true,"cancelled":false,"timedOut":false,"error":null,"data":{"width":120,"height":80}},{"index":1,"ok":false,"cancelled":false,"timedOut":false,"error":"图片解码失败","data":null}]}}
 
