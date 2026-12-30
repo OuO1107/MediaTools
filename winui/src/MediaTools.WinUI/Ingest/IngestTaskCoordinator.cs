@@ -111,14 +111,27 @@ namespace MediaTools.WinUI.Ingest
                     if (entered && before != Revision && RecentRoot.Length != 0)
                     {
                         string root = RecentRoot, manifest = RecentManifest;
+                        var snapshot = Sessions;
                         await Task.Run(async () =>
                         {
-                            foreach (var item in Sessions)
+                            var affected = IngestNativeBridge.Execute<IngestNativeBridge.CoordinatorAffectedRequest, IngestNativeBridge.CoordinatorAffectedResponse>(
+                                "ingest.coordinator.affected", new IngestNativeBridge.CoordinatorAffectedRequest
+                                {
+                                    Root = root, Manifest = manifest,
+                                    Sessions = snapshot.Select(item => new IngestNativeBridge.CoordinatorSessionDto
+                                    {
+                                        Files = item.Session.Files.Select(file => new IngestNativeBridge.CoordinatorFileDto
+                                        {
+                                            IsCopied = file.IsCopied, SortHandled = file.SortHandled,
+                                            PublishedPath = file.PublishedPath, PublishedIdentity = file.PublishedIdentity,
+                                            SortManifestPaths = item.Session.SortManifestPaths.ToArray()
+                                        }).ToArray()
+                                    }).ToArray()
+                                });
+                            foreach (int index in affected.Indices)
                             {
-                                if (!item.Session.Files.Any(file => file.IsCopied && IngestFinalLocations.Within(root, file.PublishedPath))) continue;
-                                if (manifest.Length > 0 ? !item.Session.SortManifestPaths.Contains(manifest, IngestFinalLocations.Comparer)
-                                    : !item.Session.Files.Any(file => file.IsCopied && !file.SortHandled && !System.IO.File.Exists(file.PublishedPath))) continue;
-                                await item.Service.PersistAsync(item.Session).ConfigureAwait(false);
+                                if (index >= 0 && index < snapshot.Length)
+                                    await snapshot[index].Service.PersistAsync(snapshot[index].Session).ConfigureAwait(false);
                             }
                         });
                     }

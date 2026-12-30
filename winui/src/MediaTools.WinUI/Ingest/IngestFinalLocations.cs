@@ -89,102 +89,54 @@ namespace MediaTools.WinUI.Ingest
             if (session.ReadOnly) return;
             session.SortProjectionError = string.Empty;
             var copied = session.Files.Where(file => file.IsCopied).ToArray();
-            var paths = copied.ToDictionary(file => file, file => new HashSet<string>(new[] { file.PublishedPath }, Comparer));
             foreach (var file in copied) file.RepairablePaths.Clear();
             try
             {
-                foreach (string manifest in session.SortManifestPaths.Distinct(Comparer))
+                var request = new IngestNativeBridge.LocationsRefreshRequest
                 {
-                    CardIngestService.RequireIsolatedPath(manifest);
-                    CardIngestService.EnsureNoLinks(manifest);
-                    using var stream = new FileStream(manifest, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    using var json = JsonDocument.Parse(stream);
-                    JsonElement root = json.RootElement;
-                    string sortRoot = root.GetProperty("Root").GetString() ?? string.Empty;
-                    // 1 = 旧位置记录/旧清单，2 = 含修正副本指纹，3 = 清单移入 sorter-state。
-                    int schema = root.GetProperty("SchemaVersion").GetInt32();
-                    // 先算归属（顺带拿到路径异常的具体原因），再给出与原来一致的那句结论。
-                    bool belongsToRound = BelongsToRound(sortRoot, manifest, out string pathFailure);
-                    if (schema is not (1 or 2 or 3) || !Path.IsPathFullyQualified(sortRoot)
-                        || !session.Directories.Any(directory => Comparer.Equals(directory, sortRoot) || Within(sortRoot, directory))
-                        || !belongsToRound)
-                        throw new IOException("整理记录根目录与本轮不符。"
-                            + (pathFailure.Length > 0 ? "（" + pathFailure + "）" : string.Empty));
-                    // 后缀移动已经按文件 ID 在收卡账本中绑定。历史同名记录无权重写本批落点。
-                    if (root.TryGetProperty("RecordType", out var type) && type.GetString() == "ExtensionSortResult") continue;
-                    if (root.TryGetProperty("JournalId", out var journal) && journal.ValueKind != JsonValueKind.Null)
-                        throw new IOException("整理或撤销尚未完成记账，请先恢复该批次再核对位置。");
-                    var owners = new Dictionary<string, IngestFile>(Comparer);
-                    foreach (var item in copied.Where(item => item.BoundManifests.Contains(manifest, Comparer)))
-                        foreach (var path in paths[item])
-                            if (!owners.TryAdd(path, item)) throw new IOException("同一整理记录的文件归属重复。");
-                    string state = root.GetProperty("State").GetString() ?? string.Empty;
-                    var entries = root.GetProperty("Entries").EnumerateArray().Select(value => new Entry(
-                        value.GetProperty("Kind").GetString() ?? string.Empty,
-                        value.GetProperty("Source").GetString() ?? string.Empty,
-                        value.GetProperty("Target").GetString() ?? string.Empty,
-                        value.GetProperty("State").GetString() ?? string.Empty,
-                        value.GetProperty("UndoState").GetString() ?? string.Empty)).ToArray();
-                    foreach (IngestFile file in copied)
-                        foreach (IngestSortCandidate candidate in file.SortCandidates.Where(value => Comparer.Equals(value.Manifest, manifest)))
-                        {
-                            if (!Within(sortRoot, candidate.Path)) throw new IOException("整理候选路径越界。");
-                            if (state != "Undone") paths[file].Add(candidate.Path);
-                        }
-                    foreach (Entry entry in entries)
+                    ManifestPaths = session.SortManifestPaths.Distinct(Comparer).ToArray(),
+                    Directories = session.Directories.ToArray(),
+                    StateRoot = session.SortManifestPaths.Count > 0 ? SorterStatePaths.StateRoot : string.Empty,
+                    Files = copied.Select(file => new IngestNativeBridge.LocationFileRequest
                     {
-                        if (!Within(sortRoot, entry.Source) || !Within(sortRoot, entry.Target)) throw new IOException("整理动作路径越界。");
-                        if (!owners.TryGetValue(entry.Source, out IngestFile? file)) continue;
-                        if (entry.State == "Pending" || entry.UndoState == "Pending") throw new IOException("整理/撤销存在未确认动作，请保留清单人工核对。");
-                        if (entry.State != "Applied") continue;
-                        if (owners.TryGetValue(entry.Target, out var owner) && owner != file) throw new IOException("整理目标已属于另一项。");
-                        owners[entry.Target] = file;
-                        paths[file].Add(entry.Target);
-
-                        if (entry.Kind is "Archive" or "Delete") paths[file].Remove(entry.Source);
-                        else if (entry.Kind != "Copy") throw new IOException("未知整理动作。");
-                    }
-                    foreach (Entry entry in entries.Reverse())
-                    {
-                        if (entry.State != "Applied" || entry.UndoState != "Applied"
-                            || !owners.TryGetValue(entry.Source, out IngestFile? file)) continue;
-                        if (entry.Kind == "Copy") paths[file].Remove(entry.Target);
-                        else
-                        {
-                            paths[file].Add(entry.Source);
-                            if (entry.Kind == "Archive" || (entry.Kind == "Delete"
-                                && !file.RepairablePaths.Contains(entry.Target))) paths[file].Remove(entry.Target);
-                        }
-                    }
+                        PublishedPath = file.PublishedPath,
+                        PublishedIdentity = file.PublishedIdentity,
+                        FinalPaths = file.FinalPaths.ToArray(),
+                        BoundManifests = file.BoundManifests.ToArray(),
+                        Candidates = file.SortCandidates
+                            .Select(candidate => new IngestNativeBridge.LocationCandidateRequest { Manifest = candidate.Manifest, Path = candidate.Path })
+                            .ToArray()
+                    }).ToArray()
+                };
+                IngestNativeBridge.LocationsRefreshResponse response;
+                try
+                {
+                    response = IngestNativeBridge.Execute<IngestNativeBridge.LocationsRefreshRequest, IngestNativeBridge.LocationsRefreshResponse>(
+                        "ingest.locations.refresh", request);
                 }
-                foreach (IngestFile file in copied)
+                catch (IngestNativeBridge.NativeIngestException error)
                 {
-                    string[] final = paths[file].OrderBy(path => path, Comparer).ToArray();
-                    if (final.Length == 0 || final.Any(path => !session.Directories.Any(directory => Within(directory, path))))
-                        throw new IOException("整理后没有可确认的保留位置，或落点越出本批目录。");
-                    // 只给原发布文件（含同卷移动）补拷权限。分类派生件及其它批次一律只读。
-                    if (file.PublishedIdentity.Length > 0)
-                        foreach (string path in final)
-                        {
-                            if (Comparer.Equals(path, file.PublishedPath)) file.RepairablePaths.Add(path);
-                            else if (File.Exists(path) && IngestFileIdentity.Read(path) == file.PublishedIdentity) file.RepairablePaths.Add(path);
-                        }
-                    bool changed = file.FinalPaths.Count > 0
-                        && !file.FinalPaths.OrderBy(path => path, Comparer).SequenceEqual(final, Comparer);
+                    throw new IOException(error.Message, error);
+                }
+                if (!response.Ok) throw new IOException(response.Error);
+                for (int index = 0; index < copied.Length; index++)
+                {
+                    var file = copied[index];
+                    var projection = response.Files[index];
                     file.FinalPaths.Clear();
-                    file.FinalPaths.AddRange(final);
-                    if (changed)
+                    file.FinalPaths.AddRange(projection.FinalPaths);
+                    file.RepairablePaths.Clear();
+                    foreach (string path in projection.RepairablePaths) file.RepairablePaths.Add(path);
+                    if (!projection.Changed) continue;
+                    file.Destination = projection.FinalPaths[0];
+                    file.State = IngestState.Copied;
+                    file.SourceSha256 = file.DestinationSha256 = string.Empty;
+                    file.DestinationCreationTimeUtcTicks = file.DestinationLastWriteTimeUtcTicks = 0;
+                    file.DestinationAttributes = 0;
+                    if (session.VerificationState != IngestVerificationState.Skipped)
                     {
-                        file.Destination = final[0];
-                        file.State = IngestState.Copied;
-                        file.SourceSha256 = file.DestinationSha256 = string.Empty;
-                        file.DestinationCreationTimeUtcTicks = file.DestinationLastWriteTimeUtcTicks = 0;
-                        file.DestinationAttributes = 0;
-                        if (session.VerificationState != IngestVerificationState.Skipped)
-                        {
-                            session.VerificationState = IngestVerificationState.Incomplete;
-                            session.VerificationError = "历史批次的最终位置已更新，请核对原记录。";
-                        }
+                        session.VerificationState = IngestVerificationState.Incomplete;
+                        session.VerificationError = "历史批次的最终位置已更新，请核对原记录。";
                     }
                 }
             }

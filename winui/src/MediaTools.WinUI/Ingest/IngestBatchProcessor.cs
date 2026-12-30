@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -31,28 +32,41 @@ namespace MediaTools.WinUI.Ingest
         internal async Task CompleteUnderLeaseAsync(IngestSession session, SorterOptions options,
             Action<IngestProgress> progress, CancellationToken cancellation, SettingsService? settings = null)
         {
-            if (session.ReadOnly || session.ManifestError.Length > 0 || session.LocationError.Length > 0)
-                throw new IOException("请先核对收卡清单及文件落点。" + session.ManifestError + session.LocationError);
+            var prepared = IngestNativeBridge.Execute<IngestNativeBridge.BatchPrepareRequest, IngestNativeBridge.BatchPrepareResponse>(
+                "ingest.batch.prepare", new IngestNativeBridge.BatchPrepareRequest
+                {
+                    ReadOnly = session.ReadOnly, ManifestError = session.ManifestError, LocationError = session.LocationError,
+                    SortProjectionError = session.SortProjectionError,
+                    HasCorrupt = session.Files.Any(file => file.State == IngestState.Corrupt),
+                    VerificationState = session.VerificationState.ToString(),
+                    CopyFinished = session.CopyFinished,
+                    AllCopied = session.CopyFinished && session.Files.All(file => file.IsCopied),
+                    CopyAndSort = session.Options.CopyAndSort,
+                    SortManifestCount = session.SortManifestPaths.Count,
+                    Files = session.Files.Select(file => new IngestNativeBridge.BatchFileDto
+                    {
+                        IsCopied = file.IsCopied, SortHandled = file.SortHandled,
+                        CopyDestination = file.CopyDestination, PublishedPath = file.PublishedPath
+                    }).ToArray(),
+                    Directories = session.Directories.ToArray()
+                });
+            if (!prepared.Ok) throw new IOException(prepared.Error);
             _tasks.Register(_service, session);
-            if (session.SortProjectionError.Length > 0) throw new IOException(session.SortProjectionError);
-            if (session.Files.Any(file => file.State == IngestState.Corrupt)) throw new IOException("存在校验坏项，请先核对副本。");
-            if (session.VerificationState == IngestVerificationState.NotStarted)
-                session.VerificationState = IngestVerificationState.Skipped;
-            if (session.CopyFinished && session.Files.All(file => file.IsCopied)) session.Cancelled = false;
+            if (prepared.VerificationState is not null)
+                session.VerificationState = Enum.Parse<IngestVerificationState>(prepared.VerificationState);
+            if (prepared.ClearCancelled) session.Cancelled = false;
+            foreach (int index in prepared.MarkSortHandled)
+                if (index >= 0 && index < session.Files.Count) session.Files[index].SortHandled = true;
+            if (prepared.Stop) { session.SortStatus = prepared.Status; return; }
             try
             {
-                if (!session.Options.CopyAndSort) { session.SortStatus = "未启用拷贝并整理"; return; }
-                foreach (var file in session.Files.Where(file => file.IsCopied && !SorterService.SupportsExtension(file.CopyDestination)))
-                    file.SortHandled = true;
-                if (!session.Files.Any(file => file.IsCopied && !file.SortHandled))
+                foreach (var directoryPlan in prepared.Directories)
                 {
-                    if (session.SortManifestPaths.Count == 0) session.SortStatus = "本轮没有待分类的媒体，已拷入附件保留原位。";
-                    return;
-                }
-                foreach (string directory in session.Directories)
-                {
+                    string directory = directoryPlan.Directory;
+                    var wanted = new HashSet<string>(directoryPlan.Paths, IngestFinalLocations.Comparer);
                     var files = session.Files.Where(file => file.IsCopied && !file.SortHandled
-                        && IngestFinalLocations.Within(directory, file.PublishedPath)).ToDictionary(file => file.PublishedPath, IngestFinalLocations.Comparer);
+                        && wanted.Contains(file.PublishedPath) && IngestFinalLocations.Within(directory, file.PublishedPath))
+                        .ToDictionary(file => file.PublishedPath, IngestFinalLocations.Comparer);
                     if (files.Count == 0) continue;
                     cancellation.ThrowIfCancellationRequested();
                     session.SortStatus = "按后缀整理中（仅本轮文件）";
@@ -76,31 +90,50 @@ namespace MediaTools.WinUI.Ingest
                     var result = (ExtensionSortResult)await Task.Run(() => sorter.Run(directory, batchOptions,
                         value => progress(new(value.Percent + 1, 101, value.Message, "按后缀整理", directory)),
                         _ => { }, () => cancellation.IsCancellationRequested, files.Keys.ToArray()));
-                    session.SortStatus = result.Message;
-                    if (result.EnumerationErrors.Count > 0) session.SortStatus += " " + string.Join("、", result.EnumerationErrors);
-                    foreach (var outcome in result.Outcomes)
-                    {
-                        if (!files.Remove(outcome.Source, out var file)) throw new IOException("整理回执包含未请求或重复的文件。");
-                        file.SortError = outcome.Error;
-                        if (outcome.Copied)
+                    var applied = IngestNativeBridge.Execute<IngestNativeBridge.BatchApplyRequest, IngestNativeBridge.BatchApplyResponse>(
+                        "ingest.batch.apply", new IngestNativeBridge.BatchApplyRequest
                         {
-                            // 即使位置记录发布失败，也必须保存实际移动后的路径，禁止拿平铺旧路径重拷。
-                            try { CardIngestService.BindMove(session, file, result.LocationRecordFailed ? string.Empty : result.LocationRecordPath, outcome.Target); }
-                            catch (IOException error)
+                            Directories = session.Directories.ToArray(),
+                            Files = session.Files.Select(file => new IngestNativeBridge.CoordinatorFileDto
                             {
-                                session.LocationError = file.SortError = error.Message;
-                                MediaTools.Core.Logging.AppLog.Error("收卡", "整理回执位置关联失败 文件=" + file.RelativePath, error);
-                            }
+                                IsCopied = file.IsCopied, SortHandled = file.SortHandled,
+                                PublishedPath = file.PublishedPath, PublishedIdentity = file.PublishedIdentity,
+                                SortManifestPaths = session.SortManifestPaths.ToArray()
+                            }).ToArray(),
+                            Outcomes = result.Outcomes.Select(outcome => new IngestNativeBridge.BatchOutcomeDto
+                            {
+                                Source = outcome.Source, Copied = outcome.Copied, Error = outcome.Error, Target = outcome.Target
+                            }).ToArray(),
+                            RecordPath = result.LocationRecordPath, RecordFailed = result.LocationRecordFailed,
+                            ResultSuccess = result.Success, ResultMessage = result.Message,
+                            ResultCancelled = result.Cancelled, CancellationRequested = cancellation.IsCancellationRequested,
+                            EnumerationErrors = result.EnumerationErrors.ToArray()
+                        });
+                    session.SortStatus = applied.Status;
+                    if (applied.LocationError.Length > 0) session.LocationError = applied.LocationError;
+                    foreach (var update in applied.Updates)
+                    {
+                        if (!files.TryGetValue(update.Source, out var file)) continue;
+                        file.SortError = update.SortError;
+                        if (update.BoundOk)
+                        {
+                            if (update.RecordPath.Length != 0) IngestFinalLocations.Bind(session, file, update.RecordPath);
+                            file.SortHandled = true;
+                            file.PublishedPath = file.Destination = update.PublishedPath;
+                            file.FinalPaths.Clear();
+                            file.FinalPaths.AddRange(update.FinalPaths);
+                        }
+                        else if (update.SortError.Length > 0)
+                        {
+                            MediaTools.Core.Logging.AppLog.Error("收卡", "整理回执位置关联失败 文件=" + file.RelativePath);
                         }
                     }
                     _tasks.Remember(directory, string.Empty);
                     if (result.LocationRecordFailed || (result.Copied > 0 && result.LocationRecordPath.Length == 0))
                         session.LocationError = "整理位置记录未保存，请先核对实际文件。" + result.Message;
-                    if (result.Cancelled || cancellation.IsCancellationRequested) throw new OperationCanceledException(cancellation);
-                    if (session.LocationError.Length > 0) throw new IOException(session.LocationError);
-                    if (files.Count != 0) throw new IOException($"缺少 {files.Count} 项回执。" + result.Message);
-                    if (!result.Success && !session.Files.Any(file => file.SortError.Length > 0))
-                        throw new IOException(result.Message);
+                    if (applied.ThrowError == "__CANCEL__") throw new OperationCanceledException(cancellation);
+                    if (applied.LocationError.Length > 0) throw new IOException(applied.LocationError);
+                    if (applied.ThrowError.Length > 0) throw new IOException(applied.ThrowError);
                     if (settings is not null && settings.CanSave)
                     {
                         var snapshot = settings.Snapshot;

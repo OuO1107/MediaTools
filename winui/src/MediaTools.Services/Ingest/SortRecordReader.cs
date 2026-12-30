@@ -202,6 +202,324 @@ public static class IngestNativeBridge
         public double ElapsedMs { get; set; }
     }
 
+    public sealed class ScanRequest
+    {
+        public string Root { get; set; } = string.Empty;
+        public bool CopyXml { get; set; }
+    }
+    public sealed class ScanEntryResponse
+    {
+        public string Source { get; set; } = string.Empty;
+        public string RelativePath { get; set; } = string.Empty;
+        public bool IsDirectory { get; set; }
+        public string State { get; set; } = string.Empty;
+        public long SourceSize { get; set; }
+        public long SourceLastWriteTicks { get; set; }
+        public string Error { get; set; } = string.Empty;
+    }
+    public sealed class ScanResponse
+    {
+        public bool Complete { get; set; }
+        public int SkippedXml { get; set; }
+        public int SkippedThumbnails { get; set; }
+        public int SkippedSystem { get; set; }
+        public int SkippedSystemUncountedDirectories { get; set; }
+        public ScanEntryResponse[] Entries { get; set; } = Array.Empty<ScanEntryResponse>();
+    }
+
+    public sealed class LocationCandidateRequest
+    {
+        public string Manifest { get; set; } = string.Empty;
+        public string Path { get; set; } = string.Empty;
+    }
+    public sealed class LocationFileRequest
+    {
+        public string PublishedPath { get; set; } = string.Empty;
+        public string PublishedIdentity { get; set; } = string.Empty;
+        public string[] FinalPaths { get; set; } = Array.Empty<string>();
+        public LocationCandidateRequest[] Candidates { get; set; } = Array.Empty<LocationCandidateRequest>();
+        public string[] BoundManifests { get; set; } = Array.Empty<string>();
+    }
+    public sealed class LocationsRefreshRequest
+    {
+        public string[] ManifestPaths { get; set; } = Array.Empty<string>();
+        public string[] Directories { get; set; } = Array.Empty<string>();
+        public LocationFileRequest[] Files { get; set; } = Array.Empty<LocationFileRequest>();
+        public string StateRoot { get; set; } = string.Empty;
+    }
+    public sealed class LocationFileResponse
+    {
+        public string[] FinalPaths { get; set; } = Array.Empty<string>();
+        public string[] RepairablePaths { get; set; } = Array.Empty<string>();
+        public bool Changed { get; set; }
+    }
+    public sealed class LocationsRefreshResponse
+    {
+        public bool Ok { get; set; }
+        public string Error { get; set; } = string.Empty;
+        public LocationFileResponse[] Files { get; set; } = Array.Empty<LocationFileResponse>();
+    }
+
+    public sealed class CopyPlanItem
+    {
+        public string Destination { get; set; } = string.Empty;
+        public long SourceSize { get; set; }
+        public bool IsDirectory { get; set; }
+        public string State { get; set; } = string.Empty;
+    }
+    public sealed class CopyPlanRequest
+    {
+        public CopyPlanItem[] Items { get; set; } = Array.Empty<CopyPlanItem>();
+        public long SmallThreshold { get; set; }
+    }
+    public sealed class CopyPlanResponse
+    {
+        public int[] Small { get; set; } = Array.Empty<int>();
+        public int[] Large { get; set; } = Array.Empty<int>();
+        public int[] Sequential { get; set; } = Array.Empty<int>();
+    }
+    public sealed class RetryCheckRequest
+    {
+        public bool ReadOnly { get; set; }
+        public string LocationError { get; set; } = string.Empty;
+        public string SortProjectionError { get; set; } = string.Empty;
+        public bool InFiles { get; set; }
+        public bool CanRetry { get; set; }
+    }
+    public sealed class RetryCorruptRequest
+    {
+        public string State { get; set; } = string.Empty;
+        public string SortProjectionError { get; set; } = string.Empty;
+        public string Destination { get; set; } = string.Empty;
+        public string[] RepairablePaths { get; set; } = Array.Empty<string>();
+        public string[] Directories { get; set; } = Array.Empty<string>();
+    }
+    public sealed class RetryDecisionResponse
+    {
+        public bool Ok { get; set; }
+        public string Kind { get; set; } = string.Empty;
+        public string Error { get; set; } = string.Empty;
+    }
+    public sealed class ManifestWriteRequest
+    {
+        public string Path { get; set; } = string.Empty;
+        public string Temporary { get; set; } = string.Empty;
+        public string Content { get; set; } = string.Empty;
+        public bool Replace { get; set; }
+    }
+    public sealed class ManifestWriteResponse
+    {
+        public string Identity { get; set; } = string.Empty;
+    }
+
+
+    public sealed class ManifestLoadRequest
+    {
+        public string Path { get; set; } = string.Empty;
+        public string DataDirectory { get; set; } = string.Empty;
+        public string SorterStateRoot { get; set; } = string.Empty;
+    }
+    public sealed class ManifestCandidateResponse
+    {
+        public string Manifest { get; set; } = string.Empty;
+        public string Path { get; set; } = string.Empty;
+    }
+    public sealed class ManifestFileResponse
+    {
+        public string FileId { get; set; } = string.Empty;
+        public string PublishedPath { get; set; } = string.Empty;
+        public string PublishedIdentity { get; set; } = string.Empty;
+        public string SourceIdentity { get; set; } = string.Empty;
+        public long SourceLastWriteTimeUtcTicks { get; set; }
+        public string[] BoundManifests { get; set; } = Array.Empty<string>();
+        public string RelativePath { get; set; } = string.Empty;
+        public string Source { get; set; } = string.Empty;
+        public string Destination { get; set; } = string.Empty;
+        public string CopyDestination { get; set; } = string.Empty;
+        public bool SortHandled { get; set; }
+        public string[] FinalPaths { get; set; } = Array.Empty<string>();
+        public ManifestCandidateResponse[] SortCandidates { get; set; } = Array.Empty<ManifestCandidateResponse>();
+        public string[] RepairablePaths { get; set; } = Array.Empty<string>();
+        public bool IsDirectory { get; set; }
+        public string State { get; set; } = string.Empty;
+        public long SourceSize { get; set; }
+        public long DestinationSize { get; set; }
+        public long DestinationCreationTimeUtcTicks { get; set; }
+        public long DestinationLastWriteTimeUtcTicks { get; set; }
+        public uint DestinationAttributes { get; set; }
+        public string SourceSha256 { get; set; } = string.Empty;
+        public string DestinationSha256 { get; set; } = string.Empty;
+        public string SortError { get; set; } = string.Empty;
+        public string Error { get; set; } = string.Empty;
+        public string CorruptBackup { get; set; } = string.Empty;
+    }
+    public sealed class ManifestLoadResponse
+    {
+        public string Id { get; set; } = string.Empty;
+        public string SourceRoot { get; set; } = string.Empty;
+        public string? ExplicitDestination { get; set; }
+        public string SourceVolumeIdentity { get; set; } = string.Empty;
+        public bool SourceChanged { get; set; }
+        public string StartedAt { get; set; } = string.Empty;
+        public bool CopyXml { get; set; }
+        public bool CopyAndSort { get; set; }
+        public int SkippedXml { get; set; }
+        public int SkippedThumbnails { get; set; }
+        public int SkippedSystem { get; set; }
+        public int SkippedSystemUncountedDirectories { get; set; }
+        public string SortStatus { get; set; } = string.Empty;
+        public string SortProjectionError { get; set; } = string.Empty;
+        public string[] SortManifestPaths { get; set; } = Array.Empty<string>();
+        public string[] Directories { get; set; } = Array.Empty<string>();
+        public string[] ManifestPaths { get; set; } = Array.Empty<string>();
+        public string ManifestPath { get; set; } = string.Empty;
+        public bool Owned { get; set; }
+        public bool EnumerationComplete { get; set; }
+        public bool Cancelled { get; set; }
+        public string Error { get; set; } = string.Empty;
+        public bool ReadOnly { get; set; }
+        public string LocationError { get; set; } = string.Empty;
+        public bool IsolationProjectionSkipped { get; set; }
+        public bool CopyFinished { get; set; }
+        public int CopiedCount { get; set; }
+        public bool AllCopied { get; set; }
+        public bool CanContinueVerification { get; set; }
+        public bool AllVerified { get; set; }
+        public string VerificationState { get; set; } = string.Empty;
+        public string VerificationError { get; set; } = string.Empty;
+        public ManifestFileResponse[] Files { get; set; } = Array.Empty<ManifestFileResponse>();
+    }
+
+    public sealed class UnfinishedFileDto
+    {
+        public string Source { get; set; } = string.Empty;
+        public string Destination { get; set; } = string.Empty;
+        public string CopyDestination { get; set; } = string.Empty;
+        public string State { get; set; } = string.Empty;
+        public string Error { get; set; } = string.Empty;
+    }
+    public sealed class MarkUnfinishedRequest
+    {
+        public bool Cancelled { get; set; }
+        public string Error { get; set; } = string.Empty;
+        public string ManifestError { get; set; } = string.Empty;
+        public bool SourceChanged { get; set; }
+        public string FirstDirectory { get; set; } = string.Empty;
+        public UnfinishedFileDto[] Files { get; set; } = Array.Empty<UnfinishedFileDto>();
+    }
+    public sealed class MarkUnfinishedResponse
+    {
+        public UnfinishedFileDto[] Files { get; set; } = Array.Empty<UnfinishedFileDto>();
+    }
+    public sealed class LocationsBindRequest
+    {
+        public string[] Directories { get; set; } = Array.Empty<string>();
+        public string Target { get; set; } = string.Empty;
+        public string PublishedIdentity { get; set; } = string.Empty;
+    }
+    public sealed class LocationsBindResponse
+    {
+        public bool Ok { get; set; }
+        public string Error { get; set; } = string.Empty;
+    }
+    public sealed class CoordinatorFileDto
+    {
+        public bool IsCopied { get; set; }
+        public bool SortHandled { get; set; }
+        public string PublishedPath { get; set; } = string.Empty;
+        public string PublishedIdentity { get; set; } = string.Empty;
+        public string[] SortManifestPaths { get; set; } = Array.Empty<string>();
+    }
+    public sealed class CoordinatorSessionDto
+    {
+        public CoordinatorFileDto[] Files { get; set; } = Array.Empty<CoordinatorFileDto>();
+    }
+    public sealed class CoordinatorAffectedRequest
+    {
+        public string Root { get; set; } = string.Empty;
+        public string Manifest { get; set; } = string.Empty;
+        public CoordinatorSessionDto[] Sessions { get; set; } = Array.Empty<CoordinatorSessionDto>();
+    }
+    public sealed class CoordinatorAffectedResponse
+    {
+        public int[] Indices { get; set; } = Array.Empty<int>();
+    }
+    public sealed class BatchFileDto
+    {
+        public bool IsCopied { get; set; }
+        public bool SortHandled { get; set; }
+        public string CopyDestination { get; set; } = string.Empty;
+        public string PublishedPath { get; set; } = string.Empty;
+    }
+    public sealed class BatchPrepareRequest
+    {
+        public bool ReadOnly { get; set; }
+        public string ManifestError { get; set; } = string.Empty;
+        public string LocationError { get; set; } = string.Empty;
+        public string SortProjectionError { get; set; } = string.Empty;
+        public bool HasCorrupt { get; set; }
+        public string VerificationState { get; set; } = string.Empty;
+        public bool CopyFinished { get; set; }
+        public bool AllCopied { get; set; }
+        public bool CopyAndSort { get; set; }
+        public int SortManifestCount { get; set; }
+        public BatchFileDto[] Files { get; set; } = Array.Empty<BatchFileDto>();
+        public string[] Directories { get; set; } = Array.Empty<string>();
+    }
+    public sealed class BatchDirectoryDto
+    {
+        public string Directory { get; set; } = string.Empty;
+        public string[] Paths { get; set; } = Array.Empty<string>();
+    }
+    public sealed class BatchPrepareResponse
+    {
+        public bool Ok { get; set; }
+        public string Error { get; set; } = string.Empty;
+        public bool Stop { get; set; }
+        public string Status { get; set; } = string.Empty;
+        public string? VerificationState { get; set; }
+        public bool ClearCancelled { get; set; }
+        public int[] MarkSortHandled { get; set; } = Array.Empty<int>();
+        public BatchDirectoryDto[] Directories { get; set; } = Array.Empty<BatchDirectoryDto>();
+    }
+    public sealed class BatchOutcomeDto
+    {
+        public string Source { get; set; } = string.Empty;
+        public bool Copied { get; set; }
+        public string Error { get; set; } = string.Empty;
+        public string Target { get; set; } = string.Empty;
+    }
+    public sealed class BatchApplyRequest
+    {
+        public string[] Directories { get; set; } = Array.Empty<string>();
+        public CoordinatorFileDto[] Files { get; set; } = Array.Empty<CoordinatorFileDto>();
+        public BatchOutcomeDto[] Outcomes { get; set; } = Array.Empty<BatchOutcomeDto>();
+        public string RecordPath { get; set; } = string.Empty;
+        public bool RecordFailed { get; set; }
+        public bool ResultSuccess { get; set; }
+        public string ResultMessage { get; set; } = string.Empty;
+        public bool ResultCancelled { get; set; }
+        public bool CancellationRequested { get; set; }
+        public string[] EnumerationErrors { get; set; } = Array.Empty<string>();
+    }
+    public sealed class BatchUpdateDto
+    {
+        public string Source { get; set; } = string.Empty;
+        public string SortError { get; set; } = string.Empty;
+        public bool BoundOk { get; set; }
+        public string PublishedPath { get; set; } = string.Empty;
+        public string[] FinalPaths { get; set; } = Array.Empty<string>();
+        public string RecordPath { get; set; } = string.Empty;
+    }
+    public sealed class BatchApplyResponse
+    {
+        public BatchUpdateDto[] Updates { get; set; } = Array.Empty<BatchUpdateDto>();
+        public string LocationError { get; set; } = string.Empty;
+        public string ThrowError { get; set; } = string.Empty;
+        public string Status { get; set; } = string.Empty;
+        public int Remaining { get; set; }
+    }
+
     public static TResponse Execute<TRequest, TResponse>(string operation, TRequest payload, Func<int>? getCancellationStatus = null)
         where TResponse : class
     {

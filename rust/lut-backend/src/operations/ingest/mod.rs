@@ -18,6 +18,18 @@ pub(crate) const OPERATIONS: &[(&str, Handler)] = &[
     ("ingest.sort.read", sort_read),
     ("ingest.verify.file", verify_file),
     ("ingest.copy.file", copy_file),
+    ("ingest.scan", scan),
+    ("ingest.locations.refresh", locations_refresh),
+    ("ingest.copy.plan", copy_plan),
+    ("ingest.retry.check", retry_check),
+    ("ingest.retry.corrupt", retry_corrupt),
+    ("ingest.manifest.write", manifest_write),
+    ("ingest.manifest.load", manifest_load),
+    ("ingest.session.mark_unfinished", mark_unfinished),
+    ("ingest.locations.bind", locations_bind),
+    ("ingest.coordinator.affected", coordinator_affected),
+    ("ingest.batch.prepare", batch_prepare),
+    ("ingest.batch.apply", batch_apply),
 ];
 
 fn failure(message: impl Into<String>) -> ProcessingError {
@@ -405,6 +417,602 @@ fn sort_read(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<V
     }))
 }
 
+
+// ---------- isolated-card enumeration ----------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ScanRequest {
+    root: String,
+    copy_xml: bool,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct ScanCounters {
+    skipped_xml: i64,
+    skipped_thumbnails: i64,
+    skipped_system: i64,
+    skipped_system_uncounted_directories: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScannedEntry {
+    source: String,
+    relative_path: String,
+    is_directory: bool,
+    state: &'static str,
+    source_size: i64,
+    source_last_write_ticks: i64,
+    error: String,
+}
+
+const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+
+fn relative_parts(relative: &str) -> Vec<&str> {
+    relative.split(['\\', '/']).collect()
+}
+
+fn is_system_path(relative: &str) -> bool {
+    let parts = relative_parts(relative);
+    let is = |index: usize, value: &str| parts.get(index).is_some_and(|part| part.eq_ignore_ascii_case(value));
+    is(0, ".nomedia") || is(0, "AVF_INFO") || is(0, "System Volume Information")
+        || (is(0, "PRIVATE") && is(1, "DATABASE"))
+        || (parts.len() == 3 && is(0, "PRIVATE") && is(1, "SONY") && is(2, "SONYCARD.IND"))
+}
+
+fn skip_attachment(counters: &mut ScanCounters, relative: &str, copy_xml: bool) -> bool {
+    let parts = relative_parts(relative);
+    let extension = Path::new(relative).extension().and_then(OsStr::to_str).unwrap_or("");
+    if extension.eq_ignore_ascii_case("jpg")
+        && parts.len() >= 4
+        && parts[0].eq_ignore_ascii_case("PRIVATE")
+        && parts[1].eq_ignore_ascii_case("M4ROOT")
+        && parts[2].eq_ignore_ascii_case("THMBNL")
+    {
+        counters.skipped_thumbnails += 1;
+        return true;
+    }
+    if !copy_xml && extension.eq_ignore_ascii_case("xml") {
+        counters.skipped_xml += 1;
+        return true;
+    }
+    false
+}
+
+fn check_cancel(cancel: &Cancellation) -> Result<(), ProcessingError> {
+    cancel.check().map_err(|_| ProcessingError::Cancelled)
+}
+
+fn count_skipped_system(counters: &mut ScanCounters, directory: &Path, cancel: &Cancellation) -> Result<(), ProcessingError> {
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(_) => {
+            counters.skipped_system_uncounted_directories += 1;
+            return Ok(());
+        }
+    };
+    for entry in entries {
+        check_cancel(cancel)?;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => {
+                counters.skipped_system_uncounted_directories += 1;
+                return Ok(());
+            }
+        };
+        let metadata = match std::fs::symlink_metadata(entry.path()) {
+            Ok(metadata) => metadata,
+            Err(_) => {
+                counters.skipped_system_uncounted_directories += 1;
+                return Ok(());
+            }
+        };
+        let attributes = metadata.file_attributes();
+        if attributes & FILE_ATTRIBUTE_DIRECTORY != 0 && attributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+            count_skipped_system(counters, &entry.path(), cancel)?;
+        } else {
+            counters.skipped_system += 1;
+        }
+    }
+    Ok(())
+}
+
+fn scan_directory(root: &Path, directory: &Path, copy_xml: bool, counters: &mut ScanCounters,
+    entries: &mut Vec<ScannedEntry>, cancel: &Cancellation) -> Result<bool, ProcessingError> {
+    let mut complete = true;
+    let iterator = match std::fs::read_dir(directory) {
+        Ok(iterator) => iterator,
+        Err(error) => {
+            complete = false;
+            let relative = directory.strip_prefix(root).unwrap_or(directory).to_string_lossy().into_owned();
+            entries.push(ScannedEntry {
+                source: path_text(directory), relative_path: relative, is_directory: true,
+                state: "Failed", source_size: 0, source_last_write_ticks: 0,
+                error: format!("目录枚举不完整：{error}"),
+            });
+            return Ok(complete);
+        }
+    };
+    for entry in iterator {
+        check_cancel(cancel)?;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                complete = false;
+                let relative = directory.strip_prefix(root).unwrap_or(directory).to_string_lossy().into_owned();
+                entries.push(ScannedEntry {
+                    source: path_text(directory), relative_path: relative, is_directory: true,
+                    state: "Failed", source_size: 0, source_last_write_ticks: 0,
+                    error: format!("目录枚举不完整：{error}"),
+                });
+                break;
+            }
+        };
+        let path = entry.path();
+        let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().into_owned();
+        let metadata = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                complete = false;
+                entries.push(ScannedEntry {
+                    source: path_text(&path), relative_path: relative, is_directory: false,
+                    state: "Failed", source_size: 0, source_last_write_ticks: 0,
+                    error: format!("无法读取文件属性：{error}"),
+                });
+                continue;
+            }
+        };
+        let attributes = metadata.file_attributes();
+        let is_directory = attributes & FILE_ATTRIBUTE_DIRECTORY != 0;
+        let is_reparse = attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0;
+        if is_system_path(&relative) {
+            if is_directory && !is_reparse {
+                count_skipped_system(counters, &path, cancel)?;
+            } else {
+                counters.skipped_system += 1;
+            }
+            continue;
+        }
+        if !is_directory && skip_attachment(counters, &relative, copy_xml) {
+            continue;
+        }
+        if is_reparse {
+            entries.push(ScannedEntry {
+                source: path_text(&path), relative_path: relative, is_directory,
+                state: "Unsupported", source_size: 0, source_last_write_ticks: 0,
+                error: "不跟随重解析点；请人工核对卡内此项。".to_owned(),
+            });
+        } else if is_directory {
+            complete &= scan_directory(root, &path, copy_xml, counters, entries, cancel)?;
+        } else {
+            entries.push(ScannedEntry {
+                source: path_text(&path), relative_path: relative, is_directory: false,
+                state: "Pending", source_size: metadata.len() as i64,
+                source_last_write_ticks: (metadata.last_write_time() + DOTNET_EPOCH_OFFSET) as i64,
+                error: String::new(),
+            });
+        }
+    }
+    Ok(complete)
+}
+
+fn scan(payload: Value, _binary: &[u8], cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: ScanRequest = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
+    let root = PathBuf::from(&request.root);
+    let mut counters = ScanCounters::default();
+    let mut entries = Vec::new();
+    let complete = scan_directory(&root, &root, request.copy_xml, &mut counters, &mut entries, cancel)?;
+    value(serde_json::json!({
+        "complete": complete,
+        "skippedXml": counters.skipped_xml,
+        "skippedThumbnails": counters.skipped_thumbnails,
+        "skippedSystem": counters.skipped_system,
+        "skippedSystemUncountedDirectories": counters.skipped_system_uncounted_directories,
+        "entries": entries,
+    }))
+}
+
+// ---------- final location projection (read-only sorter records) ----------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LocationsFileRequest {
+    published_path: String,
+    published_identity: String,
+    final_paths: Vec<String>,
+    candidates: Vec<LocationCandidateRequest>,
+    bound_manifests: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LocationCandidateRequest {
+    manifest: String,
+    path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LocationsRefreshRequest {
+    manifest_paths: Vec<String>,
+    directories: Vec<String>,
+    files: Vec<LocationsFileRequest>,
+    state_root: String,
+}
+
+fn eq_path(left: &str, right: &str) -> bool {
+    left.eq_ignore_ascii_case(right)
+}
+
+fn trim_end_path(value: &str) -> String {
+    let trimmed = value.trim_end_matches(['\\', '/']);
+    if trimmed.len() == 2 && trimmed.as_bytes()[1] == b':' {
+        format!("{trimmed}\\")
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn within_path(root: &str, path: &str) -> bool {
+    if !Path::new(root).is_absolute() || !Path::new(path).is_absolute() { return false; }
+    let root = trim_end_path(&root.replace('/', "\\")).to_lowercase();
+    let path = trim_end_path(&path.replace('/', "\\")).to_lowercase();
+    if root == path { return false; }
+    if root.ends_with('\\') { path.starts_with(&root) } else { path.starts_with(&(root + "\\")) }
+}
+
+fn ensure_no_links(path: &str) -> Result<(), String> {
+    let normalized = path.replace('/', "\\");
+    let bytes = normalized.as_bytes();
+    let mut start = 0usize;
+    if bytes.len() >= 2 && bytes[1] == b':' { start = 3; }
+    let start = start.min(normalized.len());
+    let mut current = normalized[..start].to_owned();
+    for part in normalized[start..].split('\\') {
+        if part.is_empty() || part == "." { continue; }
+        if !current.is_empty() && !current.ends_with('\\') { current.push('\\'); }
+        current.push_str(part);
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) => {
+                if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                    return Err(format!("拒绝经过符号链接／重解析点：{current}"));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Ok(())
+}
+
+fn require_isolated(path: &str) -> Result<(), String> {
+    if let Ok(root) = std::env::var("MEDIATOOLS_TEST_ROOT") {
+        if !root.trim().is_empty() && !within_path(&root, path) && !eq_path(trim_end_path(&root).as_str(), &trim_end_path(path).as_str()) {
+            return Err("收卡路径超出隔离目录。".to_owned());
+        }
+    }
+    Ok(())
+}
+
+fn root_key(root: &str) -> String {
+    let normalized = trim_end_path(&root.replace('/', "\\")).to_lowercase();
+    let digest = Sha256::digest(normalized.as_bytes());
+    digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn in_state_root(state_root: &str, sort_root: &str, manifest: &str) -> Result<bool, String> {
+    if state_root.trim().is_empty() {
+        return Err("隔离模式需要 TestRoot 内有效的 sorter-state 目录，不回退到正式状态目录。".to_owned());
+    }
+    let expected = PathBuf::from(trim_end_path(state_root)).join(root_key(sort_root));
+    let expected_text = trim_end_path(&path_text(&expected));
+    let mut current = Path::new(manifest).parent().map(|p| trim_end_path(&path_text(p)));
+    for _ in 0..4 {
+        let Some(directory) = current else { break; };
+        if eq_path(&expected_text, &directory) { return Ok(true); }
+        current = Path::new(&directory).parent().map(|p| trim_end_path(&path_text(p)));
+    }
+    Ok(false)
+}
+
+fn read_identity_path(path: &str) -> Result<String, String> {
+    let handle = OwnedHandle::open(path, READ_DATA)?;
+    handle.identity(path)
+}
+
+fn belongs_to_round(state_root: &str, sort_root: &str, manifest: &str) -> Result<bool, String> {
+    if within_path(sort_root, manifest) { return Ok(true); }
+    in_state_root(state_root, sort_root, manifest)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocationsFileResult {
+    final_paths: Vec<String>,
+    repairable_paths: Vec<String>,
+    changed: bool,
+}
+
+fn locations_refresh(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: LocationsRefreshRequest = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
+    match locations_refresh_inner(&request) {
+        Ok(files) => value(serde_json::json!({ "ok": true, "error": "", "files": files })),
+        Err(error) => value(serde_json::json!({ "ok": false, "error": error, "files": [] })),
+    }
+}
+
+fn locations_refresh_inner(request: &LocationsRefreshRequest) -> Result<Vec<LocationsFileResult>, String> {
+    let count = request.files.len();
+    let mut paths: Vec<Vec<String>> = request.files.iter().map(|file| vec![file.published_path.clone()]).collect();
+    let mut manifest_seen: Vec<String> = Vec::new();
+    for manifest in &request.manifest_paths {
+        if manifest_seen.iter().any(|seen| eq_path(seen, manifest)) { continue; }
+        manifest_seen.push(manifest.clone());
+        require_isolated(manifest)?;
+        ensure_no_links(manifest)?;
+        let bytes = std::fs::read(manifest).map_err(|error| error.to_string())?;
+        let json: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+        let root = json.as_object().ok_or_else(|| "整理记录根节点无效。".to_owned())?;
+        let sort_root = root.get("Root").and_then(Value::as_str).unwrap_or("").to_owned();
+        let schema = root.get("SchemaVersion").and_then(Value::as_i64).ok_or_else(|| "整理记录缺少 SchemaVersion。".to_owned())?;
+        let entries_json = root.get("Entries").and_then(Value::as_array).ok_or_else(|| "整理记录缺少 State 或 Entries。".to_owned())?;
+        let state = root.get("State").and_then(Value::as_str).ok_or_else(|| "整理记录缺少 State 或 Entries。".to_owned())?.to_owned();
+        let belongs = belongs_to_round(&request.state_root, &sort_root, manifest)?;
+        let directory_matches = request.directories.iter().any(|directory| eq_path(directory, &sort_root) || within_path(&sort_root, directory));
+        if !(matches!(schema, 1 | 2 | 3)) || !Path::new(&sort_root).is_absolute() || !directory_matches || !belongs {
+            return Err("整理记录根目录与本轮不符。".to_owned());
+        }
+        if root.get("RecordType").and_then(Value::as_str) == Some("ExtensionSortResult") { continue; }
+        if let Some(journal) = root.get("JournalId") {
+            if !journal.is_null() {
+                return Err("整理或撤销尚未完成记账，请先恢复该批次再核对位置。".to_owned());
+            }
+        }
+        let mut owners: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for (index, file) in request.files.iter().enumerate() {
+            if !file.bound_manifests.iter().any(|bound| eq_path(bound, manifest)) { continue; }
+            for path in &paths[index] {
+                if owners.contains_key(&path.to_lowercase()) {
+                    return Err("同一整理记录的文件归属重复。".to_owned());
+                }
+                owners.insert(path.to_lowercase(), index);
+            }
+        }
+        let mut entries = Vec::with_capacity(entries_json.len());
+        for entry in entries_json {
+            let item = entry.as_object().ok_or_else(|| "整理动作条目无效。".to_owned())?;
+            entries.push((
+                item.get("Kind").and_then(Value::as_str).unwrap_or("").to_owned(),
+                item.get("Source").and_then(Value::as_str).unwrap_or("").to_owned(),
+                item.get("Target").and_then(Value::as_str).unwrap_or("").to_owned(),
+                item.get("State").and_then(Value::as_str).unwrap_or("").to_owned(),
+                item.get("UndoState").and_then(Value::as_str).unwrap_or("").to_owned(),
+            ));
+        }
+        for (index, file) in request.files.iter().enumerate() {
+            for candidate in file.candidates.iter().filter(|candidate| eq_path(&candidate.manifest, manifest)) {
+                if !within_path(&sort_root, &candidate.path) { return Err("整理候选路径越界。".to_owned()); }
+                if state != "Undone" && !paths[index].iter().any(|existing| eq_path(existing, &candidate.path)) {
+                    paths[index].push(candidate.path.clone());
+                }
+            }
+        }
+        for (kind, source, target, entry_state, undo) in &entries {
+            if !within_path(&sort_root, source) || !within_path(&sort_root, target) { return Err("整理动作路径越界。".to_owned()); }
+            let Some(&owner) = owners.get(&source.to_lowercase()) else { continue; };
+            if entry_state == "Pending" || undo == "Pending" {
+                return Err("整理/撤销存在未确认动作，请保留清单人工核对。".to_owned());
+            }
+            if entry_state != "Applied" { continue; }
+            if let Some(&existing) = owners.get(&target.to_lowercase()) {
+                if existing != owner { return Err("整理目标已属于另一项。".to_owned()); }
+            }
+            owners.insert(target.to_lowercase(), owner);
+            if !paths[owner].iter().any(|existing| eq_path(existing, target)) { paths[owner].push(target.clone()); }
+            if kind == "Archive" || kind == "Delete" {
+                paths[owner].retain(|existing| !eq_path(existing, source));
+            } else if kind != "Copy" {
+                return Err("未知整理动作。".to_owned());
+            }
+        }
+        for (kind, source, target, entry_state, undo) in entries.iter().rev() {
+            if entry_state != "Applied" || undo != "Applied" { continue; }
+            let Some(&owner) = owners.get(&source.to_lowercase()) else { continue; };
+            if kind == "Copy" {
+                paths[owner].retain(|existing| !eq_path(existing, target));
+            } else {
+                if !paths[owner].iter().any(|existing| eq_path(existing, source)) { paths[owner].push(source.clone()); }
+                if kind == "Archive" {
+                    paths[owner].retain(|existing| !eq_path(existing, target));
+                }
+            }
+        }
+    }
+    let mut results = Vec::with_capacity(count);
+    for (index, file) in request.files.iter().enumerate() {
+        let mut final_paths = paths[index].clone();
+        final_paths.sort_by(|left, right| left.to_lowercase().cmp(&right.to_lowercase()));
+        final_paths.dedup_by(|left, right| eq_path(left, right));
+        if final_paths.is_empty() || final_paths.iter().any(|path| !request.directories.iter().any(|directory| within_path(directory, path))) {
+            return Err("整理后没有可确认的保留位置，或落点越出本批目录。".to_owned());
+        }
+        let mut repairable = Vec::new();
+        if !file.published_identity.is_empty() {
+            for path in &final_paths {
+                if eq_path(path, &file.published_path) {
+                    repairable.push(path.clone());
+                } else if Path::new(path).exists() {
+                    if let Ok(identity) = read_identity_path(path) {
+                        if identity == file.published_identity { repairable.push(path.clone()); }
+                    }
+                }
+            }
+        }
+        let mut old_sorted = file.final_paths.clone();
+        old_sorted.sort_by(|left, right| left.to_lowercase().cmp(&right.to_lowercase()));
+        let changed = !file.final_paths.is_empty() && (old_sorted.len() != final_paths.len()
+            || old_sorted.iter().zip(final_paths.iter()).any(|(left, right)| !eq_path(left, right)));
+        results.push(LocationsFileResult { final_paths, repairable_paths: repairable, changed });
+    }
+    Ok(results)
+}
+
+
+// ---------- copy scheduling / retry gates / durable manifest write ----------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CopyPlanItem {
+    destination: String,
+    source_size: i64,
+    is_directory: bool,
+    state: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CopyPlanRequest {
+    items: Vec<CopyPlanItem>,
+    small_threshold: i64,
+}
+
+fn copy_plan(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: CopyPlanRequest = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for item in &request.items {
+        if item.is_directory || item.state != "Pending" { continue; }
+        *counts.entry(item.destination.to_lowercase()).or_insert(0) += 1;
+    }
+    let mut small = Vec::new();
+    let mut large = Vec::new();
+    let mut sequential = Vec::new();
+    for (index, item) in request.items.iter().enumerate() {
+        if item.state != "Pending" { continue; }
+        let slot = index + 1;
+        let unique = counts.get(&item.destination.to_lowercase()).copied().unwrap_or(0) == 1;
+        if !item.is_directory && unique && item.source_size < request.small_threshold {
+            small.push(slot);
+        } else if !item.is_directory && unique {
+            large.push(slot);
+        } else {
+            sequential.push(slot);
+        }
+    }
+    if small.len() <= 2 {
+        sequential.splice(0..0, small.drain(..));
+    }
+    value(serde_json::json!({ "small": small, "large": large, "sequential": sequential }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RetryCheckRequest {
+    read_only: bool,
+    location_error: String,
+    sort_projection_error: String,
+    in_files: bool,
+    can_retry: bool,
+}
+
+fn retry_check(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: RetryCheckRequest = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
+    if request.read_only || !request.location_error.is_empty() || !request.sort_projection_error.is_empty() {
+        return value(serde_json::json!({ "ok": false, "kind": "io", "error": "历史记录缺少可靠的归属或落点，不能自动补拷。" }));
+    }
+    if !request.in_files || !request.can_retry {
+        return value(serde_json::json!({ "ok": false, "kind": "invalid", "error": "此项不属于本批可重拷文件。" }));
+    }
+    value(serde_json::json!({ "ok": true, "kind": "", "error": "" }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RetryCorruptRequest {
+    state: String,
+    sort_projection_error: String,
+    destination: String,
+    repairable_paths: Vec<String>,
+    directories: Vec<String>,
+}
+
+fn retry_corrupt(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: RetryCorruptRequest = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
+    if request.state != "Corrupt" {
+        return value(serde_json::json!({ "ok": true, "error": "" }));
+    }
+    let repairable = request.repairable_paths.iter().any(|path| eq_path(path, &request.destination));
+    let inside = request.directories.iter().any(|directory| within_path(directory, &request.destination));
+    if !request.sort_projection_error.is_empty() || !repairable || !inside {
+        return value(serde_json::json!({ "ok": false, "error": "此最终位置不是本批创建的副本，拒绝重拷覆盖。" }));
+    }
+    value(serde_json::json!({ "ok": true, "error": "" }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ManifestWriteRequest {
+    path: String,
+    temporary: String,
+    content: String,
+    replace: bool,
+}
+
+fn manifest_write(payload: Value, _binary: &[u8], cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: ManifestWriteRequest = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
+    check_cancel(cancel)?;
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&request.temporary)
+        .map_err(|error| failure(error.to_string()))?;
+    let staged_identity = match (|| -> Result<String, String> {
+        let handle = OwnedHandle(file.as_raw_handle());
+        let identity = raw_identity(handle.0, &request.temporary)?;
+        std::mem::forget(handle);
+        Ok(identity)
+    })() {
+        Ok(identity) => identity,
+        Err(error) => {
+            drop(file);
+            let _ = std::fs::remove_file(&request.temporary);
+            return Err(failure(error));
+        }
+    };
+    if let Err(error) = file.write_all(request.content.as_bytes()).and_then(|_| file.flush()).and_then(|_| file.sync_all()) {
+        drop(file);
+        cleanup_owned_temp(&request.temporary, &staged_identity);
+        return Err(failure(error.to_string()));
+    }
+    drop(file);
+    if let Err(error) = cancel.check() {
+        cleanup_owned_temp(&request.temporary, &staged_identity);
+        return Err(error);
+    }
+    let locked = match OwnedHandle::open(&request.temporary, READ_DATA | DELETE_ACCESS) {
+        Ok(handle) => handle,
+        Err(error) => { cleanup_owned_temp(&request.temporary, &staged_identity); return Err(failure(error)); }
+    };
+    if locked.identity(&request.temporary).ok().as_deref() != Some(staged_identity.as_str()) {
+        // The path now points at a foreign file; close without deleting it. Our own staged file is no longer at this path.
+        return Err(failure("文件身份变化，拒绝移动：".to_owned() + &request.temporary));
+    }
+    if let Err(error) = locked.rename(&request.path, request.replace) {
+        let _ = locked.delete_on_close(&request.temporary);
+        return Err(failure(error));
+    }
+    let identity = locked.identity(&request.path).map_err(failure)?;
+    value(serde_json::json!({ "identity": identity }))
+}
+
+fn cleanup_owned_temp(path: &str, expected_identity: &str) {
+    if expected_identity.is_empty() { return; }
+    if let Ok(cleanup) = OwnedHandle::open(path, READ_DATA | DELETE_ACCESS) {
+        if cleanup.identity(path).ok().as_deref() == Some(expected_identity) {
+            let _ = cleanup.delete_on_close(path);
+        }
+    }
+}
+
 // ---------- Win32 file identity / safe publish ----------
 
 #[repr(C)]
@@ -670,13 +1278,17 @@ fn verify_file_inner(request: &VerifyFileRequest, cancel: &Cancellation) -> Resu
     }
     let destination_handle = match OwnedHandle::open(&request.destination_path, READ_DATA) {
         Ok(handle) => handle,
-        Err(_) => {
-            return Ok(VerifyFileResult {
-                passed: false, missing: true, source_hash: String::new(), destination_hash: String::new(),
-                source_length: source_len, destination_length: 0, source_identity, destination_identity: String::new(),
-                destination_creation_ticks: 0, destination_last_write_ticks: 0, destination_attributes: 0,
-                error: format!("missing:{}", request.destination_path),
-            });
+        Err(error) => {
+            let absent = matches!(Path::new(&request.destination_path).try_exists(), Ok(false));
+            if absent {
+                return Ok(VerifyFileResult {
+                    passed: false, missing: true, source_hash: String::new(), destination_hash: String::new(),
+                    source_length: source_len, destination_length: 0, source_identity, destination_identity: String::new(),
+                    destination_creation_ticks: 0, destination_last_write_ticks: 0, destination_attributes: 0,
+                    error: format!("missing:{}", request.destination_path),
+                });
+            }
+            return Err(failure(error));
         }
     };
     let destination_identity = destination_handle.identity(&request.destination_path).map_err(failure)?;
@@ -842,12 +1454,7 @@ fn copy_file_inner(request: &CopyFileRequest, cancel: &Cancellation) -> Result<C
     })();
     if let Err(error) = write_result {
         drop(temporary);
-        // Cleanup may race with an open delete handle from the error path; best effort with identity check.
-        if let Ok(cleanup) = OwnedHandle::open(&request.temporary, READ_DATA | DELETE_ACCESS) {
-            if cleanup.identity(&request.temporary).ok().as_deref() == Some(staged_identity.as_str()) {
-                let _ = cleanup.delete_on_close(&request.temporary);
-            }
-        }
+        cleanup_owned_temp(&request.temporary, &staged_identity);
         return match error {
             ProcessingError::Cancelled => Err(ProcessingError::Cancelled),
             ProcessingError::TimedOut => Err(ProcessingError::TimedOut),
@@ -856,21 +1463,24 @@ fn copy_file_inner(request: &CopyFileRequest, cancel: &Cancellation) -> Result<C
     }
     drop(temporary);
     if total != request.expected_size {
-        if let Ok(cleanup) = OwnedHandle::open(&request.temporary, READ_DATA | DELETE_ACCESS) {
-            if cleanup.identity(&request.temporary).ok().as_deref() == Some(staged_identity.as_str()) {
-                let _ = cleanup.delete_on_close(&request.temporary);
-            }
-        }
+        cleanup_owned_temp(&request.temporary, &staged_identity);
         return Err(failure("未完整写入目标文件。"));
     }
     // Re-check source identity on the pinned handle before publishing.
     if source_identity.is_empty() || staged_identity.is_empty() {
+        cleanup_owned_temp(&request.temporary, &staged_identity);
         return Err(failure("无法确认普通文件的唯一身份。"));
     }
-    cancel.check()?;
-    let locked_temp = OwnedHandle::open(&request.temporary, READ_DATA | DELETE_ACCESS).map_err(failure)?;
+    if let Err(error) = cancel.check() {
+        cleanup_owned_temp(&request.temporary, &staged_identity);
+        return Err(error);
+    }
+    let locked_temp = match OwnedHandle::open(&request.temporary, READ_DATA | DELETE_ACCESS) {
+        Ok(handle) => handle,
+        Err(error) => { cleanup_owned_temp(&request.temporary, &staged_identity); return Err(failure(error)); }
+    };
     if locked_temp.identity(&request.temporary).map_err(failure)? != staged_identity {
-        let _ = locked_temp.delete_on_close(&request.temporary);
+        // Never delete through a handle whose identity no longer matches our staged copy; it belongs to a foreign file.
         return Err(failure("文件身份变化，拒绝移动。"));
     }
     let mut backup_path = String::new();
@@ -964,6 +1574,887 @@ fn copy_file_inner(request: &CopyFileRequest, cancel: &Cancellation) -> Result<C
 }
 
 
+
+// ---------- manifest load / legacy migration / repair projection ----------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ManifestLoadRequest {
+    path: String,
+    data_directory: String,
+    sorter_state_root: String,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ManifestCandidate {
+    manifest: String,
+    path: String,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ManifestFile {
+    file_id: String,
+    published_path: String,
+    published_identity: String,
+    source_identity: String,
+    source_last_write_time_utc_ticks: i64,
+    bound_manifests: Vec<String>,
+    relative_path: String,
+    source: String,
+    destination: String,
+    copy_destination: String,
+    sort_handled: bool,
+    final_paths: Vec<String>,
+    sort_candidates: Vec<ManifestCandidate>,
+    repairable_paths: Vec<String>,
+    is_directory: bool,
+    state: String,
+    source_size: i64,
+    destination_size: i64,
+    destination_creation_time_utc_ticks: i64,
+    destination_last_write_time_utc_ticks: i64,
+    destination_attributes: u32,
+    source_sha256: String,
+    destination_sha256: String,
+    sort_error: String,
+    error: String,
+    corrupt_backup: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ManifestLoadResult {
+    id: String,
+    source_root: String,
+    explicit_destination: Option<String>,
+    source_volume_identity: String,
+    source_changed: bool,
+    started_at: String,
+    copy_and_sort: bool,
+    copy_xml: bool,
+    skipped_xml: i64,
+    skipped_thumbnails: i64,
+    skipped_system: i64,
+    skipped_system_uncounted_directories: i64,
+    sort_status: String,
+    sort_projection_error: String,
+    sort_manifest_paths: Vec<String>,
+    directories: Vec<String>,
+    manifest_paths: Vec<String>,
+    manifest_path: String,
+    owned: bool,
+    enumeration_complete: bool,
+    cancelled: bool,
+    error: String,
+    read_only: bool,
+    location_error: String,
+    isolation_projection_skipped: bool,
+    copy_finished: bool,
+    copied_count: i64,
+    all_copied: bool,
+    can_continue_verification: bool,
+    all_verified: bool,
+    verification_state: String,
+    verification_error: String,
+    files: Vec<ManifestFile>,
+}
+
+fn text_value(object: &serde_json::Map<String, Value>, name: &str) -> String {
+    object.get(name).and_then(Value::as_str).unwrap_or("").to_owned()
+}
+
+fn is_guid_n(value: &str) -> bool {
+    value.len() == 32 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_hex_sha(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_fully_qualified(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && (bytes[2] == b'\\' || bytes[2] == b'/') {
+        return true;
+    }
+    path.starts_with(r"\\") || path.starts_with("//")
+}
+
+fn full_lexical(path: &str) -> String {
+    let replaced = path.replace('/', "\\");
+    let (prefix, rest) = if replaced.len() >= 2 && replaced.as_bytes()[1] == b':' {
+        (replaced[..3].to_owned(), &replaced[3..])
+    } else if let Some(unc) = replaced.strip_prefix(r"\\") {
+        let parts: Vec<&str> = unc.split('\\').collect();
+        if parts.len() >= 2 {
+            let prefix = format!(r"\\{}\{}\", parts[0], parts[1]);
+            let consumed = parts[0].len() + 1 + parts[1].len() + 1;
+            (prefix, &unc[consumed.min(unc.len())..])
+        } else {
+            (r"\\".to_owned(), &replaced[2..])
+        }
+    } else {
+        return replaced;
+    };
+    let mut pieces: Vec<&str> = Vec::new();
+    for part in rest.split('\\') {
+        if part.is_empty() || part == "." { continue; }
+        if part == ".." {
+            pieces.pop();
+        } else {
+            pieces.push(part);
+        }
+    }
+    format!("{prefix}{}", pieces.join("\\"))
+}
+
+fn parent_text(path: &str) -> String {
+    let full = full_lexical(path);
+    match full.rfind('\\') {
+        Some(index) if index >= 2 => {
+            if index == 2 { full[..3].to_owned() } else { full[..index].to_owned() }
+        }
+        _ => String::new(),
+    }
+}
+
+fn file_name_text(path: &str) -> String {
+    path.rsplit(['\\', '/']).next().unwrap_or("").to_owned()
+}
+
+fn join_path(root: &str, relative: &str) -> String {
+    let left = trim_end_path(&root.replace('/', "\\"));
+    let right = relative.replace('/', "\\").trim_start_matches('\\').to_owned();
+    if left.ends_with('\\') { format!("{left}{right}") } else { format!("{left}\\{right}") }
+}
+
+fn exists_any(path: &str) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
+fn file_metadata_ticks(path: &str) -> Result<(u64, u64, u32), String> {
+    let meta = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+    Ok((meta.len(), meta.last_write_time() + DOTNET_EPOCH_OFFSET, meta.file_attributes()))
+}
+
+fn state_is_copied(state: &str) -> bool {
+    matches!(state, "Copied" | "Verifying" | "Verified" | "Corrupt")
+}
+
+fn is_known_state(state: &str) -> bool {
+    matches!(state, "Pending" | "Copying" | "Copied" | "Verifying" | "Verified" | "Corrupt"
+        | "Conflict" | "Failed" | "Cancelled" | "Unsupported" | "Missing")
+}
+
+fn load_error(message: impl Into<String>) -> ProcessingError {
+    failure(message.into())
+}
+
+fn locations_state_key(root: &str) -> String {
+    let normalized = trim_end_path(&full_lexical(root)).to_lowercase();
+    let digest = Sha256::digest(normalized.as_bytes());
+    digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn read_sort_results_and_bind(request: &ManifestLoadRequest, directories: &[String], files: &mut [ManifestFile], sort_manifest_paths: &mut Vec<String>, sort_status: &mut String) -> Result<(), String> {
+    for directory in directories {
+        let missing: Vec<usize> = files.iter().enumerate().filter(|(_, file)| {
+            state_is_copied(&file.state) && !file.sort_handled && !file.published_identity.is_empty()
+                && within_path(directory, &file.published_path) && !Path::new(&file.published_path).exists()
+        }).map(|(index, _)| index).collect();
+        if missing.is_empty() { continue; }
+        let results_dirs = vec![
+            join_path(directory, "_extension_sort_results"),
+            PathBuf::from(&request.sorter_state_root).join(locations_state_key(directory)).join("locations").to_string_lossy().into_owned(),
+        ];
+        for results in results_dirs {
+            require_isolated(&results)?;
+            if !Path::new(&results).is_dir() { continue; }
+            ensure_no_links(&results)?;
+            let mut paths: Vec<String> = std::fs::read_dir(&results).map_err(|error| error.to_string())?
+                .filter_map(|entry| entry.ok().map(|value| path_text(&value.path())))
+                .filter(|path| file_name_text(path).starts_with("results-") && file_name_text(path).ends_with(".json"))
+                .collect();
+            paths.sort();
+            for path in paths {
+                ensure_no_links(&path)?;
+                let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
+                let value: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+                let object = value.as_object().ok_or_else(|| "整理结果记录根节点无效。".to_owned())?;
+                let record_type = text_value(object, "RecordType");
+                let record_root = text_value(object, "Root");
+                if record_type != "ExtensionSortResult" || !eq_path(&record_root, directory) {
+                    return Err(format!("后缀整理结果不属于当前目录：{path}"));
+                }
+                let message = object.get("Message").and_then(Value::as_str).filter(|text| !text.trim().is_empty())
+                    .unwrap_or("按后缀整理已结束").to_owned();
+                let outcomes = object.get("Files").and_then(Value::as_array).ok_or_else(|| "整理结果缺少 Files。".to_owned())?;
+                for outcome in outcomes {
+                    let item = outcome.as_object().ok_or_else(|| "整理结果条目无效。".to_owned())?;
+                    if item.get("Copied").and_then(Value::as_bool) != Some(true) { continue; }
+                    let source = text_value(item, "Source");
+                    let target = text_value(item, "Target");
+                    if !within_path(directory, &target) { continue; }
+                    for &index in &missing {
+                        let file = &mut files[index];
+                        if file.sort_handled || !eq_path(&file.published_path, &source) { continue; }
+                        ensure_no_links(&target)?;
+                        if !Path::new(&target).exists() { continue; }
+                        let identity = read_identity_path(&target)?;
+                        if identity != file.published_identity { continue; }
+                        if !sort_manifest_paths.iter().any(|known| eq_path(known, &path)) {
+                            sort_manifest_paths.push(path.clone());
+                        }
+                        if !file.bound_manifests.iter().any(|known| eq_path(known, &path)) {
+                            file.bound_manifests.push(path.clone());
+                        }
+                        file.sort_handled = true;
+                        file.sort_error.clear();
+                        file.published_path = target.clone();
+                        file.destination = target.clone();
+                        file.final_paths = vec![target.clone()];
+                        *sort_status = message.clone();
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn manifest_load(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: ManifestLoadRequest = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
+    let path = full_lexical(&request.path);
+    let run = || -> Result<ManifestLoadResult, String> {
+        require_isolated(&path)?;
+        ensure_no_links(&path)?;
+        let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
+        let root_value: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+        let root = root_value.as_object().ok_or_else(|| "收卡清单根节点无效。".to_owned())?;
+        let version = root.get("Version").and_then(Value::as_i64).ok_or_else(|| "收卡清单缺少 Version。".to_owned())?;
+        if !(1..=7).contains(&version) { return Err("不支持此收卡清单版本。".to_owned()); }
+        let id = text_value(root, "Id");
+        if !is_guid_n(&id) { return Err("收卡清单批次标识无效。".to_owned()); }
+        let source_raw = text_value(root, "SourceRoot");
+        if !is_fully_qualified(&source_raw) || source_raw.is_empty() { return Err("清单源卡路径无效。".to_owned()); }
+        let source_root = full_lexical(&source_raw);
+        require_isolated(&source_root)?;
+        let explicit_raw = text_value(root, "ExplicitDestination");
+        if !explicit_raw.is_empty() { require_isolated(&explicit_raw)?; }
+        let explicit_destination = if explicit_raw.is_empty() { None } else {
+            if !is_fully_qualified(&explicit_raw) { return Err("目的地必须是完整的绝对文件夹路径。".to_owned()); }
+            Some(full_lexical(&explicit_raw))
+        };
+        let started_at = root.get("StartedAt").and_then(Value::as_str).ok_or_else(|| "清单缺少 StartedAt。".to_owned())?.to_owned();
+        let bool_prop = |name: &str| root.get(name).and_then(Value::as_bool).unwrap_or(false);
+        let mut sort_manifest_paths: Vec<String> = Vec::new();
+        if version >= 4 {
+            for item in root.get("SortManifestPaths").and_then(Value::as_array).ok_or_else(|| "清单缺少 SortManifestPaths。".to_owned())? {
+                let raw = item.as_str().unwrap_or("");
+                if raw.trim().is_empty() || !is_fully_qualified(raw) { return Err("目的地必须是完整的绝对文件夹路径。".to_owned()); }
+                let normalized = full_lexical(raw);
+                if !sort_manifest_paths.iter().any(|known| eq_path(known, &normalized)) { sort_manifest_paths.push(normalized); }
+            }
+        }
+        let mut directories: Vec<String> = Vec::new();
+        for item in root.get("DateDirectories").and_then(Value::as_array).ok_or_else(|| "清单缺少 DateDirectories。".to_owned())? {
+            let raw = item.as_str().unwrap_or("");
+            if raw.trim().is_empty() || !is_fully_qualified(raw) { return Err("目的地必须是完整的绝对文件夹路径。".to_owned()); }
+            let directory = full_lexical(raw);
+            require_isolated(&directory)?;
+            ensure_no_links(&directory)?;
+            if within_path(&source_root, &directory) || within_path(&directory, &source_root) {
+                return Err("源卡与目的地不得相同或相互包含。".to_owned());
+            }
+            if !directories.iter().any(|known| eq_path(known, &directory)) { directories.push(directory); }
+        }
+        if version < 4 {
+            let parent = parent_text(&path);
+            if !directories.iter().any(|directory| eq_path(directory, &parent)) {
+                return Err("请从原实际目的地读取清单，清单路径与所记目的地不符。".to_owned());
+            }
+        }
+        let mut options = if version >= 4 {
+            let opts = root.get("Options").and_then(Value::as_object).ok_or_else(|| "清单缺少 Options。".to_owned())?;
+            let copy_xml = opts.get("CopyXml").or_else(|| opts.get("copyXml")).and_then(Value::as_bool).ok_or_else(|| "清单缺少 CopyXml。".to_owned())?;
+            let copy_and_sort = opts.get("CopyAndSort").or_else(|| opts.get("copyAndSort")).and_then(Value::as_bool).ok_or_else(|| "清单缺少 CopyAndSort。".to_owned())?;
+            (copy_xml, copy_and_sort)
+        } else { (false, false) };
+        options = (options.0, options.1);
+        let mut files: Vec<ManifestFile> = Vec::new();
+        let mut ids: Vec<String> = Vec::new();
+        let mut published_ids: Vec<String> = Vec::new();
+        for item in root.get("Files").and_then(Value::as_array).ok_or_else(|| "清单缺少 Files。".to_owned())? {
+            let value = item.as_object().ok_or_else(|| "清单文件条目无效。".to_owned())?;
+            let state_raw = text_value(value, "State");
+            if !is_known_state(&state_raw) { return Err("清单文件状态无效。".to_owned()); }
+            let relative = text_value(value, "RelativePath");
+            let destination_raw = text_value(value, "Destination");
+            if relative.starts_with('\\') || relative.starts_with('/') || (relative.len() >= 2 && relative.as_bytes()[1] == b':')
+                || !is_fully_qualified(&destination_raw) {
+                return Err("清单文件路径越出实际目的地或与相对路径不符。".to_owned());
+            }
+            let destination = full_lexical(&destination_raw);
+            let relative_match = directories.iter().any(|directory| within_path(directory, &destination)
+                && (version >= 4 || eq_path(&full_lexical(&join_path(directory, &relative)), &destination)));
+            if !relative_match { return Err("清单文件路径越出实际目的地或与相对路径不符。".to_owned()); }
+            let file_source_raw = text_value(value, "Source");
+            if !is_fully_qualified(&file_source_raw) || !within_path(&source_root, &full_lexical(&file_source_raw))
+                || !eq_path(&full_lexical(&join_path(&source_root, &relative)), &full_lexical(&file_source_raw)) {
+                return Err("清单源文件路径无效。".to_owned());
+            }
+            let file_source = full_lexical(&file_source_raw);
+            let copy_destination_raw = if version >= 4 { text_value(value, "CopyDestination") } else { destination.clone() };
+            let copy_destination = if copy_destination_raw.is_empty() { String::new() } else { full_lexical(&copy_destination_raw) };
+            let mut file = ManifestFile {
+                file_id: text_value(value, "FileId"),
+                published_identity: text_value(value, "PublishedIdentity"),
+                published_path: text_value(value, "PublishedPath"),
+                source_identity: text_value(value, "SourceIdentity"),
+                source_last_write_time_utc_ticks: value.get("SourceLastWriteTimeUtcTicks").and_then(Value::as_i64).unwrap_or(0),
+                bound_manifests: Vec::new(),
+                relative_path: relative.clone(),
+                source: file_source,
+                destination: destination.clone(),
+                copy_destination,
+                sort_handled: version >= 4 && value.get("SortHandled").and_then(Value::as_bool).unwrap_or(false),
+                final_paths: Vec::new(),
+                sort_candidates: Vec::new(),
+                repairable_paths: Vec::new(),
+                is_directory: value.get("IsDirectory").and_then(Value::as_bool).unwrap_or(false),
+                state: state_raw.clone(),
+                source_size: value.get("SourceSize").and_then(Value::as_i64).unwrap_or(0),
+                destination_size: value.get("DestinationSize").and_then(Value::as_i64).unwrap_or(0),
+                destination_creation_time_utc_ticks: value.get("DestinationCreationTimeUtcTicks").and_then(Value::as_i64).unwrap_or(0),
+                destination_last_write_time_utc_ticks: value.get("DestinationLastWriteTimeUtcTicks").and_then(Value::as_i64).unwrap_or(0),
+                destination_attributes: value.get("DestinationAttributes").and_then(Value::as_i64).unwrap_or(0) as u32,
+                source_sha256: text_value(value, "SourceSha256"),
+                destination_sha256: text_value(value, "DestinationSha256"),
+                error: text_value(value, "Error"),
+                sort_error: text_value(value, "SortError"),
+                corrupt_backup: text_value(value, "CorruptBackup"),
+            };
+            if version >= 7 {
+                let copied = state_is_copied(&file.state);
+                if !is_guid_n(&file.file_id) || ids.iter().any(|existing| eq_path(existing, &file.file_id)) {
+                    return Err("收卡文件缺少身份、身份重复或发布位置越界。".to_owned());
+                }
+                ids.push(file.file_id.clone());
+                if copied {
+                    let published_ok = !file.published_identity.is_empty() && !published_ids.contains(&file.published_identity)
+                        && file.source_size >= 0
+                        && directories.iter().any(|directory| within_path(directory, &file.published_path));
+                    if file.source_identity.is_empty() || !published_ok {
+                        return Err("收卡文件缺少身份、身份重复或发布位置越界。".to_owned());
+                    }
+                    published_ids.push(file.published_identity.clone());
+                }
+                for bound in value.get("BoundManifests").and_then(Value::as_array).ok_or_else(|| "收卡文件缺少 BoundManifests。".to_owned())? {
+                    let raw = bound.as_str().unwrap_or("");
+                    if raw.trim().is_empty() || !is_fully_qualified(raw) { return Err("目的地必须是完整的绝对文件夹路径。".to_owned()); }
+                    let manifest = full_lexical(raw);
+                    if !sort_manifest_paths.iter().any(|known| eq_path(known, &manifest)) {
+                        return Err("文件关联的整理记录不属于本批。".to_owned());
+                    }
+                    if !file.bound_manifests.iter().any(|known| eq_path(known, &manifest)) { file.bound_manifests.push(manifest); }
+                }
+            }
+            if !is_fully_qualified(&file.copy_destination) || !directories.iter().any(|directory| within_path(directory, &file.copy_destination)) {
+                return Err("收卡原落点无效。".to_owned());
+            }
+            if version >= 4 {
+                if let Some(candidates) = value.get("SortCandidates").and_then(Value::as_array) {
+                    for candidate in candidates {
+                        let item = candidate.as_object();
+                        let manifest = item.map(|o| text_value(o, "Manifest")).or_else(|| candidate.get("manifest").and_then(Value::as_str).map(str::to_owned)).unwrap_or_default();
+                        let path_value = item.map(|o| text_value(o, "Path")).or_else(|| candidate.get("path").and_then(Value::as_str).map(str::to_owned)).unwrap_or_default();
+                        if manifest.is_empty() && path_value.is_empty() { return Err("清单整理候选无效。".to_owned()); }
+                        file.sort_candidates.push(ManifestCandidate { manifest, path: path_value });
+                    }
+                }
+                for final_item in value.get("FinalPaths").and_then(Value::as_array).ok_or_else(|| "收卡文件缺少 FinalPaths。".to_owned())? {
+                    let raw = final_item.as_str().unwrap_or("");
+                    if raw.trim().is_empty() || !is_fully_qualified(raw) { return Err("目的地必须是完整的绝对文件夹路径。".to_owned()); }
+                    let final_path = full_lexical(raw);
+                    if !directories.iter().any(|directory| within_path(directory, &final_path)) {
+                        return Err("最终校验路径越出实际目的地。".to_owned());
+                    }
+                    file.final_paths.push(final_path);
+                }
+            }
+            let source_digest_valid = is_hex_sha(&file.source_sha256);
+            let awaiting_source_digest = version >= 3 && matches!(file.state.as_str(), "Copied" | "Verifying") && file.source_sha256.is_empty();
+            if version < 5 && state_is_copied(&file.state) && (file.source_size < 0 || !(source_digest_valid || awaiting_source_digest)) {
+                return Err("清单缺少此阶段应有的完整源文件 SHA-256 指纹。".to_owned());
+            }
+            if file.state == "Verified" && (!source_digest_valid || file.source_sha256 != file.destination_sha256 || file.source_size != file.destination_size) {
+                return Err("清单逐文件通过结论缺少一致的全量 SHA-256 或大小。".to_owned());
+            }
+            if file.state == "Verifying" { file.state = "Copied".to_owned(); }
+            files.push(file);
+        }
+        let mut copy_finished = version == 1 || bool_prop("CopyFinished");
+        let enumeration_complete = bool_prop("EnumerationComplete");
+        let cancelled = bool_prop("Cancelled");
+        let error = text_value(root, "Error");
+        if !copy_finished && cancelled && enumeration_complete && error.is_empty() && files.iter().all(|file| state_is_copied(&file.state)) {
+            copy_finished = true;
+        }
+        let mut verification_error = text_value(root, "VerificationError");
+        let verification_state = if version == 1 {
+            let all_copied = copy_finished && enumeration_complete && error.is_empty() && !files.is_empty() && files.iter().all(|file| state_is_copied(&file.state));
+            if files.iter().all(|file| file.state == "Verified") && all_copied { "Passed".to_owned() } else { "Incomplete".to_owned() }
+        } else {
+            let raw = text_value(root, "VerificationState");
+            if !matches!(raw.as_str(), "NotStarted" | "Running" | "Passed" | "Failed" | "Incomplete" | "Skipped") {
+                return Err("清单校验状态无效。".to_owned());
+            }
+            raw
+        };
+        let mut verification_state = verification_state.to_owned();
+        if verification_state == "Running" {
+            verification_state = "Incomplete".to_owned();
+            verification_error = "上次软件关闭时校验尚在进行，请重新校验全批文件。".to_owned();
+        }
+        let all_copied_now = copy_finished && enumeration_complete && (error.is_empty() || bool_prop("SourceChanged"))
+            && files.len() > 0 && files.iter().all(|file| state_is_copied(&file.state));
+        if verification_state == "Passed" && (!all_copied_now || files.iter().any(|file| file.state != "Verified")) {
+            return Err("清单通过结论与逐文件结果矛盾，拒绝显示通过。".to_owned());
+        }
+        // MarkUnfinished
+        let source_changed = bool_prop("SourceChanged");
+        let reason = if !error.is_empty() { error.clone() } else if source_changed { "源卡不在或源卡身份已经变化，未拷入。".to_owned() } else { "本次未拷入：批次因内部故障未完成。".to_owned() };
+        for file in &mut files {
+            if file.destination.is_empty() && !directories.is_empty() {
+                file.destination = join_path(&directories[0], &file_name_text(&file.source));
+            }
+            if file.copy_destination.is_empty() { file.copy_destination = file.destination.clone(); }
+            if file.state == "Pending" || file.state == "Copying" {
+                if cancelled {
+                    file.state = "Cancelled".to_owned();
+                    file.error = "本次未拷入；可逐项重拷，或重新开始完整枚举。".to_owned();
+                } else {
+                    file.state = "Failed".to_owned();
+                    file.error = reason.clone();
+                }
+            }
+        }
+        let mut sort_status = text_value(root, "SortStatus");
+        let mut sort_projection_error = String::new();
+        let read_only = version < 7;
+        let mut location_error = text_value(root, "LocationError");
+        let manifest_paths = vec![path.clone()];
+        let owned = eq_path(&parent_text(&path), &full_lexical(&request.data_directory));
+        if read_only {
+            location_error = "旧版清单没有逐文件身份，仅供查阅，请保留原卡并人工核对。".to_owned();
+        } else {
+            if let Err(error) = read_sort_results_and_bind(&request, &directories, &mut files, &mut sort_manifest_paths, &mut sort_status) {
+                return Err(error);
+            }
+            // Refresh projection (whole failure becomes SortProjectionError + Incomplete).
+            let copied: Vec<usize> = files.iter().enumerate().filter(|(_, file)| state_is_copied(&file.state)).map(|(index, _)| index).collect();
+            let refresh_request = LocationsRefreshRequest {
+                manifest_paths: sort_manifest_paths.clone(),
+                directories: directories.clone(),
+                state_root: if sort_manifest_paths.is_empty() { String::new() } else { request.sorter_state_root.clone() },
+                files: copied.iter().map(|&index| {
+                    let file = &files[index];
+                    LocationsFileRequest {
+                        published_path: file.published_path.clone(),
+                        published_identity: file.published_identity.clone(),
+                        final_paths: file.final_paths.clone(),
+                        candidates: file.sort_candidates.iter().map(|candidate| LocationCandidateRequest { manifest: candidate.manifest.clone(), path: candidate.path.clone() }).collect(),
+                        bound_manifests: file.bound_manifests.clone(),
+                    }
+                }).collect(),
+            };
+            match locations_refresh_inner(&refresh_request) {
+                Ok(projections) => {
+                    for (position, &index) in copied.iter().enumerate() {
+                        let projection = &projections[position];
+                        let file = &mut files[index];
+                        file.final_paths = projection.final_paths.clone();
+                        file.repairable_paths = projection.repairable_paths.clone();
+                        if projection.changed {
+                            file.destination = projection.final_paths[0].clone();
+                            file.state = "Copied".to_owned();
+                            file.source_sha256.clear();
+                            file.destination_sha256.clear();
+                            file.destination_creation_time_utc_ticks = 0;
+                            file.destination_last_write_time_utc_ticks = 0;
+                            file.destination_attributes = 0;
+                            if verification_state != "Skipped" {
+                                verification_state = "Incomplete".to_owned();
+                                verification_error = "历史批次的最终位置已更新，请核对原记录。".to_owned();
+                            }
+                        }
+                    }
+                }
+                Err(projection_error) => {
+                    for &index in &copied { files[index].repairable_paths.clear(); }
+                    sort_projection_error = projection_error.clone();
+                    verification_state = "Incomplete".to_owned();
+                    verification_error = format!("校验未完成：{projection_error}");
+                }
+            }
+            // Revalidate copied/verified locations and metadata.
+            for file in &mut files {
+                if !matches!(file.state.as_str(), "Verified" | "Copied") { continue; }
+                let result: Result<(), String> = (|| {
+                    for target in &file.final_paths {
+                        ensure_no_links(target)?;
+                        let exists = exists_any(target);
+                        if !exists && file.final_paths.len() == 1 && file.repairable_paths.iter().any(|path| eq_path(path, target)) && sort_projection_error.is_empty() {
+                            match std::fs::symlink_metadata(target) {
+                                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                                    file.state = "Missing".to_owned();
+                                    file.destination = target.clone();
+                                    file.error = "副本缺失，请核对后补拷。".to_owned();
+                                    return Err(file.error.clone());
+                                }
+                                _ => {}
+                            }
+                        }
+                        if !exists {
+                            return Err("副本发生变化，请重新校验。".to_owned());
+                        }
+                        let (length, write_ticks, _) = file_metadata_ticks(target)?;
+                        if (file.final_paths.len() == 1 && length as i64 != file.destination_size)
+                            || (file.state == "Verified" && file.final_paths.len() == 1 && write_ticks as i64 != file.destination_last_write_time_utc_ticks) {
+                            return Err("副本发生变化，请重新校验。".to_owned());
+                        }
+                        if file.repairable_paths.iter().any(|path| eq_path(path, target)) {
+                            let identity = read_identity_path(target)?;
+                            if identity != file.published_identity {
+                                return Err(format!("文件已被替换或不属于本批，拒绝操作：{target}"));
+                            }
+                        }
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = result {
+                    if file.state != "Missing" { file.state = "Copied".to_owned(); }
+                    verification_state = "Incomplete".to_owned();
+                    verification_error = error;
+                }
+            }
+            if !matches!(verification_state.as_str(), "Running" | "Incomplete" | "Passed" | "Failed" | "Skipped") {
+                verification_state = "NotStarted".to_owned();
+            }
+        }
+        let copied_count = files.iter().filter(|file| state_is_copied(&file.state)).count() as i64;
+        let all_copied = copy_finished && enumeration_complete && (error.is_empty() || source_changed)
+            && files.len() > 0 && files.iter().all(|file| state_is_copied(&file.state));
+        let can_continue = copy_finished && matches!(verification_state.as_str(), "Incomplete" | "Failed");
+        let all_verified = all_copied && !read_only && !source_changed && verification_state == "Passed"
+            && location_error.is_empty() && sort_projection_error.is_empty() && !manifest_paths.is_empty()
+            && files.iter().all(|file| file.state == "Verified");
+        Ok(ManifestLoadResult {
+            id, source_root, explicit_destination, source_volume_identity: text_value(root, "SourceVolumeIdentity"),
+            source_changed, started_at, copy_xml: options.0, copy_and_sort: options.1,
+            skipped_xml: if version >= 4 { root.get("SkippedXml").and_then(Value::as_i64).unwrap_or(0) } else { 0 },
+            skipped_thumbnails: if version >= 4 { root.get("SkippedThumbnails").and_then(Value::as_i64).unwrap_or(0) } else { 0 },
+            skipped_system: if version >= 4 { root.get("SkippedSystem").and_then(Value::as_i64).unwrap_or(0) } else { 0 },
+            skipped_system_uncounted_directories: if version >= 4 { root.get("SkippedSystemUncountedDirectories").and_then(Value::as_i64).unwrap_or(0) } else { 0 },
+            sort_status, sort_projection_error, sort_manifest_paths, directories, manifest_paths,
+            manifest_path: path, owned, enumeration_complete, cancelled, error, read_only, location_error,
+            isolation_projection_skipped: bool_prop("IsolationProjectionSkipped"),
+            copy_finished, copied_count, all_copied, can_continue_verification: can_continue,
+            all_verified, verification_state, verification_error, files,
+        })
+    };
+    match run() {
+        Ok(result) => value(result),
+        Err(error) => Err(load_error(error)),
+    }
+}
+
+// ---------- session finalization / bind / orchestration plans ----------
+
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct UnfinishedFile {
+    source: String,
+    destination: String,
+    copy_destination: String,
+    state: String,
+    error: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MarkUnfinishedRequest {
+    cancelled: bool,
+    error: String,
+    manifest_error: String,
+    source_changed: bool,
+    first_directory: String,
+    files: Vec<UnfinishedFile>,
+}
+
+fn mark_unfinished(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: MarkUnfinishedRequest = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
+    let reason = if !request.error.is_empty() { request.error.clone() }
+        else if !request.manifest_error.trim().is_empty() { request.manifest_error.trim().to_owned() }
+        else if request.source_changed { "源卡不在或源卡身份已经变化，未拷入。".to_owned() }
+        else { "本次未拷入：批次因内部故障未完成。".to_owned() };
+    let mut files = request.files;
+    for file in &mut files {
+        if file.destination.is_empty() && !request.first_directory.is_empty() {
+            file.destination = join_path(&request.first_directory, &file_name_text(&file.source));
+        }
+        if file.copy_destination.is_empty() { file.copy_destination = file.destination.clone(); }
+        if file.state == "Pending" || file.state == "Copying" {
+            if request.cancelled {
+                file.state = "Cancelled".to_owned();
+                file.error = "本次未拷入；可逐项重拷，或重新开始完整枚举。".to_owned();
+            } else {
+                file.state = "Failed".to_owned();
+                file.error = reason.clone();
+            }
+        }
+    }
+    value(serde_json::json!({ "files": files }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LocationsBindRequest {
+    directories: Vec<String>,
+    target: String,
+    published_identity: String,
+}
+
+fn locations_bind(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: LocationsBindRequest = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
+    if !request.directories.iter().any(|directory| within_path(directory, &request.target)) {
+        return value(serde_json::json!({ "ok": false, "error": "整理落点与收卡批次不符。" }));
+    }
+    if let Err(error) = ensure_no_links(&request.target) { return value(serde_json::json!({ "ok": false, "error": error })); }
+    match read_identity_path(&request.target) {
+        Ok(identity) if identity == request.published_identity => value(serde_json::json!({ "ok": true, "error": "" })),
+        Ok(_) => value(serde_json::json!({ "ok": false, "error": format!("文件已被替换或不属于本批，拒绝操作：{}", request.target) })),
+        Err(error) => value(serde_json::json!({ "ok": false, "error": error })),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CoordinatorSessionFile {
+    is_copied: bool,
+    sort_handled: bool,
+    published_path: String,
+    sort_manifest_paths: Vec<String>,
+    #[serde(default)]
+    published_identity: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CoordinatorSession {
+    files: Vec<CoordinatorSessionFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CoordinatorAffectedRequest {
+    root: String,
+    manifest: String,
+    sessions: Vec<CoordinatorSession>,
+}
+
+fn coordinator_affected(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: CoordinatorAffectedRequest = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
+    let mut indices = Vec::new();
+    for (index, session) in request.sessions.iter().enumerate() {
+        if !session.files.iter().any(|file| file.is_copied && within_path(&request.root, &file.published_path)) { continue; }
+        let affected = if !request.manifest.is_empty() {
+            session.files.iter().any(|file| file.sort_manifest_paths.iter().any(|manifest| eq_path(manifest, &request.manifest)))
+        } else {
+            session.files.iter().any(|file| file.is_copied && !file.sort_handled && !Path::new(&file.published_path).exists())
+        };
+        if affected { indices.push(index); }
+    }
+    value(serde_json::json!({ "indices": indices }))
+}
+
+fn supported_media_extension(path: &str) -> bool {
+    let extension = Path::new(path).extension().and_then(OsStr::to_str).unwrap_or("").to_lowercase();
+    matches!(extension.as_str(),
+        ".mp4" | ".mov" | ".mkv" | ".avi" | ".webm" | ".mts" | ".m2ts" | ".wmv" | ".mpg" | ".mpeg"
+        | ".flv" | ".ts" | ".vob" | ".rm" | ".rmvb" | ".3gp" | ".m4v" | ".jpg" | ".jpeg" | ".png"
+        | ".webp" | ".bmp" | ".gif" | ".tif" | ".tiff" | ".heic" | ".heif" | ".dng" | ".arw"
+        | ".cr2" | ".cr3" | ".nef" | ".orf" | ".rw2" | ".raf" | ".srw" | ".pef")
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchFile {
+    is_copied: bool,
+    sort_handled: bool,
+    copy_destination: String,
+    published_path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchPrepareRequest {
+    read_only: bool,
+    manifest_error: String,
+    location_error: String,
+    sort_projection_error: String,
+    has_corrupt: bool,
+    verification_state: String,
+    copy_finished: bool,
+    all_copied: bool,
+    copy_and_sort: bool,
+    sort_manifest_count: i64,
+    files: Vec<BatchFile>,
+    directories: Vec<String>,
+}
+
+fn batch_prepare(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: BatchPrepareRequest = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
+    let gate_error = if request.read_only || !request.manifest_error.is_empty() || !request.location_error.is_empty() {
+        Some(format!("请先核对收卡清单及文件落点。{}{}", request.manifest_error, request.location_error))
+    } else if !request.sort_projection_error.is_empty() {
+        Some(request.sort_projection_error.clone())
+    } else if request.has_corrupt {
+        Some("存在校验坏项，请先核对副本。".to_owned())
+    } else { None };
+    if let Some(error) = gate_error {
+        return value(serde_json::json!({ "ok": false, "error": error, "stop": true, "status": "",
+            "verificationState": null, "clearCancelled": false, "markSortHandled": [], "directories": [] }));
+    }
+    let verification_state = if request.verification_state == "NotStarted" { Some("Skipped") } else { None };
+    let clear_cancelled = request.copy_finished && request.all_copied;
+    if !request.copy_and_sort {
+        return value(serde_json::json!({ "ok": true, "error": "", "stop": true, "status": "未启用拷贝并整理",
+            "verificationState": verification_state, "clearCancelled": clear_cancelled, "markSortHandled": [], "directories": [] }));
+    }
+    let mut mark_sort_handled = Vec::new();
+    for (index, file) in request.files.iter().enumerate() {
+        if file.is_copied && !file.sort_handled && !supported_media_extension(&file.copy_destination) {
+            mark_sort_handled.push(index);
+        }
+    }
+    let any_pending = request.files.iter().enumerate()
+        .any(|(index, file)| file.is_copied && !file.sort_handled && !mark_sort_handled.contains(&index));
+    if !any_pending {
+        let status = if request.sort_manifest_count == 0 { "本轮没有待分类的媒体，已拷入附件保留原位。" } else { "" };
+        return value(serde_json::json!({ "ok": true, "error": "", "stop": true, "status": status,
+            "verificationState": verification_state, "clearCancelled": clear_cancelled,
+            "markSortHandled": mark_sort_handled, "directories": [] }));
+    }
+    let mut directories = Vec::new();
+    for directory in &request.directories {
+        let mut paths: Vec<String> = Vec::new();
+        for (index, file) in request.files.iter().enumerate() {
+            if !file.is_copied || file.sort_handled || mark_sort_handled.contains(&index)
+                || !within_path(directory, &file.published_path) { continue; }
+            if !paths.iter().any(|known| eq_path(known, &file.published_path)) { paths.push(file.published_path.clone()); }
+        }
+        if !paths.is_empty() { directories.push(serde_json::json!({ "directory": directory, "paths": paths })); }
+    }
+    value(serde_json::json!({ "ok": true, "error": "", "stop": false, "status": "",
+        "verificationState": verification_state, "clearCancelled": clear_cancelled,
+        "markSortHandled": mark_sort_handled, "directories": directories }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchOutcome {
+    source: String,
+    copied: bool,
+    error: String,
+    target: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchApplyRequest {
+    directories: Vec<String>,
+    files: Vec<CoordinatorSessionFile>,
+    outcomes: Vec<BatchOutcome>,
+    record_path: String,
+    record_failed: bool,
+    result_success: bool,
+    result_message: String,
+    result_cancelled: bool,
+    cancellation_requested: bool,
+    enumeration_errors: Vec<String>,
+}
+
+fn batch_apply(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: BatchApplyRequest = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
+    let mut pending: Vec<bool> = request.files.iter().map(|file| file.is_copied && !file.sort_handled).collect();
+    let mut location_error = String::new();
+    let mut throw_error = String::new();
+    let mut updates: Vec<Value> = Vec::new();
+    for outcome in &request.outcomes {
+        if !throw_error.is_empty() { break; }
+        let index = request.files.iter().enumerate()
+            .position(|(index, file)| pending[index] && eq_path(&file.published_path, &outcome.source));
+        let Some(index) = index else {
+            throw_error = "整理回执包含未请求或重复的文件。".to_owned();
+            break;
+        };
+        pending[index] = false;
+        let file = &request.files[index];
+        let mut sort_error = outcome.error.clone();
+        let mut bound_ok = false;
+        let mut location_record = String::new();
+        if outcome.copied {
+            let record = if request.record_failed { String::new() } else { request.record_path.clone() };
+            let within_round = request.directories.iter().any(|directory| within_path(directory, &outcome.target));
+            let error = if !within_round {
+                Some("整理落点与收卡批次不符。".to_owned())
+            } else if let Err(error) = ensure_no_links(&outcome.target) {
+                Some(error)
+            } else {
+                match read_identity_path(&outcome.target) {
+                    Ok(identity) if identity == file.published_identity => None,
+                    Ok(_) => Some(format!("文件已被替换或不属于本批，拒绝操作：{}", outcome.target)),
+                    Err(error) => Some(error),
+                }
+            };
+            if let Some(error) = error {
+                location_error = error.clone();
+                sort_error = error;
+            } else {
+                bound_ok = true;
+                location_record = record;
+            }
+        }
+        updates.push(serde_json::json!({
+            "source": outcome.source, "sortError": sort_error, "boundOk": bound_ok,
+            "publishedPath": if bound_ok { outcome.target.clone() } else { file.published_path.clone() },
+            "finalPaths": if bound_ok { vec![outcome.target.clone()] } else { Vec::<String>::new() },
+            "recordPath": location_record
+        }));
+    }
+    let remaining = pending.iter().filter(|value| **value).count();
+    if throw_error.is_empty() {
+        if request.result_cancelled || request.cancellation_requested {
+            throw_error = "__CANCEL__".to_owned();
+        } else if !location_error.is_empty() {
+            throw_error = location_error.clone();
+        } else if remaining != 0 {
+            throw_error = format!("缺少 {remaining} 项回执。{}", request.result_message);
+        } else if !request.result_success && !updates.iter().any(|item| !item["sortError"].as_str().unwrap_or("").is_empty()) {
+            throw_error = request.result_message.clone();
+        }
+    }
+    let mut status = request.result_message.clone();
+    if !request.enumeration_errors.is_empty() { status = format!("{status} {}", request.enumeration_errors.join("、")); }
+    value(serde_json::json!({
+        "updates": updates, "locationError": location_error, "throwError": throw_error,
+        "status": status, "remaining": remaining,
+    }))
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1002,6 +2493,20 @@ mod tests {
         })).unwrap();
         assert_eq!(resolved["finalPath"], r"C:\dest\2612\261220_商业_TVC");
         assert_eq!(resolved["explicitDestination"], resolved["finalPath"]);
+    }
+
+    #[test]
+    fn cleanup_owned_temp_never_deletes_foreign_replacement() {
+        let path = std::env::temp_dir().join(format!("ingest-owned-temp-{}.tmp", std::process::id()));
+        std::fs::write(&path, b"foreign").unwrap();
+        let text = path.to_string_lossy().into_owned();
+        cleanup_owned_temp(&text, "not-the-owner-identity");
+        assert!(path.exists(), "identity mismatch must preserve foreign file");
+        let owned = OwnedHandle::open(&text, READ_DATA | DELETE_ACCESS).unwrap();
+        let identity = owned.identity(&text).unwrap();
+        drop(owned);
+        cleanup_owned_temp(&text, &identity);
+        assert!(!path.exists(), "matching owned temp must be removed");
     }
 
     #[test]
