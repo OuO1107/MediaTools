@@ -12,7 +12,7 @@ use windows::Win32::Graphics::Imaging::{
     GUID_ContainerFormatPng, GUID_ContainerFormatTiff, GUID_WICPixelFormat24bppBGR,
     GUID_WICPixelFormat24bppRGB, GUID_WICPixelFormat32bppBGRA, GUID_WICPixelFormat32bppPBGRA, IWICBitmapDecoder,
     IWICBitmapEncoder, IWICBitmapFrameDecode, IWICBitmapFrameEncode, IWICFormatConverter,
-    IWICImagingFactory, IWICPalette, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache,
+    IWICImagingFactory, IWICMetadataQueryReader, IWICPalette, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache,
     WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::StructuredStorage::IPropertyBag2;
@@ -251,7 +251,7 @@ pub fn decode(
             })?;
     }
     cancel.check()?;
-    let orientation = read_exif_orientation(path);
+    let orientation = read_exif_orientation(&frame);
     let (pixels, width, height) = apply_orientation(pixels, width, height, orientation);
     Ok(Image {
         width,
@@ -263,108 +263,25 @@ pub fn decode(
     })
 }
 
-fn read_exif_orientation(path: &str) -> u16 {
-    let Ok(bytes) = std::fs::read(path) else {
+// 复用 WIC 已打开的帧。JPEG 的 APP1 和 TIFF 的 IFD 均按元数据索引定位，
+// 包括位于大段 ICC 数据之后的方向标记，无需再读取整张图片。
+fn read_exif_orientation(frame: &IWICBitmapFrameDecode) -> u16 {
+    let Ok(reader) = (unsafe { frame.GetMetadataQueryReader() }) else {
         return 1;
     };
-    if bytes.len() >= 4 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
-        // JPEG: find APP1 Exif segment.
-        let mut offset = 2usize;
-        while offset + 4 <= bytes.len() {
-            if bytes[offset] != 0xFF {
-                offset += 1;
-                continue;
-            }
-            let marker = bytes[offset + 1];
-            if marker == 0xD9 || marker == 0xDA {
-                break;
-            }
-            if marker == 0xFF || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
-                offset += 1;
-                continue;
-            }
-            if offset + 4 > bytes.len() {
-                break;
-            }
-            let length = u16::from_be_bytes([bytes[offset + 2], bytes[offset + 3]]) as usize;
-            if length < 2 || offset + 2 + length > bytes.len() {
-                break;
-            }
-            let payload = &bytes[offset + 4..offset + 2 + length];
-            if marker == 0xE1 && payload.len() >= 14 && &payload[..6] == b"Exif\0\0" {
-                if let Some(value) = parse_tiff_orientation(&payload[6..]) {
-                    return value;
-                }
-            }
-            offset += 2 + length;
-        }
-        return 1;
-    }
-    if bytes.len() >= 8 {
-        let little = match &bytes[..4] {
-            b"II*\0" => Some(true),
-            b"MM\0*" => Some(false),
-            _ => None,
-        };
-        if let Some(little) = little {
-            if let Some(value) = parse_tiff_orientation_from(&bytes, 0, little) {
-                return value;
-            }
-        }
-    }
-    1
-}
-
-fn parse_tiff_orientation(data: &[u8]) -> Option<u16> {
-    if data.len() < 8 {
-        return None;
-    }
-    let little = match &data[..4] {
-        b"II*\0" => true,
-        b"MM\0*" => false,
-        _ => return None,
+    let query = match unsafe { reader.GetContainerFormat() } {
+        Ok(format) if format == GUID_ContainerFormatJpeg => "/app1/ifd/{ushort=274}",
+        Ok(format) if format == GUID_ContainerFormatTiff => "/ifd/{ushort=274}",
+        _ => return 1,
     };
-    parse_tiff_orientation_from(data, 0, little)
-}
-
-fn parse_tiff_orientation_from(data: &[u8], base: usize, little: bool) -> Option<u16> {
-    if data.len() < base + 8 {
-        return None;
-    }
-    let read_u16 = |offset: usize| -> Option<u16> {
-        let slice = data.get(offset..offset + 2)?;
-        Some(if little {
-            u16::from_le_bytes([slice[0], slice[1]])
-        } else {
-            u16::from_be_bytes([slice[0], slice[1]])
-        })
+    let mut value = RawPropVariant::zeroed();
+    let orientation = if read_metadata(&reader, query, &mut value) && value.vt == VT_UI2 {
+        u16::from_le_bytes([value.data[0], value.data[1]])
+    } else {
+        1
     };
-    let read_u32 = |offset: usize| -> Option<u32> {
-        let slice = data.get(offset..offset + 4)?;
-        Some(if little {
-            u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]])
-        } else {
-            u32::from_be_bytes([slice[0], slice[1], slice[2], slice[3]])
-        })
-    };
-    let ifd_offset = read_u32(base + 4)? as usize;
-    let ifd = base.checked_add(ifd_offset)?;
-    let count = read_u16(ifd)? as usize;
-    for index in 0..count {
-        let entry = ifd + 2 + index * 12;
-        let tag = read_u16(entry)?;
-        if tag == 0x0112 {
-            let kind = read_u16(entry + 2)?;
-            let value_count = read_u32(entry + 4)?;
-            if value_count >= 1 {
-                return match kind {
-                    3 => read_u16(entry + 8),
-                    _ => None,
-                };
-            }
-        }
-    }
-    None
+    unsafe { PropVariantClear(&mut value) };
+    orientation
 }
 
 fn apply_orientation(pixels: Vec<u8>, width: u32, height: u32, orientation: u16) -> (Vec<u8>, u32, u32) {
@@ -421,6 +338,7 @@ fn unpremultiply(pixels: &[u8]) -> Vec<u8> {
 const VT_EMPTY: u16 = 0;
 const VT_NULL: u16 = 1;
 const VT_R4: u16 = 4;
+const VT_UI2: u16 = 18;
 
 #[repr(C, align(8))]
 struct RawPropVariant {
@@ -729,6 +647,14 @@ fn metadata_prefix(kind: MetadataKind) -> &'static str {
     }
 }
 
+fn read_metadata(reader: &IWICMetadataQueryReader, name: &str, value: &mut RawPropVariant) -> bool {
+    let name = wide(name);
+    let raw = com_ptr_from_interface(reader);
+    let vtbl = unsafe { *(raw as *const *const MetadataReaderVtbl) };
+    let status = unsafe { ((*vtbl).get_metadata_by_name)(raw, name.as_ptr(), value) };
+    status >= 0 && value.vt != VT_NULL && value.vt != VT_EMPTY
+}
+
 fn copy_metadata(
     factory: &IWICImagingFactory,
     source_path: &str,
@@ -770,16 +696,8 @@ fn copy_metadata(
         cancel.check()?;
         let source_name = format!("{from}{tag}");
         let target_name = format!("{to}{tag}");
-        let source_wide = wide(&source_name);
         let mut property = RawPropVariant::zeroed();
-        let reader_raw = com_ptr_from_interface(&reader);
-        let reader_vtbl = unsafe { *(reader_raw as *const *const MetadataReaderVtbl) };
-        let read = unsafe { ((*reader_vtbl).get_metadata_by_name)(reader_raw, source_wide.as_ptr(), &mut property) };
-        if read < 0 {
-            unsafe { PropVariantClear(&mut property) };
-            continue;
-        }
-        if property.vt == VT_NULL || property.vt == VT_EMPTY {
+        if !read_metadata(&reader, &source_name, &mut property) {
             unsafe { PropVariantClear(&mut property) };
             continue;
         }

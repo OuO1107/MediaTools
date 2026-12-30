@@ -12,9 +12,7 @@ use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
-// Keep at most two FFmpeg children alive at once. Large lossless WebP encodes
-// can use several GB each; bounding them keeps a full batch well below the
-// previous sequential peak while WIC-backed items still run in parallel.
+// 槽位覆盖解码到编码的完整生命周期，等待中的任务只持有输入参数。
 const MAX_FFMPEG_PROCESSES: usize = 2;
 
 struct FfmpegLimiter {
@@ -51,14 +49,11 @@ fn acquire_ffmpeg_slot(cancel: &Cancellation) -> Result<FfmpegSlot, ProcessingEr
         .unwrap_or_else(|error| error.into_inner());
     while *available == 0 {
         cancel.check()?;
-        let (guard, timeout) = limiter
+        let (guard, _) = limiter
             .ready
             .wait_timeout(available, Duration::from_millis(10))
             .unwrap_or_else(|error| error.into_inner());
         available = guard;
-        if timeout.timed_out() {
-            continue;
-        }
     }
     *available -= 1;
     Ok(FfmpegSlot { limiter })
@@ -131,6 +126,8 @@ fn process_item(item: &Item, cancel: &Cancellation) -> Result<ItemResult, Proces
             item.output_path
         )));
     }
+    let _slot = acquire_ffmpeg_slot(cancel)?;
+    cancel.check()?;
     // JPEG 色度上采样在 WIC 与 FFmpeg 间有差异。按输入格式选路，避免把高位深 PNG 压为 8 位。
     let mut header = [0u8; 29];
     let mut file = std::fs::File::open(&item.source_path).map_err(|e| e.to_string())?;
@@ -149,10 +146,11 @@ fn process_item(item: &Item, cancel: &Cancellation) -> Result<ItemResult, Proces
     } else {
         None
     };
-    let outcome = match (target.as_str(), image.as_ref()) {
+    let dimensions = image.as_ref().map(|value| (value.width, value.height));
+    let outcome = match (target.as_str(), image) {
         ("png", Some(image)) => codec::encode(
             &item.output_path,
-            image,
+            &image,
             &EncodeOptions {
                 format: OutputFormat::Png,
                 quality: None,
@@ -173,8 +171,8 @@ fn process_item(item: &Item, cancel: &Cancellation) -> Result<ItemResult, Proces
         codec::cleanup(&item.output_path);
         return Err(ProcessingError::Failure("图片转换输出为空。".to_owned()));
     }
-    let (width, height) = match image {
-        Some(image) => (image.width, image.height),
+    let (width, height) = match dimensions {
+        Some(size) => size,
         None => codec::encoded_dimensions(&item.output_path)?,
     };
     Ok(ItemResult {
@@ -188,7 +186,7 @@ fn process_item(item: &Item, cancel: &Cancellation) -> Result<ItemResult, Proces
 
 fn convert_with_ffmpeg(
     item: &Item,
-    image: Option<&Image>,
+    image: Option<Image>,
     target: &str,
     cancel: &Cancellation,
 ) -> Result<(), ProcessingError> {
@@ -198,12 +196,11 @@ fn convert_with_ffmpeg(
         .as_deref()
         .filter(|p| !p.trim().is_empty())
         .ok_or_else(|| ProcessingError::Failure("未配置 FFmpeg。".into()))?;
-    let _slot = acquire_ffmpeg_slot(cancel)?;
     let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-n", "-loglevel", "error"]
         .into_iter()
         .map(str::to_owned)
         .collect();
-    if let Some(image) = image {
+    if let Some(image) = &image {
         args.extend([
             "-f".into(),
             "rawvideo".into(),
@@ -226,7 +223,8 @@ fn convert_with_ffmpeg(
             "6".into(),
         ]);
     } else if target == "jpg" {
-        args.extend(["-q:v".into(), "2".into()]);
+        // 每项只编码一帧。MJPEG 默认按逻辑核数分配帧缓冲，大图会占用数 GiB。
+        args.extend(["-threads:v".into(), "1".into(), "-q:v".into(), "2".into()]);
     } else {
         args.extend(["-c:v".into(), "libwebp".into()]);
         if target == "webp-lossless" {
@@ -244,7 +242,7 @@ fn convert_with_ffmpeg(
     let output = run_tool_with_input(
         ffmpeg,
         &args,
-        image.map(|value| value.pixels.as_slice()),
+        image.map(|value| value.pixels),
         TOOL_TIMEOUT,
         cancel,
     )?;

@@ -8,7 +8,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
+
+// 原图、缩放后的标章和编码缓冲会同时驻留。多个批次也共用这两个工作线程。
+static RENDER_POOL: LazyLock<Result<rayon::ThreadPool, rayon::ThreadPoolBuildError>> =
+    LazyLock::new(|| rayon::ThreadPoolBuilder::new().num_threads(2).build());
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +54,13 @@ pub(crate) fn execute(
 ) -> Result<Value, ProcessingError> {
     let batch: BatchRequest = serde_json::from_value(payload)
         .map_err(|error| ProcessingError::Failure(format!("水印批量请求无效：{error}")))?;
+    let pool = RENDER_POOL.as_ref().map_err(|error| {
+        ProcessingError::Failure(format!("创建水印工作线程失败：{error}"))
+    })?;
+    pool.install(|| render_batch(&batch, cancel))
+}
+
+fn render_batch(batch: &BatchRequest, cancel: &Cancellation) -> Result<Value, ProcessingError> {
     // A batch normally shares one stamp PNG across every item. Validate/decode
     // each distinct stamp once and share the immutable pixels across workers.
     let mut marks: HashMap<&str, Result<Arc<Image>, String>> = HashMap::new();

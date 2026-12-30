@@ -219,7 +219,6 @@ fn execute_keyframe(
             let threads = item
                 .decoder_threads
                 .unwrap_or_else(|| (std::thread::available_parallelism().map(|value| value.get()).unwrap_or(4) / 4).clamp(1, 4) as i32);
-            let _ = item.timeout_ms;
             let output = video::extract_keyframe(
                 &batch.ffmpeg_path,
                 &batch.ffprobe_path,
@@ -227,6 +226,7 @@ fn execute_keyframe(
                 item.fraction,
                 &item.rgb_path,
                 threads,
+                item.timeout_ms.map(Duration::from_millis),
                 cancel,
             )?;
             serialize_data(&KeyframeItemData {
@@ -541,6 +541,22 @@ fn execute_video_thumbnail(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expired_keyframe_budget_stops_before_launch() {
+        let cancel = Cancellation { callback: None, context: 0 };
+        let payload = serde_json::json!({
+            "ffmpegPath": "unavailable-ffmpeg.exe",
+            "items": [{"index": 0, "videoPath": "absent.mp4", "fraction": 0.5,
+                       "rgbPath": "unused.rgb", "timeoutMs": 0}]
+        });
+        let result = execute_keyframe(payload, &[], &cancel).unwrap();
+        let item = &result["items"][0];
+        assert_eq!(item["timedOut"], true);
+        assert_eq!(item["cancelled"], false);
+        assert_eq!(item["ok"], false);
+        assert!(item["data"].is_null());
+    }
 
     #[test]
     fn operation_names_are_unique_and_dotted() {

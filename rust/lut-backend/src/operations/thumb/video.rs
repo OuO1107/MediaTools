@@ -56,18 +56,29 @@ fn format_seconds_f64(seconds: f64) -> String {
     format!("{:.3}", seconds)
 }
 
-pub(crate) fn probe_duration_seconds(
+fn remaining_timeout(deadline: Option<Instant>, default: Duration) -> Result<Duration, ProcessingError> {
+    match deadline {
+        Some(end) => end
+            .checked_duration_since(Instant::now())
+            .filter(|duration| !duration.is_zero())
+            .ok_or(ProcessingError::TimedOut),
+        None => Ok(default),
+    }
+}
+
+fn probe_duration_seconds(
     video_path: &str,
     ffprobe_path: &str,
+    deadline: Option<Instant>,
     cancel: &Cancellation,
-) -> f64 {
+) -> Result<f64, ProcessingError> {
     if let Some(header) = probe::try_probe(video_path) {
         if header.duration_seconds > 0.0 {
-            return header.duration_seconds;
+            return Ok(header.duration_seconds);
         }
     }
     if ffprobe_path.trim().is_empty() || !Path::new(ffprobe_path).is_file() {
-        return 0.0;
+        return Ok(0.0);
     }
     let args = vec![
         "-v".to_owned(),
@@ -80,18 +91,19 @@ pub(crate) fn probe_duration_seconds(
         "json".to_owned(),
         video_path.to_owned(),
     ];
-    let output = match run_tool(ffprobe_path, &args, Duration::from_secs(15), cancel) {
+    let timeout = remaining_timeout(deadline, Duration::from_secs(15))?;
+    let output = match run_tool(ffprobe_path, &args, timeout, cancel) {
         Ok(output) if output.status.success() => output,
-        Ok(_) => return 0.0,
-        Err(ProcessingError::Cancelled) | Err(ProcessingError::TimedOut) => return 0.0,
-        Err(_) => return 0.0,
+        Err(ProcessingError::Cancelled) => return Err(ProcessingError::Cancelled),
+        Err(ProcessingError::TimedOut) if deadline.is_some() => return Err(ProcessingError::TimedOut),
+        _ => return Ok(0.0),
     };
     let text = String::from_utf8_lossy(&output.stdout);
     let metadata = probe::parse_ffprobe_json(&text);
     if metadata.duration_seconds > 0.0 {
-        metadata.duration_seconds
+        Ok(metadata.duration_seconds)
     } else {
-        probe::parse_duration_json(&text).unwrap_or(0.0)
+        Ok(probe::parse_duration_json(&text).unwrap_or(0.0))
     }
 }
 
@@ -106,13 +118,21 @@ pub(crate) fn extract_keyframe(
     fraction: f64,
     rgb_path: &str,
     decoder_threads: i32,
+    timeout: Option<Duration>,
     cancel: &Cancellation,
 ) -> Result<KeyframeOutput, ProcessingError> {
     if !(0.0..=1.0).contains(&fraction) || !fraction.is_finite() {
         return Err(ProcessingError::Failure("抽帧位置必须位于 0 到 1 之间。".to_owned()));
     }
     cancel.check()?;
-    let duration = probe_duration_seconds(video_path, ffprobe_path, cancel);
+    // 调用方提供的单项预算覆盖探测与解码，未指定时沿用原有分阶段时限。
+    let deadline = match timeout {
+        Some(limit) => Some(Instant::now().checked_add(limit).ok_or_else(|| {
+            ProcessingError::Failure("关键帧超时时间超出范围。".to_owned())
+        })?),
+        None => None,
+    };
+    let duration = probe_duration_seconds(video_path, ffprobe_path, deadline, cancel)?;
     let target = duration * fraction;
     // 对齐旧实现：best_effort_timestamp + 1 >= target 的首帧（1 个时间基刻度可忽略）。
     let threshold = target.max(0.0);
@@ -145,10 +165,15 @@ pub(crate) fn extract_keyframe(
         threads.to_string(),
         rgb_path.to_owned(),
     ];
+    let remaining = remaining_timeout(deadline, Duration::from_secs(45))?;
     remove_quietly(rgb_path);
-    let output = run_tool(ffmpeg_path, &args, Duration::from_secs(45), cancel).inspect_err(|_| {
+    let output = run_tool(ffmpeg_path, &args, remaining, cancel).inspect_err(|_| {
         remove_quietly(rgb_path);
     })?;
+    if deadline.is_some_and(|end| Instant::now() >= end) {
+        remove_quietly(rgb_path);
+        return Err(ProcessingError::TimedOut);
+    }
     if !output.status.success() {
         remove_quietly(rgb_path);
         let tail = combined_output_tail(&output.stdout, &output.stderr, 6);
@@ -345,7 +370,7 @@ pub(crate) fn extract_video_thumbnail(
         return Err(ProcessingError::Failure("缩略图取帧位置必须位于 0 到 1 之间。".to_owned()));
     }
     cancel.check()?;
-    let duration = probe_duration_seconds(video_path, ffprobe_path, cancel);
+    let duration = probe_duration_seconds(video_path, ffprobe_path, None, cancel)?;
     let first_seek = duration * seek_fraction;
     let filter = format!(
         "scale='min({max_edge},iw)':'min({max_edge},ih)':force_original_aspect_ratio=decrease:flags=lanczos"

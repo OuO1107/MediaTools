@@ -40,7 +40,7 @@ pub(crate) fn run_tool(
 pub(crate) fn run_tool_with_input(
     program: &str,
     args: &[String],
-    input: Option<&[u8]>,
+    input: Option<Vec<u8>>,
     timeout: Duration,
     cancel: &Cancellation,
 ) -> Result<Output, ProcessingError> {
@@ -79,7 +79,8 @@ pub(crate) fn run_tool_with_input(
         let err = scope.spawn(move || read_pipe(stderr));
         let writer = input.map(|bytes| {
             let mut stdin = child.0.stdin.take().unwrap();
-            scope.spawn(move || stdin.write_all(bytes))
+            // 写完即释放源像素，避免整块缓冲和编码器的内存峰值重叠。
+            scope.spawn(move || stdin.write_all(&bytes))
         });
         let status = loop {
             cancel.check()?;
