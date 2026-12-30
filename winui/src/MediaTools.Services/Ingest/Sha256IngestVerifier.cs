@@ -16,9 +16,23 @@ public static class Sha256IngestVerifier
     public static async Task<Sha256VerificationResult> VerifyAsync(string source, string destination,
         CancellationToken cancellation = default)
     {
-        await using var sourceStream = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read,
-            1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        return await VerifyAsync(sourceStream, source, destination, cancellation).ConfigureAwait(false);
+        var request = new IngestNativeBridge.VerifyFileRequest
+        {
+            SourcePath = Path.GetFullPath(source),
+            DestinationPath = Path.GetFullPath(destination)
+        };
+        var result = await Task.Run(() => IngestNativeBridge.Execute<IngestNativeBridge.VerifyFileRequest, IngestNativeBridge.VerifyFileResponse>(
+            "ingest.verify.file", request, () => cancellation.IsCancellationRequested ? 1 : 0), cancellation).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        if (result.Missing) throw new FileNotFoundException("找不到已发布的副本。", destination);
+        if (!result.Passed && result.SourceHash.Length == 0)
+        {
+            if (!File.Exists(source)) throw new FileNotFoundException(result.Error, source);
+            throw new IOException(result.Error);
+        }
+        return new(source, destination, result.SourceHash, result.DestinationHash,
+            result.SourceLength, result.DestinationLength, result.Passed,
+            result.Passed ? "SHA-256 与文件长度一致" : result.Error);
     }
 
     public static async Task<Sha256VerificationResult> VerifyAsync(FileStream sourceStream, string source,

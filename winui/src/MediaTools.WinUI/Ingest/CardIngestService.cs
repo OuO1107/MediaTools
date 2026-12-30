@@ -101,7 +101,12 @@ namespace MediaTools.WinUI.Ingest
         public List<string> Directories { get; } = new();
         public List<string> ManifestPaths { get; } = new();
         public bool EnumerationComplete { get; set; }
-        public bool Cancelled { get; set; }
+        public bool Cancelled
+        {
+            get;
+            set { field = value; VerifiedAfterCancellation = false; }
+        }
+        public bool VerifiedAfterCancellation { get; set; }
         public string Error { get; set; } = string.Empty;
         public string ManifestError { get; set; } = string.Empty;
         public bool ReadOnly { get; init; }
@@ -829,23 +834,34 @@ namespace MediaTools.WinUI.Ingest
                             if (!IngestFinalLocations.Within(session.SourceRoot, file.Source)
                                 || !session.Directories.Any(directory => IngestFinalLocations.Within(directory, path)))
                                 throw new IOException("校验路径越出本批源卡或目的地。");
+                            void ReportVerification(long bytes, long total)
+                            {
+                                read = bytes;
+                                expected = total;
+                                // 单项保留双读字节。批次按源文件计一次，多个落点均分这一份体量。
+                                double fraction = total > 0 ? (double)bytes / total : 0;
+                                effective = (long)(file.SourceSize * (targetIndex + fraction) / targets.Length);
+                                // 末块等待哈希和身份确认，随结果一次上报，避免重复计速。
+                                if (bytes == total && targetIndex == targets.Length - 1) return;
+                                progress(new IngestProgress(index, pending.Length, file.RelativePath,
+                                    bytes <= file.SourceSize ? "原卡 SHA-256 校验" : "副本 SHA-256 校验",
+                                    directory, bytes, total, batchProcessed + effective, batchTotal, FileSize: file.SourceSize));
+                            }
                             if (_nativeProductionIo)
                             {
-                                progress(new IngestProgress(index, pending.Length, file.RelativePath,
-                                    "原卡 SHA-256 校验", directory, 0, file.SourceSize, batchProcessed, batchTotal, FileSize: file.SourceSize));
-                                var native = IngestNativeBridge.Execute<IngestNativeBridge.VerifyFileRequest, IngestNativeBridge.VerifyFileResponse>(
-                                    "ingest.verify.file", new IngestNativeBridge.VerifyFileRequest
-                                    {
-                                        SourcePath = file.Source,
-                                        DestinationPath = path,
-                                        SourceIdentity = file.SourceIdentity,
-                                        CheckDestinationIdentity = file.RepairablePaths.Contains(path) ? file.PublishedIdentity : null,
-                                        ExpectedSourceLastWrite = file.SourceLastWriteTimeUtcTicks
-                                    }, () => cancellation.IsCancellationRequested ? 1 : 0);
+                                var request = new IngestNativeBridge.VerifyFileRequest
+                                {
+                                    SourcePath = file.Source,
+                                    DestinationPath = path,
+                                    SourceIdentity = file.SourceIdentity,
+                                    CheckDestinationIdentity = file.RepairablePaths.Contains(path) ? file.PublishedIdentity : null,
+                                    ExpectedSourceLastWrite = file.SourceLastWriteTimeUtcTicks
+                                };
+                                var native = await Task.Run(() => IngestNativeBridge.Execute<IngestNativeBridge.VerifyFileRequest, IngestNativeBridge.VerifyFileResponse>(
+                                    "ingest.verify.file", request, () => cancellation.IsCancellationRequested ? 1 : 0,
+                                    ReportVerification), cancellation).ConfigureAwait(false);
                                 cancellation.ThrowIfCancellationRequested();
-                                read = expected = native.SourceLength + native.DestinationLength;
-                                expected = native.SourceLength + native.DestinationLength;
-                                effective = (long)(file.SourceSize * (targetIndex + (native.Passed ? 1d : 0d)) / targets.Length);
+                                EnsureSourceIdentity(session);
                                 if (native.Missing)
                                 {
                                     var missing = new FileNotFoundException("找不到已发布的副本：" + path, path);
@@ -865,39 +881,27 @@ namespace MediaTools.WinUI.Ingest
                             }
                             else
                             {
-                            await using FileStream source = _openReadStream(file.Source);
-                            RequireSource(file, source, verifying: true);
-                            Sha256VerificationResult result = await Sha256IngestVerifier.VerifyAsync(source, file.Source, path, cancellation,
-                                (bytes, total) =>
-                                {
-                                    read = bytes;
-                                    expected = total;
-                                    // 单项保留双读字节。批次按源文件计一次，多个落点均分这一份体量。
-                                    double fraction = total > 0 ? (double)bytes / total : 0;
-                                    effective = (long)(file.SourceSize * (targetIndex + fraction) / targets.Length);
-                                    // 末块等待哈希和身份确认，随结果一次上报，避免重复计速。
-                                    if (bytes == total && targetIndex == targets.Length - 1) return;
-                                    progress(new IngestProgress(index, pending.Length, file.RelativePath,
-                                        bytes <= file.SourceSize ? "原卡 SHA-256 校验" : "副本 SHA-256 校验",
-                                        directory, bytes, total, batchProcessed + effective, batchTotal, FileSize: file.SourceSize));
-                                },
-                                _openReadStream, target =>
-                                {
-                                    if (file.RepairablePaths.Contains(path) && IngestFileIdentity.Read(target.SafeFileHandle) != file.PublishedIdentity)
-                                        throw new IOException("当前副本身份已改变，拒绝将外来文件记作本批副本。");
-                                    creation = File.GetCreationTimeUtc(target.SafeFileHandle).Ticks;
-                                    written = File.GetLastWriteTimeUtc(target.SafeFileHandle).Ticks;
-                                    attributes = File.GetAttributes(target.SafeFileHandle);
-                                }).ConfigureAwait(false);
-                            cancellation.ThrowIfCancellationRequested();
-                            EnsureSourceIdentity(session);
-                            completed = result;
-                            if (result.Passed) { targetIndex++; continue; }
-                            if (File.GetLastWriteTimeUtc(source.SafeFileHandle).Ticks != file.SourceLastWriteTimeUtcTicks)
-                                throw new IOException("原卡文件已变更，不能判定副本损坏。");
-                            failedPath = path;
-                            nextState = IngestState.Corrupt;
-                            file.Error = result.Message + "：" + path;
+                                await using FileStream source = _openReadStream(file.Source);
+                                RequireSource(file, source, verifying: true);
+                                Sha256VerificationResult result = await Sha256IngestVerifier.VerifyAsync(source, file.Source, path, cancellation,
+                                    ReportVerification,
+                                    _openReadStream, target =>
+                                    {
+                                        if (file.RepairablePaths.Contains(path) && IngestFileIdentity.Read(target.SafeFileHandle) != file.PublishedIdentity)
+                                            throw new IOException("当前副本身份已改变，拒绝将外来文件记作本批副本。");
+                                        creation = File.GetCreationTimeUtc(target.SafeFileHandle).Ticks;
+                                        written = File.GetLastWriteTimeUtc(target.SafeFileHandle).Ticks;
+                                        attributes = File.GetAttributes(target.SafeFileHandle);
+                                    }).ConfigureAwait(false);
+                                cancellation.ThrowIfCancellationRequested();
+                                EnsureSourceIdentity(session);
+                                completed = result;
+                                if (result.Passed) { targetIndex++; continue; }
+                                if (File.GetLastWriteTimeUtc(source.SafeFileHandle).Ticks != file.SourceLastWriteTimeUtcTicks)
+                                    throw new IOException("原卡文件已变更，不能判定副本损坏。");
+                                failedPath = path;
+                                nextState = IngestState.Corrupt;
+                                file.Error = result.Message + "：" + path;
                             }
                         }
                         catch (SourceCardChangedException) { throw; }
@@ -951,6 +955,7 @@ namespace MediaTools.WinUI.Ingest
                 }
                 session.VerificationState = incomplete ? IngestVerificationState.Incomplete : session.Files.All(file => file.IsDirectory || file.State == IngestState.Verified)
                     ? IngestVerificationState.Passed : IngestVerificationState.Failed;
+                session.VerifiedAfterCancellation = session.Cancelled && session.AllVerified;
                 if (incomplete) session.VerificationError = "部分文件无法完整读取，请解除占用或插回原卡后重新校验全批。";
                 if (session.VerificationState == IngestVerificationState.Failed)
                     session.VerificationError = "存在 SHA-256 校验失败项目，可单项重拷后重新校验。";
@@ -1199,9 +1204,9 @@ namespace MediaTools.WinUI.Ingest
                     0, file.SourceSize, batchCopiedBase, batchTotal));
                 if (_nativeProductionIo)
                 {
-                    await CopyOneNativeAsync(session, file, index, progress, cancellation, replacing, originalDigest,
+                    CopyOneNative(session, file, index, progress, cancellation, replacing, originalDigest,
                         directory, destination, temporary, batch, batchTotal, batchCopiedBase, startIndex, sessionGate,
-                        () => { timingOpen = timingWrite = timingPublish = Stopwatch.GetTimestamp(); }).ConfigureAwait(false);
+                        () => timingPublish = Stopwatch.GetTimestamp());
                     return;
                 }
                 // FileShare.Read 拒绝并发写源文件；只读打开，永不回写时间戳或删除源。
@@ -1381,7 +1386,7 @@ namespace MediaTools.WinUI.Ingest
             }
         }
 
-        private async Task CopyOneNativeAsync(IngestSession session, IngestFile file, int index,
+        private void CopyOneNative(IngestSession session, IngestFile file, int index,
             Action<IngestProgress> progress, CancellationToken cancellation, bool replacing, string originalDigest,
             string directory, string destination, string temporary, CopyBatchContext? batch, long batchTotal,
             long batchCopiedBase, int startIndex, object? sessionGate, Action markPublish)
@@ -1392,31 +1397,21 @@ namespace MediaTools.WinUI.Ingest
             if (replacing)
                 backup = destination + ".corrupt-" + _now().ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture)
                     + "-" + Guid.NewGuid().ToString("N");
-            Func<int> cancellationStatus = () =>
+            void ReportCopy(long bytes, long total)
             {
-                if (cancellation.IsCancellationRequested) return 1;
-                try
+                long delta = bytes - reportedBytes;
+                long copied = batch?.AddCopiedBytes(delta) ?? batchCopiedBase + bytes;
+                long now = Stopwatch.GetTimestamp();
+                if (reportedBytes == 0 || bytes == total || Stopwatch.GetElapsedTime(lastReportTick, now).TotalMilliseconds >= 45)
                 {
-                    long staged = File.Exists(temporary) ? new FileInfo(temporary).Length : 0;
-                    if (staged > reportedBytes)
-                    {
-                        long delta = staged - reportedBytes;
-                        reportedBytes = staged;
-                        long currentBatchCopied = batch is not null ? batch.AddCopiedBytes(delta) : batchCopiedBase + staged;
-                        long nowTick = Stopwatch.GetTimestamp();
-                        if (Stopwatch.GetElapsedTime(lastReportTick, nowTick).TotalMilliseconds >= 45)
-                        {
-                            lastReportTick = nowTick;
-                            int displayIndex = batch is not null ? Math.Min(batch.TotalFiles, batch.CurrentCompleted + 1) : startIndex;
-                            progress(new IngestProgress(displayIndex, session.Files.Count, file.RelativePath, "拷贝", directory,
-                                Math.Min(staged, file.SourceSize), file.SourceSize, currentBatchCopied, batchTotal));
-                        }
-                    }
+                    lastReportTick = now;
+                    int current = batch is null ? startIndex : Math.Min(batch.TotalFiles, batch.CurrentCompleted + 1);
+                    progress(new IngestProgress(current, session.Files.Count, file.RelativePath, "拷贝", directory,
+                        bytes, total, copied, batchTotal));
                 }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-                return 0;
-            };
+                reportedBytes = bytes;
+                if (bytes == total) EnsureSourceIdentity(session, sessionGate);
+            }
             IngestNativeBridge.CopyFileResponse response;
             try
             {
@@ -1434,7 +1429,7 @@ namespace MediaTools.WinUI.Ingest
                         PublishedIdentity = replacing ? file.PublishedIdentity : null,
                         OriginalDigest = replacing ? originalDigest : null,
                         ChunkBytes = Math.Clamp(CopyChunkBytes, 65536, 64 * 1024 * 1024)
-                    }, cancellationStatus);
+                    }, () => cancellation.IsCancellationRequested ? 1 : 0, ReportCopy);
             }
             catch (IngestNativeBridge.NativeIngestException error) when (error.Cancelled)
             {
@@ -1465,7 +1460,6 @@ namespace MediaTools.WinUI.Ingest
             file.FinalPaths.Clear();
             file.FinalPaths.Add(destination);
             file.State = IngestState.Copied;
-            reportedBytes = file.SourceSize;
             markPublish();
             int doneIndex = batch is not null ? batch.IncrementCompleted() : index;
             long doneBatchCopied = batch is not null ? batch.CurrentCopiedBytes : batchCopiedBase + file.SourceSize;
@@ -1520,7 +1514,7 @@ namespace MediaTools.WinUI.Ingest
             }
         }
 
-        public Task<IngestSession> LoadManifestAsync(string path) => Task.Run(async () =>
+        public Task<IngestSession> LoadManifestAsync(string path) => Task.Run(() =>
         {
             path = Path.GetFullPath(path);
             string stateRoot = string.Empty;
@@ -1547,6 +1541,7 @@ namespace MediaTools.WinUI.Ingest
                 ExplicitDestination = loaded.ExplicitDestination, SourceVolumeIdentity = loaded.SourceVolumeIdentity,
                 SourceChanged = loaded.SourceChanged, EnumerationComplete = loaded.EnumerationComplete,
                 Cancelled = loaded.Cancelled, Error = loaded.Error, CopyFinished = loaded.CopyFinished,
+                VerifiedAfterCancellation = loaded.VerifiedAfterCancellation,
                 VerificationError = loaded.VerificationError, Options = new IngestOptions(loaded.CopyXml, loaded.CopyAndSort),
                 SkippedXml = loaded.SkippedXml, SkippedThumbnails = loaded.SkippedThumbnails,
                 SkippedSystem = loaded.SkippedSystem, SkippedSystemUncountedDirectories = loaded.SkippedSystemUncountedDirectories,
@@ -1579,7 +1574,6 @@ namespace MediaTools.WinUI.Ingest
                 session.Files.Add(file);
             }
             if (loaded.Owned) session.OwnedManifestPaths[_dataDirectory] = path;
-            await Task.CompletedTask.ConfigureAwait(false);
             return session;
         });
 
@@ -1674,7 +1668,7 @@ namespace MediaTools.WinUI.Ingest
                         session.SkippedSystemUncountedDirectories, session.SkippedSummary, session.SortStatus, session.SortManifestPaths,
                         SourceFingerprintStage = session.VerificationState.ToString(), session.Id,
                         session.SourceRoot, session.SourceVolumeIdentity, session.SourceChanged, session.StartedAt, UpdatedAt = _now(),
-                        session.ExplicitDestination, session.EnumerationComplete, session.Cancelled, session.Error,
+                        session.ExplicitDestination, session.EnumerationComplete, session.Cancelled, session.VerifiedAfterCancellation, session.Error,
                         session.IsolationProjectionSkipped,
                         session.CopyFinished, session.CopiedCount, session.AllCopied,
                         VerificationState = session.VerificationState.ToString(), session.VerificationError,

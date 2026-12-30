@@ -1284,8 +1284,8 @@ namespace MediaTools.WinUI.Pages
             bool enteringCompletion = CompletionPanel.Visibility != Visibility.Visible;
             CompletionPanel.Visibility = IsBusy ? Visibility.Collapsed : Visibility.Visible;
             if (enteringCompletion) StudioMotion.Reveal(CompletionPanel, 0, 350);
-            CompletionTitleText.Text = session.Cancelled ? "收卡已取消，已拷入文件保留"
-                : successful ? "收卡完成" : badFiles.Count > 0 ? $"存在 {badFiles.Count} 个未完成项目"
+            CompletionTitleText.Text = successful ? "收卡完成" : session.Cancelled ? "收卡已取消，已拷入文件保留"
+                : badFiles.Count > 0 ? $"存在 {badFiles.Count} 个未完成项目"
                 : IngestResultPresentation.CanContinueSorting(session) ? "拷贝已结束，整理尚未完成" : "收卡仍有未完成事项";
             bool displayedSuccessful = successful;
             CompletionIcon.Glyph = displayedSuccessful ? "\uE73E" : "\uE7BA";

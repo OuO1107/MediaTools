@@ -1192,7 +1192,14 @@ struct VerifyFileResult {
     error: String,
 }
 
-fn hash_handle(handle: &OwnedHandle, expected_len: u64, expected_identity: &str, path: &str, cancel: &Cancellation) -> Result<String, ProcessingError> {
+#[derive(Serialize)]
+struct FileProgress {
+    bytes: u64,
+    total: u64,
+}
+
+fn hash_handle(handle: &OwnedHandle, expected_len: u64, path: &str,
+    cancel: &Cancellation, progress: &mut FileProgress) -> Result<String, ProcessingError> {
     let mut file = unsafe {
         // Duplicate the handle through ReOpenFile is unnecessary; ReadFile through a borrowed File is avoided.
         // Use CreateFileW with the same path is not safe after identity check, so wrap a duplicated raw handle.
@@ -1214,11 +1221,12 @@ fn hash_handle(handle: &OwnedHandle, expected_len: u64, expected_identity: &str,
             break;
         }
         hasher.update(&buffer[..read]);
+        progress.bytes += read as u64;
+        cancel.report(progress)?;
     }
-    if total != expected_len {
+    if total != expected_len || handle.metadata().map_err(failure)?.0 != expected_len {
         return Err(failure("未完整读完文件，无法判断校验结果。".to_owned()));
     }
-    let _ = expected_identity;
     let digest = hasher.finalize();
     Ok(digest.iter().map(|byte| format!("{byte:02X}")).collect())
 }
@@ -1303,9 +1311,10 @@ fn verify_file_inner(request: &VerifyFileRequest, cancel: &Cancellation) -> Resu
         }
     }
     let (destination_len, destination_write, destination_attrs) = destination_handle.metadata().map_err(failure)?;
-    let source_hash = hash_handle(&source_handle, source_len, &source_identity, &request.source_path, cancel)?;
-    cancel.check()?;
-    let destination_hash = hash_handle(&destination_handle, destination_len, &destination_identity, &request.destination_path, cancel)?;
+    let mut progress = FileProgress { bytes: 0, total: source_len + destination_len };
+    cancel.report(&progress)?;
+    let source_hash = hash_handle(&source_handle, source_len, &request.source_path, cancel, &mut progress)?;
+    let destination_hash = hash_handle(&destination_handle, destination_len, &request.destination_path, cancel, &mut progress)?;
     let mut creation_ticks = 0i64;
     {
         let mut info = ByHandleFileInformation::default();
@@ -1433,7 +1442,8 @@ fn copy_file_inner(request: &CopyFileRequest, cancel: &Cancellation) -> Result<C
             return Err(failure(error));
         }
     };
-    let chunk = request.chunk_bytes.clamp(64 * 1024, 64 * 1024 * 1024);
+    let chunk = request.chunk_bytes.clamp(64 * 1024, 64 * 1024 * 1024)
+        .min(request.expected_size.max(65536) as usize);
     let mut buffer = vec![0u8; chunk];
     let mut total = 0u64;
     let write_result: Result<(), ProcessingError> = (|| {
@@ -1448,8 +1458,15 @@ fn copy_file_inner(request: &CopyFileRequest, cancel: &Cancellation) -> Result<C
             if total > request.expected_size {
                 return Err(failure("源文件自枚举后发生变化，请保留原卡并重新枚举。"));
             }
+            cancel.report(&FileProgress { bytes: total, total: request.expected_size })?;
         }
         temporary.flush().map_err(|error| failure(format!("刷新暂存文件失败：{} {error}", request.temporary)))?;
+        let current = source_file.metadata().map_err(|e| failure(e.to_string()))?;
+        if current.len() != total || current.last_write_time() != metadata.last_write_time()
+            || temporary.metadata().map_err(|e| failure(e.to_string()))?.len() != total {
+            return Err(failure("源文件或暂存文件不完整。"));
+        }
+        ensure_no_links(&request.destination).map_err(failure)?;
         Ok(())
     })();
     if let Err(error) = write_result {
@@ -1483,74 +1500,61 @@ fn copy_file_inner(request: &CopyFileRequest, cancel: &Cancellation) -> Result<C
         // Never delete through a handle whose identity no longer matches our staged copy; it belongs to a foreign file.
         return Err(failure("文件身份变化，拒绝移动。"));
     }
-    let mut backup_path = String::new();
-    if request.replacing {
-        let published_expected = request.published_identity.clone().unwrap_or_default();
-        let destination_handle = match OwnedHandle::open(&request.destination, READ_DATA | DELETE_ACCESS) {
-            Ok(handle) => handle,
-            Err(error) => {
-                let _ = locked_temp.delete_on_close(&request.temporary);
-                return Err(failure(error));
-            }
-        };
-        if destination_handle.identity(&request.destination).map_err(failure)? != published_expected {
-            let _ = locked_temp.delete_on_close(&request.temporary);
+    // 发布前全部错误都通过已核实的暂存句柄清理。发布后不再检查取消或重开目标路径。
+    let mut publish = || -> Result<_, ProcessingError> {
+        let metadata = locked_temp.metadata().map_err(failure)?;
+        if metadata.0 != request.expected_size {
+            return Err(failure("暂存文件长度变化，拒绝移动。"));
+        }
+        if !request.replacing {
+            cancel.check()?;
+            locked_temp.rename(&request.destination, false).map_err(|error| {
+                if Path::new(&request.destination).exists() {
+                    failure("conflict:目标已有同路径项目，未读取内容、未覆盖；请人工处理冲突后逐项重拷。")
+                } else {
+                    failure(error)
+                }
+            })?;
+            return Ok((String::new(), metadata));
+        }
+        let backup = request.backup.as_deref().filter(|p| !p.is_empty())
+            .ok_or_else(|| failure("缺少坏副本隔离路径。"))?;
+        let old = OwnedHandle::open(&request.destination, READ_DATA | DELETE_ACCESS).map_err(failure)?;
+        let identity = old.identity(&request.destination).map_err(failure)?;
+        if Some(identity.as_str()) != request.published_identity.as_deref() {
             return Err(failure("目标在校验后发生变化，请重新校验，拒绝覆盖。"));
         }
-        let mut destination_file = unsafe { File::from_raw_handle(duplicate_handle(destination_handle.0)?) };
+        let mut file = unsafe { File::from_raw_handle(duplicate_handle(old.0)?) };
         let mut hasher = Sha256::new();
-        let mut hash_buffer = vec![0u8; 1024 * 1024];
         loop {
             cancel.check()?;
-            let read = match destination_file.read(&mut hash_buffer) {
-                Ok(read) => read,
-                Err(error) => {
-                    let _ = locked_temp.delete_on_close(&request.temporary);
-                    return Err(failure(format!("复核副本身份失败：{error}")));
-                }
-            };
-            if read == 0 {
-                break;
-            }
-            hasher.update(&hash_buffer[..read]);
+            let read = file.read(&mut buffer).map_err(|e| failure(format!("复核副本身份失败：{e}")))?;
+            if read == 0 { break; }
+            hasher.update(&buffer[..read]);
         }
-        let digest: String = hasher.finalize().iter().map(|byte| format!("{byte:02X}")).collect();
-        if let Some(expected) = &request.original_digest {
-            if !expected.is_empty() && expected != &digest {
-                let _ = locked_temp.delete_on_close(&request.temporary);
-                return Err(failure("目标在校验后发生变化，请重新校验，拒绝覆盖。"));
-            }
+        let digest = format!("{:X}", hasher.finalize());
+        if Some(digest.as_str()) != request.original_digest.as_deref() {
+            return Err(failure("目标在校验后发生变化，请重新校验，拒绝覆盖。"));
         }
-        let backup = request.backup.clone().unwrap_or_default();
-        if backup.is_empty() {
-            let _ = locked_temp.delete_on_close(&request.temporary);
-            return Err(failure("缺少坏副本隔离路径。"));
-        }
-        if let Err(error) = destination_handle.rename(&backup, false) {
-            let _ = locked_temp.delete_on_close(&request.temporary);
-            return Err(failure(error));
-        }
-        backup_path = backup;
+        cancel.check()?;
+        old.rename(backup, false).map_err(failure)?;
         if let Err(error) = locked_temp.rename(&request.destination, false) {
-            let _ = destination_handle.rename(&request.destination, false);
-            let _ = locked_temp.delete_on_close(&request.temporary);
-            return Err(failure(error));
-        }
-    } else {
-        if Path::new(&request.destination).exists() {
-            let _ = locked_temp.delete_on_close(&request.temporary);
-            return Err(failure("conflict:目标已有同路径项目，未读取内容、未覆盖；请人工处理冲突后逐项重拷。"));
-        }
-        if let Err(error) = locked_temp.rename(&request.destination, false) {
-            let _ = locked_temp.delete_on_close(&request.temporary);
-            if Path::new(&request.destination).exists() {
-                return Err(failure("conflict:目标已有同路径项目，未读取内容、未覆盖；请人工处理冲突后逐项重拷。"));
+            if let Err(restore) = old.rename(&request.destination, false) {
+                return Err(failure(format!("{error}；恢复失败：{restore}，原件保留在 {backup}")));
             }
             return Err(failure(error));
         }
-    }
+        Ok((backup.to_owned(), metadata))
+    };
+    let (backup_path, (destination_size, destination_write, destination_attributes)) = match publish() {
+        Ok(result) => result,
+        Err(error) => {
+            let _ = locked_temp.delete_on_close(&request.temporary);
+            return Err(error);
+        }
+    };
+    // NTFS 同名重建可能继承旧文件的创建时间，发布身份必须取自改名后的同一把锁定句柄。
     let published_identity = locked_temp.identity(&request.destination).map_err(failure)?;
-    let (destination_size, destination_write, destination_attributes) = locked_temp.metadata().map_err(failure)?;
     let mut creation_ticks = 0i64;
     {
         let mut info = ByHandleFileInformation::default();
@@ -1647,6 +1651,7 @@ struct ManifestLoadResult {
     owned: bool,
     enumeration_complete: bool,
     cancelled: bool,
+    verified_after_cancellation: bool,
     error: String,
     read_only: bool,
     location_error: String,
@@ -1683,7 +1688,7 @@ fn is_fully_qualified(path: &str) -> bool {
 
 fn full_lexical(path: &str) -> String {
     let replaced = path.replace('/', "\\");
-    let (prefix, rest) = if replaced.len() >= 2 && replaced.as_bytes()[1] == b':' {
+    let (prefix, rest) = if replaced.as_bytes().get(1..3) == Some(b":\\") {
         (replaced[..3].to_owned(), &replaced[3..])
     } else if let Some(unc) = replaced.strip_prefix(r"\\") {
         let parts: Vec<&str> = unc.split('\\').collect();
@@ -2159,6 +2164,7 @@ fn manifest_load(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Resu
             skipped_system_uncounted_directories: if version >= 4 { root.get("SkippedSystemUncountedDirectories").and_then(Value::as_i64).unwrap_or(0) } else { 0 },
             sort_status, sort_projection_error, sort_manifest_paths, directories, manifest_paths,
             manifest_path: path, owned, enumeration_complete, cancelled, error, read_only, location_error,
+            verified_after_cancellation: cancelled && all_verified && bool_prop("VerifiedAfterCancellation"),
             isolation_projection_skipped: bool_prop("IsolationProjectionSkipped"),
             copy_finished, copied_count, all_copied, can_continue_verification: can_continue,
             all_verified, verification_state, verification_error, files,
@@ -2279,21 +2285,12 @@ fn coordinator_affected(payload: Value, _binary: &[u8], _cancel: &Cancellation) 
     value(serde_json::json!({ "indices": indices }))
 }
 
-fn supported_media_extension(path: &str) -> bool {
-    let extension = Path::new(path).extension().and_then(OsStr::to_str).unwrap_or("").to_lowercase();
-    matches!(extension.as_str(),
-        ".mp4" | ".mov" | ".mkv" | ".avi" | ".webm" | ".mts" | ".m2ts" | ".wmv" | ".mpg" | ".mpeg"
-        | ".flv" | ".ts" | ".vob" | ".rm" | ".rmvb" | ".3gp" | ".m4v" | ".jpg" | ".jpeg" | ".png"
-        | ".webp" | ".bmp" | ".gif" | ".tif" | ".tiff" | ".heic" | ".heif" | ".dng" | ".arw"
-        | ".cr2" | ".cr3" | ".nef" | ".orf" | ".rw2" | ".raf" | ".srw" | ".pef")
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BatchFile {
     is_copied: bool,
     sort_handled: bool,
-    copy_destination: String,
+    supported: bool,
     published_path: String,
 }
 
@@ -2335,12 +2332,12 @@ fn batch_prepare(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Resu
     }
     let mut mark_sort_handled = Vec::new();
     for (index, file) in request.files.iter().enumerate() {
-        if file.is_copied && !file.sort_handled && !supported_media_extension(&file.copy_destination) {
+        if file.is_copied && !file.sort_handled && !file.supported {
             mark_sort_handled.push(index);
         }
     }
-    let any_pending = request.files.iter().enumerate()
-        .any(|(index, file)| file.is_copied && !file.sort_handled && !mark_sort_handled.contains(&index));
+    let any_pending = request.files.iter()
+        .any(|file| file.is_copied && !file.sort_handled && file.supported);
     if !any_pending {
         let status = if request.sort_manifest_count == 0 { "本轮没有待分类的媒体，已拷入附件保留原位。" } else { "" };
         return value(serde_json::json!({ "ok": true, "error": "", "stop": true, "status": status,
@@ -2350,8 +2347,8 @@ fn batch_prepare(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Resu
     let mut directories = Vec::new();
     for directory in &request.directories {
         let mut paths: Vec<String> = Vec::new();
-        for (index, file) in request.files.iter().enumerate() {
-            if !file.is_copied || file.sort_handled || mark_sort_handled.contains(&index)
+        for file in &request.files {
+            if !file.is_copied || file.sort_handled || !file.supported
                 || !within_path(directory, &file.published_path) { continue; }
             if !paths.iter().any(|known| eq_path(known, &file.published_path)) { paths.push(file.published_path.clone()); }
         }

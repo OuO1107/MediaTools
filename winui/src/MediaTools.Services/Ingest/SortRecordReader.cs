@@ -376,6 +376,7 @@ public static class IngestNativeBridge
         public bool Owned { get; set; }
         public bool EnumerationComplete { get; set; }
         public bool Cancelled { get; set; }
+        public bool VerifiedAfterCancellation { get; set; }
         public string Error { get; set; } = string.Empty;
         public bool ReadOnly { get; set; }
         public string LocationError { get; set; } = string.Empty;
@@ -448,7 +449,7 @@ public static class IngestNativeBridge
     {
         public bool IsCopied { get; set; }
         public bool SortHandled { get; set; }
-        public string CopyDestination { get; set; } = string.Empty;
+        public bool Supported { get; set; }
         public string PublishedPath { get; set; } = string.Empty;
     }
     public sealed class BatchPrepareRequest
@@ -520,10 +521,16 @@ public static class IngestNativeBridge
         public int Remaining { get; set; }
     }
 
-    public static TResponse Execute<TRequest, TResponse>(string operation, TRequest payload, Func<int>? getCancellationStatus = null)
+    private sealed record FileProgress(long Bytes, long Total);
+
+    public static TResponse Execute<TRequest, TResponse>(string operation, TRequest payload,
+        Func<int>? getCancellationStatus = null, Action<long, long>? report = null)
         where TResponse : class
     {
-        var response = NativeBackendHost.Execute<TRequest, TResponse>(operation, payload, null, getCancellationStatus);
+        var response = report is null
+            ? NativeBackendHost.Execute<TRequest, TResponse>(operation, payload, null, getCancellationStatus)
+            : NativeBackendHost.ExecuteWithProgress<TRequest, TResponse, FileProgress>(operation, payload,
+                value => report(value.Bytes, value.Total), getCancellationStatus);
         if (!response.Success || response.Payload is null)
             throw new NativeIngestException(response.Error ?? "原生收卡服务返回失败。", response.Cancelled);
         return response.Payload;

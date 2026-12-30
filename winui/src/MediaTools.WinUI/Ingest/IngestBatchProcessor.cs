@@ -46,7 +46,7 @@ namespace MediaTools.WinUI.Ingest
                     Files = session.Files.Select(file => new IngestNativeBridge.BatchFileDto
                     {
                         IsCopied = file.IsCopied, SortHandled = file.SortHandled,
-                        CopyDestination = file.CopyDestination, PublishedPath = file.PublishedPath
+                        Supported = SorterService.SupportsExtension(file.CopyDestination), PublishedPath = file.PublishedPath
                     }).ToArray(),
                     Directories = session.Directories.ToArray()
                 });
@@ -57,9 +57,14 @@ namespace MediaTools.WinUI.Ingest
             if (prepared.ClearCancelled) session.Cancelled = false;
             foreach (int index in prepared.MarkSortHandled)
                 if (index >= 0 && index < session.Files.Count) session.Files[index].SortHandled = true;
-            if (prepared.Stop) { session.SortStatus = prepared.Status; return; }
             try
             {
+                // 即使没有需要整理的文件，也要在 finally 持久化完成态并报告最终进度。
+                if (prepared.Stop)
+                {
+                    if (prepared.Status.Length > 0) session.SortStatus = prepared.Status;
+                    return;
+                }
                 foreach (var directoryPlan in prepared.Directories)
                 {
                     string directory = directoryPlan.Directory;
@@ -94,7 +99,7 @@ namespace MediaTools.WinUI.Ingest
                         "ingest.batch.apply", new IngestNativeBridge.BatchApplyRequest
                         {
                             Directories = session.Directories.ToArray(),
-                            Files = session.Files.Select(file => new IngestNativeBridge.CoordinatorFileDto
+                            Files = files.Values.Select(file => new IngestNativeBridge.CoordinatorFileDto
                             {
                                 IsCopied = file.IsCopied, SortHandled = file.SortHandled,
                                 PublishedPath = file.PublishedPath, PublishedIdentity = file.PublishedIdentity,
@@ -132,7 +137,7 @@ namespace MediaTools.WinUI.Ingest
                     if (result.LocationRecordFailed || (result.Copied > 0 && result.LocationRecordPath.Length == 0))
                         session.LocationError = "整理位置记录未保存，请先核对实际文件。" + result.Message;
                     if (applied.ThrowError == "__CANCEL__") throw new OperationCanceledException(cancellation);
-                    if (applied.LocationError.Length > 0) throw new IOException(applied.LocationError);
+                    if (session.LocationError.Length > 0) throw new IOException(session.LocationError);
                     if (applied.ThrowError.Length > 0) throw new IOException(applied.ThrowError);
                     if (settings is not null && settings.CanSave)
                     {

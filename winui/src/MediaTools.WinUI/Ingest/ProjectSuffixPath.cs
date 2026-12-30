@@ -90,7 +90,9 @@ namespace MediaTools.WinUI.Ingest
             return total > 0 ? Math.Clamp(100.0 * copied / total, 0, 100) : session.AllCopied ? 100 : 0;
         }
 
-        public static bool IsSuccessful(IngestSession session) => session.AllCopied && !session.Cancelled && !session.SourceChanged
+        // 末件发布后的取消要保留在历史清单中。后续全批复验通过后，以最新的校验结果展示完成态。
+        public static bool IsSuccessful(IngestSession session) => session.AllCopied && !session.SourceChanged
+            && (!session.Cancelled || (session.VerifiedAfterCancellation && session.AllVerified))
             && !session.ReadOnly && session.ManifestError.Length == 0 && session.LocationError.Length == 0
             && session.SortProjectionError.Length == 0 && session.VerificationError.Length == 0
             && session.VerificationState is not (IngestVerificationState.Failed or IngestVerificationState.Incomplete or IngestVerificationState.Running)
