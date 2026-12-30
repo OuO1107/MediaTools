@@ -1,19 +1,14 @@
 #nullable enable
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
-using System.Xml.Linq;
 
 namespace MediaTools.Services.Updates;
 
@@ -27,15 +22,11 @@ public sealed class GitHubReleaseSource : IReleaseSource, IDisposable
     public const string Repository = "OuO1107/MediaTools";
     public const string ReleasesPage = "https://github.com/" + Repository + "/releases";
     public const string ReleasesAtom = ReleasesPage + ".atom";
-    private const string GithubOrigin = "https://github.com";
     private const long MaxPageBytes = 4L * 1024 * 1024;
     private const long MaxAtomBytes = 2L * 1024 * 1024;
     private const long MaxAssetListBytes = 1024 * 1024;
     private const string HtmlAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
     private const string AtomAccept = "application/atom+xml,application/xml;q=0.9,text/xml;q=0.8";
-    private static readonly Regex TagLinkPattern = new(@"/releases/tag/([^/?#]+)", RegexOptions.CultureInvariant);
-    private static readonly Regex PrereleaseLabelPattern = new(@">\s*Pre-release\s*</span>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex AssetHrefPattern = new(@"href=""([^""]+)""", RegexOptions.CultureInvariant);
     private readonly HttpClient _http;
     private readonly string _version;
     private readonly SemVersion _current;
@@ -62,132 +53,39 @@ public sealed class GitHubReleaseSource : IReleaseSource, IDisposable
         deadline.CancelAfter(TimeSpan.FromSeconds(25));
         CancellationToken token = deadline.Token;
         string atom = await GetTextAsync(new Uri(ReleasesAtom), AtomAccept, MaxAtomBytes, token).ConfigureAwait(false);
-        Candidate[] candidates = ParseAtom(atom)
-            .Where(candidate => candidate.Version.CompareTo(_current) > 0)
-            .OrderByDescending(candidate => candidate.Version)
-            .ThenByDescending(candidate => candidate.UpdatedAt)
-            .ToArray();
+        Candidate[] candidates = BuildCandidates(UpdatesNative.AtomCandidates(atom, _current.Value));
         foreach (Candidate candidate in candidates)
         {
             string pageUrl = ReleasesPage + "/tag/" + Uri.EscapeDataString(candidate.Tag);
             string page = await GetTextAsync(new Uri(pageUrl), HtmlAccept, MaxPageBytes, token).ConfigureAwait(false);
-            bool prerelease = IsPrereleasePage(page);
             // 正式版只看主线非预发布 Release；尝鲜版接收支线 prerelease，也允许在更高正式版发布后跟进升级。
-            if (channel == UpdateChannel.Stable && prerelease) continue;
-            IReadOnlyList<ReleaseAsset> assets = await LoadAssetsAsync(candidate, token).ConfigureAwait(false);
-            string packageName = "MediaTools-" + candidate.Version.Value + "-win-x64.zip";
-            ReleaseAsset? package = assets.FirstOrDefault(asset => asset.Name.Equals(packageName, StringComparison.OrdinalIgnoreCase));
-            if (package is null)
-                throw new InvalidDataException($"版本 v{candidate.Version} 缺少 {packageName}，无法应用内更新，请前往发布页手动下载。");
-            ReleaseAsset? sums = assets.FirstOrDefault(asset => asset.Name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase));
-            if (sums is null)
-                throw new InvalidDataException($"版本 v{candidate.Version} 缺少 SHA256SUMS.txt，已拒绝下载和安装。");
+            if (!UpdatesNative.InspectPage(page, channel.ToString()).Eligible) continue;
+            string assetsHtml = await LoadAssetsHtmlAsync(candidate, token).ConfigureAwait(false);
+            AssetsSelectResult selected = UpdatesNative.SelectAssets(assetsHtml, candidate.Tag, candidate.Version.Value);
+            var package = new ReleaseAsset(selected.Package.Name, new Uri(selected.Package.DownloadUri), 0);
+            var sums = new ReleaseAsset(selected.Checksums.Name, new Uri(selected.Checksums.DownloadUri), 0);
             return new UpdateRelease(candidate.Version, candidate.UpdatedAt, candidate.Notes, package, sums);
         }
         return null;
     }
 
-    private async Task<IReadOnlyList<ReleaseAsset>> LoadAssetsAsync(Candidate candidate, CancellationToken token)
+    private static Candidate[] BuildCandidates(AtomCandidateResult[] parsed)
     {
-        string url = ReleasesPage + "/expanded_assets/" + Uri.EscapeDataString(candidate.Tag);
-        string html = await GetTextAsync(new Uri(url), HtmlAccept, MaxAssetListBytes, token).ConfigureAwait(false);
-        string prefix = "/" + Repository + "/releases/download/";
-        string expectedPrefix = prefix + candidate.Tag + "/";
-        var assets = new List<ReleaseAsset>();
-        foreach (Match match in AssetHrefPattern.Matches(html))
+        var candidates = new Candidate[parsed.Length];
+        for (int index = 0; index < parsed.Length; index++)
         {
-            string href = WebUtility.HtmlDecode(match.Groups[1].Value);
-            if (!href.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
-            Uri download = new(GithubOrigin + href);
-            string path = Uri.UnescapeDataString(download.AbsolutePath);
-            if (!path.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase)) continue;
-            string name = Uri.UnescapeDataString(path[(path.LastIndexOf('/') + 1)..]);
-            if (name.Length == 0 || assets.Any(existing => existing.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) continue;
-            assets.Add(new ReleaseAsset(name, download, 0));
-        }
-        return assets;
-    }
-
-    private static IReadOnlyList<Candidate> ParseAtom(string xml)
-    {
-        xml = SanitizeXmlCharacters(xml);
-        XDocument document;
-        using (var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings
-        {
-            DtdProcessing = DtdProcessing.Prohibit,
-            XmlResolver = null,
-            MaxCharactersInDocument = MaxAtomBytes
-        }))
-            document = XDocument.Load(reader);
-        XNamespace ns = "http://www.w3.org/2005/Atom";
-        var candidates = new List<Candidate>();
-        foreach (XElement entry in document.Root?.Elements(ns + "entry") ?? Enumerable.Empty<XElement>())
-        {
-            string? href = entry.Elements(ns + "link")
-                .FirstOrDefault(link => string.Equals((string?)link.Attribute("rel"), "alternate", StringComparison.OrdinalIgnoreCase))
-                ?.Attribute("href")?.Value;
-            Match tagMatch = TagLinkPattern.Match(href ?? string.Empty);
-            if (!tagMatch.Success) continue;
-            string tag = Uri.UnescapeDataString(tagMatch.Groups[1].Value);
-            if (!tag.StartsWith("v", StringComparison.Ordinal) || !SemVersion.TryParse(tag, out var version)) continue;
-            DateTimeOffset updated = DateTimeOffset.TryParse(entry.Element(ns + "updated")?.Value, CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed) ? parsed : DateTimeOffset.MinValue;
-            string notes = HtmlToText(entry.Element(ns + "content")?.Value ?? string.Empty);
-            candidates.Add(new Candidate(tag, version!, updated, notes));
+            AtomCandidateResult item = parsed[index];
+            if (!SemVersion.TryParse(item.Version, out SemVersion? version))
+                throw new XmlException("Atom 候选版本无效：" + item.Version);
+            candidates[index] = new Candidate(item.Tag, version!, new DateTimeOffset(item.UpdatedAtTicks, TimeSpan.Zero), item.Notes);
         }
         return candidates;
     }
 
-    private static bool IsPrereleasePage(string html) => PrereleaseLabelPattern.IsMatch(html);
-
-    private static string HtmlToText(string html)
+    private async Task<string> LoadAssetsHtmlAsync(Candidate candidate, CancellationToken token)
     {
-        if (string.IsNullOrWhiteSpace(html)) return string.Empty;
-        string text = Regex.Replace(html, @"<br\s*/?>", "\n", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        text = Regex.Replace(text, @"</(p|div|li|h[1-6]|ul|ol)>", "\n", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        text = Regex.Replace(text, @"<li[^>]*>", "• ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        text = Regex.Replace(text, @"<[^>]+>", string.Empty, RegexOptions.CultureInvariant);
-        text = StripInvalidXmlCharacters(WebUtility.HtmlDecode(text)).Replace("\r\n", "\n").Replace('\r', '\n');
-        return string.Join("\n", text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
-    }
-
-    private static string SanitizeXmlCharacters(string text)
-    {
-        if (string.IsNullOrEmpty(text)) return string.Empty;
-        string cleaned = StripInvalidXmlCharacters(text);
-        // GitHub 说明偶尔带 &#1; 等 XML 1.0 非法字符引用；单条坏字符不能让整次更新检查失败。
-        return Regex.Replace(cleaned, @"&#(?:[xX][0-9a-fA-F]+|[0-9]+);", match =>
-        {
-            string value = match.Value[2..^1];
-            bool hex = value.StartsWith('x') || value.StartsWith('X');
-            if (!int.TryParse(hex ? value[1..] : value, hex ? NumberStyles.HexNumber : NumberStyles.Integer,
-                CultureInfo.InvariantCulture, out int codePoint)) return match.Value;
-            return IsValidXmlCodePoint(codePoint) ? match.Value : string.Empty;
-        });
-    }
-
-    private static string StripInvalidXmlCharacters(string text)
-    {
-        if (string.IsNullOrEmpty(text)) return string.Empty;
-        var builder = new StringBuilder(text.Length);
-        for (int index = 0; index < text.Length; index++)
-        {
-            char current = text[index];
-            if (char.IsHighSurrogate(current) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
-            {
-                builder.Append(current).Append(text[++index]);
-                continue;
-            }
-            if (!char.IsSurrogate(current) && IsValidXmlCodePoint(current)) builder.Append(current);
-        }
-        return builder.ToString();
-    }
-
-    private static bool IsValidXmlCodePoint(int value)
-    {
-        if (value is 0x9 or 0xA or 0xD) return true;
-        if (value is < 0x20 or >= 0x7F and <= 0x9F) return false;
-        return value is >= 0x20 and <= 0xD7FF or >= 0xE000 and <= 0xFFFD or >= 0x10000 and <= 0x10FFFF;
+        string url = ReleasesPage + "/expanded_assets/" + Uri.EscapeDataString(candidate.Tag);
+        return await GetTextAsync(new Uri(url), HtmlAccept, MaxAssetListBytes, token).ConfigureAwait(false);
     }
 
     private async Task<string> GetTextAsync(Uri uri, string accept, long limit, CancellationToken token)

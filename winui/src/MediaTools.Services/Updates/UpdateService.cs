@@ -3,8 +3,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Security.Cryptography;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Core.Logging;
@@ -46,16 +44,16 @@ public sealed class UpdateService : IDisposable
             Publish(new(UpdateState.Checking, Message: "正在查询 GitHub 发布页…"));
             var release = await _source.GetLatestAsync(channel, linked.Token).ConfigureAwait(false);
             var at = DateTimeOffset.Now;
-            bool skipped = release is not null && SemVersion.TryParse(skippedVersion, out var skippedValue) && release.Version.CompareTo(skippedValue) <= 0;
-            if (release is null || release.Version.CompareTo(_current) <= 0 || skipped)
+            CheckDecisionResult decision = UpdatesNative.DecideCheck(_current.Value, skippedVersion, release is not null, release?.Version.Value);
+            if (decision.State != "Available" || release is null)
             {
                 AppLog.Info("Update", $"检查完成 channel={channel} state=UpToDate release={(release is null ? "<none>" : "v" + release.Version)}");
-                Publish(new(UpdateState.UpToDate, Message: skipped ? "已跳过此版本，下次发布再提醒" : "已是最新版本", CheckedAt: at));
+                Publish(new(UpdateState.UpToDate, Message: decision.Message, CheckedAt: at));
             }
             else
             {
                 AppLog.Info("Update", $"检查完成 channel={channel} state=Available release=v{release.Version} package={release.Package.Name}");
-                Publish(new(UpdateState.Available, release, "新版本 v" + release.Version + " 可用", at));
+                Publish(new(UpdateState.Available, release, decision.Message, at));
             }
         }
         catch (OperationCanceledException error)
@@ -84,15 +82,17 @@ public sealed class UpdateService : IDisposable
         var previous = Snapshot;
         try
         {
-            if (previous.State != UpdateState.Available || previous.Release is not UpdateRelease release) return;
+            if (UpdatesNative.DecideDownload("start", previous.State.ToString(), previous.Release is not null, false).Action == "skip") return;
+            UpdateRelease release = previous.Release!;
             CleanDownload();
             _workingDirectory = Path.Combine(_cacheRoot, release.Version.Value, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(_workingDirectory);
             _cacheLock = new FileStream(Path.Combine(_workingDirectory, ".active.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             Publish(previous with { State = UpdateState.Downloading, Message = "正在下载并校验更新", Total = release.Package.Size });
-            if (release.Checksums is null) throw new InvalidDataException("Release 缺少 SHA256SUMS.txt 或 VERSION.txt，已拒绝下载和安装。");
+            DecisionResult checksumDecision = UpdatesNative.DecideDownload("checksums", UpdateState.Downloading.ToString(), true, release.Checksums is not null);
+            if (checksumDecision.Action == "fail") throw new InvalidDataException(checksumDecision.Message);
             string checksumPath = Path.Combine(_workingDirectory, "checksums.txt");
-            await _source.DownloadAssetAsync(release.Checksums, checksumPath, null, linked.Token).ConfigureAwait(false);
+            await _source.DownloadAssetAsync(release.Checksums!, checksumPath, null, linked.Token).ConfigureAwait(false);
             _expectedHash = ParseChecksum(await File.ReadAllTextAsync(checksumPath, linked.Token).ConfigureAwait(false), release.Package.Name);
             _packagePath = Path.Combine(_workingDirectory, "package.zip");
             await _source.DownloadAssetAsync(release.Package, _packagePath, new InlineProgress(progress =>
@@ -127,15 +127,25 @@ public sealed class UpdateService : IDisposable
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         try
         {
-            if (Snapshot.State != UpdateState.ReadyToInstall || _packagePath is null || _workingDirectory is null || _expectedHash is null) return;
-            if (host.HasRunningTasks) { Publish(Snapshot with { Message = "还有后台任务正在运行，请等待任务结束后再重启安装。" }); return; }
+            DecisionResult stateDecision = UpdatesNative.DecideInstall("state", Snapshot.State.ToString(),
+                _packagePath is not null, _workingDirectory is not null, _expectedHash is not null,
+                false, false);
+            if (stateDecision.Action == "skip") return;
+            string packagePath = _packagePath!, workingDirectory = _workingDirectory!, expectedHash = _expectedHash!;
+            DecisionResult precheck = UpdatesNative.DecideInstall("precheck", Snapshot.State.ToString(), true, true, true,
+                host.HasRunningTasks, false);
+            if (precheck.Action == "wait") { Publish(Snapshot with { Message = precheck.Message! }); return; }
             using var reservation = host.TryAcquireInstallLease();
-            if (reservation is null) { Publish(Snapshot with { Message = "还有后台任务正在运行，请等待任务结束后再重启安装。" }); return; }
-            await VerifyHashAsync(_packagePath, _expectedHash, linked.Token).ConfigureAwait(false);
+            DecisionResult lease = UpdatesNative.DecideInstall("lease", Snapshot.State.ToString(), true, true, true,
+                false, reservation is not null);
+            if (lease.Action == "wait") { Publish(Snapshot with { Message = lease.Message! }); return; }
+            await VerifyHashAsync(packagePath, expectedHash, linked.Token).ConfigureAwait(false);
             await host.RestoreHiddenWindowsAsync(linked.Token).ConfigureAwait(false);
             await host.StopBossKeyAgentAsync(linked.Token).ConfigureAwait(false);
-            if (host.HasRunningTasks) { Publish(Snapshot with { Message = "检测到新的后台任务，请等待任务结束后再重启安装。" }); return; }
-            await host.LaunchUpdaterAsync(_packagePath, _workingDirectory, linked.Token).ConfigureAwait(false);
+            DecisionResult postStop = UpdatesNative.DecideInstall("postStop", Snapshot.State.ToString(), true, true, true,
+                host.HasRunningTasks, true);
+            if (postStop.Action == "wait") { Publish(Snapshot with { Message = postStop.Message! }); return; }
+            await host.LaunchUpdaterAsync(packagePath, workingDirectory, linked.Token).ConfigureAwait(false);
             host.ExitApplication();
         }
         catch (Exception error)
@@ -147,30 +157,9 @@ public sealed class UpdateService : IDisposable
         }
         finally { _gate.Release(); }
     }
-    public static string ParseChecksum(string text, string assetName)
-    {
-        if (text.Length > 1024 * 1024) throw new InvalidDataException("校验清单过大。");
-        string? result = null;
-        foreach (string raw in text.Split('\n'))
-        {
-            string line = raw.Trim().TrimStart('\uFEFF');
-            var gnu = Regex.Match(line, @"^([0-9a-fA-F]{64})\s+\*?(.+)$", RegexOptions.CultureInvariant);
-            var bsd = Regex.Match(line, @"^SHA256\s*\((.+)\)\s*=\s*([0-9a-fA-F]{64})$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-            string? name = gnu.Success ? gnu.Groups[2].Value.Trim() : bsd.Success ? bsd.Groups[1].Value.Trim() : null;
-            string? hash = gnu.Success ? gnu.Groups[1].Value : bsd.Success ? bsd.Groups[2].Value : null;
-            if (!string.Equals(name, assetName, StringComparison.Ordinal)) continue;
-            if (result is not null) throw new InvalidDataException("校验清单包含重复产物，已拒绝安装。");
-            result = hash;
-        }
-        return result ?? throw new InvalidDataException("校验清单没有此更新包的 SHA-256，已拒绝安装。");
-    }
-    public static async Task VerifyHashAsync(string file, string expected, CancellationToken cancellationToken = default)
-    {
-        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true);
-        byte[] actual = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
-        if (!CryptographicOperations.FixedTimeEquals(actual, Convert.FromHexString(expected)))
-            throw new InvalidDataException("SHA-256 校验失败，更新包已被删除，请重新检查并下载。");
-    }
+    public static string ParseChecksum(string text, string assetName) => UpdatesNative.ParseChecksum(text, assetName);
+    public static Task VerifyHashAsync(string file, string expected, CancellationToken cancellationToken = default)
+        => UpdatesNative.VerifyPackageAsync(file, expected, cancellationToken);
     private void CleanDownload()
     {
         _cacheLock?.Dispose(); _cacheLock = null;
