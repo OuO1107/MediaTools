@@ -56,6 +56,18 @@ public static class NativeBackendHost
     [DllImport(LibraryName, EntryPoint = "mt_backend_free_buffer", CallingConvention = CallingConvention.Cdecl)]
     private static extern void FreeBuffer(IntPtr buffer, nuint length);
 
+    [DllImport(LibraryName, EntryPoint = "mt_backend_copy_frame", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int CopyFrame(ulong sessionId, [Out] byte[] destination, nuint byteLength);
+
+    // 热路径复用播放池提供的精确尺寸数组。原生侧在返回前结束对该缓冲区的访问。
+    internal static void CopyPlaybackFrame(ulong sessionId, byte[] destination)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (sessionId == 0 || destination.Length == 0) throw new ArgumentException("播放会话或帧缓冲区无效。");
+        int status = CopyFrame(sessionId, destination, (nuint)destination.Length);
+        if (status != 0) throw new InvalidOperationException($"读取播放帧失败，状态码 {status}。");
+    }
+
     public static NativeResponse<TResponse> Execute<TRequest, TResponse>(
         string operation,
         TRequest payload,

@@ -4,7 +4,7 @@
 
 ## 调用和所有权
 
-仅三个 Cdecl 导出。size_t 对应 usize 和 nuint，所有长度均为字节数。
+三个通用 Cdecl 导出，另有播放模块的同步写帧扩展。size_t 对应 usize 和 nuint，所有长度均为字节数。
 
     uint32_t mt_backend_abi_version(void);  // 固定 2
     int32_t mt_backend_execute_json(const uint8_t *request, size_t request_len,
@@ -12,6 +12,14 @@
         int32_t (*cancel)(void *context), void *context,
         uint8_t **response, size_t *response_len);
     void mt_backend_free_buffer(uint8_t *response, size_t response_len);
+
+2026-12-30 服务层扩展。共享版本、信封、既有三个导出的签名不变。增加的播放专用 Cdecl 导出只在通过 player.* 成功建会话后使用。
+
+    int32_t mt_backend_copy_frame(uint64_t session_id, uint8_t *destination, size_t byte_length);
+
+播放模块在 operations/player 内实现导出。宿主用 NativeBackendHost.CopyPlaybackFrame(ulong sessionId, byte[] destination)。非零会话编号由原生端生成，不能复用已失效编号。调用者独占等长的可写数组，宽×高×4 溢出或尺寸不符、空指针及越过 isize 上限均拒绝。传出当前已交付帧的完整 RGBA，成功 0，参数错误 -1，会话不存在或关闭 -2，无有效帧 -3，内部异常 -4。须防止 panic 跨边界，锁定该会话直至复制完成，不存储调用方指针。关闭必须等在途访问结束。跨次调用只保留原生会话自己的资源，不保留外部缓冲和取消上下文。
+
+服务层操作使用 ingest.*、player.*、settings.*、updates.* 命名空间。同步回调语义沿用下文。私有 payload 与结果字段按模块定义，跨模块共享签名由总控登记后再变更。持久化 JSON 原文如含嵌套 PascalCase、未知字段或高精度整数，作为字符串传递，防止因传输层命名策略或数值转换导致来回不一致。会话、提交等已发生副作用的请求由宿主处理取消前后边界，避免末次状态检查丢失已提交的结果。
 
 同步调用。只读 UTF-8 JSON，无 BOM、尾零。可选二进制输入为连续字节，空段传 null,0。非空指针必须有效，长度不超过 isize::MAX。业务明确每段编码、形状、偏移与长度，校验越界、溢出、浮点有限性。小端，允许非对齐。禁止 JSON 传指针。大输出通过调用方拥有的暂存路径传递，响应只带状态与元数据。Rust 不保留输入、回调或上下文，返回前收齐线程和子进程。调用端在 finally 中将非空响应指针和原长度交回本 DLL 释放一次。
 

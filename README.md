@@ -109,6 +109,9 @@ MediaTools 的实现离不开以下优秀的开源项目与工具，在此向所
 | [Rust](https://www.rust-lang.org/) | Rust Project | MIT / Apache-2.0 | LUT 图像后端引擎的稳定版 MSVC x64 工具链 |
 | [Rayon](https://github.com/rayon-rs/rayon) | rayon-rs | MIT / Apache-2.0 | LUT 图像解码、像素处理与 PNG 编码的多核并行 |
 | [serde / serde_json](https://github.com/serde-rs/serde) | serde-rs | MIT / Apache-2.0 | C# 与 Rust 统一后端接口的版本化 JSON 调度 |
+| [quick-xml](https://github.com/tafia/quick-xml) | tafia / quick-xml | MIT | 更新订阅源的 XML 解析 |
+| [regex](https://github.com/rust-lang/regex) | Rust Project | MIT / Apache-2.0 | 版本和发布页文本匹配 |
+| [sha2](https://github.com/RustCrypto/hashes) | RustCrypto | MIT / Apache-2.0 | 入库文件和更新包的 SHA-256 完整性校验 |
 | [windows-rs](https://github.com/microsoft/windows-rs) | Microsoft | MIT / Apache-2.0 | Rust 后端调用 Windows Imaging Component 编解码接口 |
 | [parse-video](https://github.com/wujunwei928/parse-video) | wujunwei928 | MIT | 内置本地多平台媒体解析引擎（媒体解析页 `parse-video` 源） |
 | [mpv](https://github.com/mpv-player/mpv) & [mpv-winbuild](https://github.com/zhongfly/mpv-winbuild) | mpv-player / zhongfly | LGPL-2.1+ / MIT | 分离 LUT 实时视频预览使用的 libmpv（zhongfly LGPL 构建包） |
