@@ -34,66 +34,30 @@ namespace MediaTools.WinUI.Settings
         internal static string BuildTaskName(string userId, string? userSid = null)
         {
             string source = string.IsNullOrWhiteSpace(userId) ? (userSid ?? "current-user") : userId.Trim();
-            char[] buffer = source.ToCharArray();
-            for (int i = 0; i < buffer.Length; i++)
-            {
-                char ch = buffer[i];
-                if (ch is '\\' or '/' or ':' or '*' or '?' or '"' or '<' or '>' or '|' || char.IsWhiteSpace(ch) || char.IsControl(ch))
-                    buffer[i] = '-';
-            }
-            string sanitized = new string(buffer).Trim('-', '.');
-            if (sanitized.Length == 0) sanitized = "current-user";
-            if (sanitized.Length > 64) sanitized = sanitized[..64];
-            return "MediaTools.WinUI." + sanitized;
+            var result = SettingsNative.Call("settings.startup.buildtaskname",
+                SettingsNative.Payload(("userId", source)));
+            return result.RequiredString("value");
         }
 
         internal static string CreateTaskXml(string executable, string userId)
         {
-            if (!Path.IsPathFullyQualified(executable)) throw new ArgumentException("自启路径必须是绝对路径。");
-            var xml = new XDocument(new XElement(TaskNs + "Task", new XAttribute("version", "1.2"),
-                new XElement(TaskNs + "RegistrationInfo", new XElement(TaskNs + "Description", "MediaTools · 当前用户登录后启动（普通权限）")),
-                new XElement(TaskNs + "Triggers", new XElement(TaskNs + "LogonTrigger",
-                    new XElement(TaskNs + "Enabled", true), new XElement(TaskNs + "UserId", userId))),
-                new XElement(TaskNs + "Principals", new XElement(TaskNs + "Principal", new XAttribute("id", "Author"),
-                    new XElement(TaskNs + "UserId", userId), new XElement(TaskNs + "LogonType", "InteractiveToken"),
-                    new XElement(TaskNs + "RunLevel", "LeastPrivilege"))),
-                new XElement(TaskNs + "Settings",
-                    new XElement(TaskNs + "MultipleInstancesPolicy", "IgnoreNew"),
-                    new XElement(TaskNs + "DisallowStartIfOnBatteries", false),
-                    new XElement(TaskNs + "StopIfGoingOnBatteries", false),
-                    new XElement(TaskNs + "StartWhenAvailable", true),
-                    new XElement(TaskNs + "ExecutionTimeLimit", "PT0S"),
-                    new XElement(TaskNs + "Enabled", true)),
-                new XElement(TaskNs + "Actions", new XAttribute("Context", "Author"), new XElement(TaskNs + "Exec",
-                    new XElement(TaskNs + "Command", executable),
-                    new XElement(TaskNs + "Arguments", ShellBehavior.AutoStartArgument),
-                    new XElement(TaskNs + "WorkingDirectory", Path.GetDirectoryName(executable))))));
-            return xml.ToString(SaveOptions.DisableFormatting);
+            var result = SettingsNative.Call("settings.startup.createtaskxml",
+                SettingsNative.Payload(
+                    ("executable", executable),
+                    ("arguments", ShellBehavior.AutoStartArgument),
+                    ("userId", userId)));
+            return result.RequiredString("xml");
         }
 
         internal static bool MatchesTask(string xml, string executable, string userId, string? userSid = null)
         {
-            var task = XDocument.Parse(xml);
-            var principal = task.Root?.Element(TaskNs + "Principals")?.Element(TaskNs + "Principal");
-            string taskUserId = ((string?)principal?.Element(TaskNs + "UserId") ?? string.Empty).Trim();
-            bool sameAccount = string.Equals(taskUserId, userId, StringComparison.OrdinalIgnoreCase)
-                || (!string.IsNullOrWhiteSpace(userSid)
-                    && string.Equals(taskUserId, userSid, StringComparison.OrdinalIgnoreCase));
-            if (!sameAccount) return false;
-            if (task.Root?.Element(TaskNs + "Triggers")?.Element(TaskNs + "LogonTrigger") is null) return false;
-            foreach (var action in task.Root!.Element(TaskNs + "Actions")?.Elements(TaskNs + "Exec") ?? Array.Empty<XElement>())
-            {
-                string command = ((string?)action.Element(TaskNs + "Command") ?? string.Empty).Trim().Trim('"');
-                string expanded = Environment.ExpandEnvironmentVariables(command);
-                if (string.Equals(expanded, executable, StringComparison.OrdinalIgnoreCase)) return true;
-                // 同用户下指向本应用其他旧路径（例如已删除的 dist\...）的登录任务一并识别为待自愈目标。
-                string fileName = Path.GetFileName(expanded);
-                string expectedName = Path.GetFileName(executable);
-                if (string.Equals(fileName, expectedName, StringComparison.OrdinalIgnoreCase)
-                    && expanded.Contains("MediaTools", StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-            return false;
+            var result = SettingsNative.Call("settings.startup.matchestask",
+                SettingsNative.Payload(
+                    ("xml", xml),
+                    ("executable", executable),
+                    ("userId", userId),
+                    ("sid", userSid ?? "")));
+            return result.RequiredBool("matches");
         }
 
         /// <summary>返回回滚动作；只有设置保存成功后调用方才丢弃它。</summary>

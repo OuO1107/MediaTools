@@ -121,44 +121,20 @@ namespace MediaTools.WinUI.Settings
 
         internal static bool IsLegacyCommand(string command)
         {
-            string text = Environment.ExpandEnvironmentVariables(command.Trim());
-            string executable;
-            string arguments;
-            if (text.StartsWith('"'))
-            {
-                int closing = text.IndexOf('"', 1);
-                if (closing < 0) return false;
-                executable = text.Substring(1, closing - 1); arguments = text.Substring(closing + 1).Trim();
-            }
-            else
-            {
-                int separator = text.IndexOf(' ');
-                executable = separator < 0 ? text : text.Substring(0, separator);
-                arguments = separator < 0 ? "" : text.Substring(separator + 1).Trim();
-            }
-            return Path.IsPathFullyQualified(executable)
-                && Path.GetFileName(executable).Equals("素材工作台.exe", StringComparison.OrdinalIgnoreCase)
-                && arguments is "" or "--minimized";
+            var result = SettingsNative.Call("settings.startup.islegacycommand",
+                SettingsNative.Payload(("command", command)));
+            return result.RequiredBool("value");
         }
 
         internal static void ValidateLegacyTask(string xml, string? user, string? sid)
         {
-            XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
-            var root = XDocument.Parse(xml).Root ?? throw new InvalidDataException("旧任务XML为空。");
-            var principal = root.Element(ns + "Principals")?.Element(ns + "Principal");
-            string taskUser = (string?)principal?.Element(ns + "UserId") ?? "";
-            if (!(string.Equals(taskUser, user, StringComparison.OrdinalIgnoreCase)
-                    || sid is not null && string.Equals(taskUser, sid, StringComparison.OrdinalIgnoreCase))
-                || root.Element(ns + "Triggers")?.Element(ns + "LogonTrigger") is null)
+            var result = SettingsNative.Call("settings.startup.validatelegacytask",
+                SettingsNative.Payload(
+                    ("xml", xml),
+                    ("userId", user),
+                    ("sid", sid)));
+            if (!result.RequiredBool("valid"))
                 throw new InvalidDataException("旧任务不是当前用户登录任务，拒绝交接。");
-            var actions = root.Element(ns + "Actions");
-            if (actions is null || actions.Elements().Count() != 1)
-                throw new InvalidDataException("旧任务含额外动作，拒绝自动交接。");
-            var action = actions.Element(ns + "Exec");
-            string command = (string?)action?.Element(ns + "Command") ?? "";
-            string arguments = (string?)action?.Element(ns + "Arguments") ?? "";
-            if (!IsLegacyCommand("\"" + command.Trim('"') + "\" " + arguments))
-                throw new InvalidDataException("旧任务目标不是已知旧宿主，未改动注册项。");
         }
 
         private static void Release(object? value)

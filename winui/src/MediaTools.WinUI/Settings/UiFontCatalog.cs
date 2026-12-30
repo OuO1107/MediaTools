@@ -31,14 +31,9 @@ namespace MediaTools.WinUI.Settings
 
         public static string NormalizeFontFamily(string? value)
         {
-            if (string.IsNullOrWhiteSpace(value)) return string.Empty;
-            string trimmed = value.Trim();
-            if (trimmed.Length > 256) trimmed = trimmed[..256];
-            foreach (char ch in trimmed)
-            {
-                if (char.IsControl(ch)) return string.Empty;
-            }
-            return trimmed;
+            var result = SettingsNative.Call("settings.font.normalize",
+                SettingsNative.Payload(("value", value)));
+            return result.RequiredString("value");
         }
 
         /// <summary>

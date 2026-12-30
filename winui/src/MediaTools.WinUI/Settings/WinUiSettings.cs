@@ -99,68 +99,41 @@ namespace MediaTools.WinUI.Settings
 
         public void Normalize()
         {
-            LegacyMigration?.Validate();
-            if (ThemeMode is not ("System" or "Light" or "Dark"))
-            {
-                ThemeMode = "System";
-            }
+            var payload = SettingsNative.Payload(("json", SettingsNative.Serialize(this)));
+            var result = SettingsNative.Call("settings.normalize", payload);
+            string normalizedJson = result.RequiredString("json");
+            var normalized = JsonSerializer.Deserialize<WinUiSettings>(normalizedJson, SettingsNative.Indented)
+                ?? throw new JsonException("设置不能是 null。");
+            CopyNormalizedFrom(normalized);
+        }
 
-            CustomAccentColor = AccentColorSettings.Normalize(CustomAccentColor, AccentColorSettings.DefaultColor);
-            UiFontFamily = UiFontCatalog.NormalizeFontFamily(UiFontFamily);
-            OnnxModelPath = OnnxModelPath?.Trim() ?? string.Empty;
-            OnnxRuntimePath = OnnxRuntimePath?.Trim() ?? string.Empty;
-            ToolInstallations ??= new(StringComparer.OrdinalIgnoreCase);
-            foreach (string id in ToolInstallations.Keys.ToArray())
-            {
-                ToolInstallationRecord? record = ToolInstallations[id];
-                if (record is null) { ToolInstallations.Remove(id); continue; }
-                record.Path = record.Path?.Trim() ?? string.Empty;
-                record.Version = record.Version?.Trim() ?? string.Empty;
-            }
-            Startup ??= new StartupOptions();
-            Tools ??= new ToolOptions();
-            Tools.PythonPath = Tools.PythonPath?.Trim() ?? string.Empty;
-            Tools.FfprobePath = Tools.FfprobePath?.Trim() ?? string.Empty;
-            Tools.FfmpegPath = Tools.FfmpegPath?.Trim() ?? string.Empty;
-            Tools.MpvPath = Tools.MpvPath?.Trim() ?? string.Empty;
-            Tools.ParseVideoPath = Tools.ParseVideoPath?.Trim() ?? string.Empty;
-            ToolPathSettings.NormalizeMpvPath(this);
-            Sorter ??= new SorterOptions();
-            Resolve ??= new ResolveOptions();
-            Sorter.OrientationMode = Sorter.OrientationMode == 1 ? 1 : 0;
-            Sorter.GroupMode = Sorter.GroupMode is >= 0 and <= 2 ? Sorter.GroupMode : 0;
-            Sorter.Workers = Math.Clamp(Sorter.Workers, 1, 32);
-            Sorter.AccurateSamples = Sorter.AccurateSamples is 3 or 5 or 8 or 10
-                ? Sorter.AccurateSamples : 5;
-            Sorter.HorizontalFolderName = SortBatchNaming.CoerceFolderName(Sorter.HorizontalFolderName, "横版素材");
-            Sorter.VerticalFolderName = SortBatchNaming.CoerceFolderName(Sorter.VerticalFolderName, "竖版素材");
-            Sorter.LastRoot ??= string.Empty;
-            Sorter.LastManifestPath ??= string.Empty;
-            Shell ??= new StudioShellOptions();
-            if (Shell.LastPage is not ("home" or "ingest" or "sorter" or "timeline" or "lut" or "watermark" or "photolayout" or "convert" or "bosskey" or "assetparser" or "settings")) Shell.LastPage = "home";
-            Shell.Width = double.IsFinite(Shell.Width) ? Math.Clamp(Shell.Width, 480, 3840) : 1180;
-            Shell.Height = double.IsFinite(Shell.Height) ? Math.Clamp(Shell.Height, 360, 2160) : 800;
-            Workspace ??= new WorkspaceOptions();
-            Workspace.DraftRoot = Workspace.DraftRoot?.Trim() ?? string.Empty;
-            Workspace.LastSelectedDraft = Workspace.LastSelectedDraft?.Trim() ?? string.Empty;
-            Workspace.LutPath = Workspace.LutPath?.Trim() ?? string.Empty;
-            Workspace.LutFolder = Workspace.LutFolder?.Trim() ?? string.Empty;
-            Workspace.ReferencePath = Workspace.ReferencePath?.Trim() ?? string.Empty;
-            Workspace.IngestDestinationRoot = Workspace.IngestDestinationRoot?.Trim() ?? string.Empty;
-            Workspace.IngestPathTemplate = string.IsNullOrWhiteSpace(Workspace.IngestPathTemplate)
-                ? WorkspaceOptions.DefaultIngestPathTemplate : Workspace.IngestPathTemplate.Trim();
-            Workspace.FavoriteLuts = NormalizePathList(Workspace.FavoriteLuts);
-            Workspace.RecentLuts = NormalizePathList(Workspace.RecentLuts, 10);
-            Updates ??= new UpdateOptions();
-            Watermark ??= new();
-            Watermark.Normalize();
-            FormatConvert ??= new();
-            FormatConvert.Normalize();
-            AiAccess ??= new();
-            AiAccess.Normalize();
-            if (Updates.Channel is not ("Stable" or "Prerelease")) Updates.Channel = "Stable";
-            Updates.SkippedVersion ??= string.Empty;
-            Updates.CheckIntervalHours = Updates.CheckIntervalHours is >= 1 and <= 168 ? Updates.CheckIntervalHours : 6;
+        private void CopyNormalizedFrom(WinUiSettings normalized)
+        {
+            LegacyMigration = normalized.LegacyMigration;
+            Resolve = normalized.Resolve;
+            Version = normalized.Version;
+            ThemeMode = normalized.ThemeMode;
+            FollowAccentColor = normalized.FollowAccentColor;
+            CustomAccentColor = normalized.CustomAccentColor;
+            UiFontFamily = normalized.UiFontFamily;
+            GpuAccelerationEnabled = normalized.GpuAccelerationEnabled;
+            OnnxModelPath = normalized.OnnxModelPath;
+            OnnxRuntimePath = normalized.OnnxRuntimePath;
+            ToolInstallations = normalized.ToolInstallations;
+            Startup = normalized.Startup;
+            Tools = normalized.Tools;
+            AdditionalSettings = normalized.AdditionalSettings;
+            SorterOpenOutputFolder = normalized.SorterOpenOutputFolder;
+            IngestOpenOutputFolder = normalized.IngestOpenOutputFolder;
+            IngestCopyXml = normalized.IngestCopyXml;
+            IngestCopyAndSort = normalized.IngestCopyAndSort;
+            Sorter = normalized.Sorter;
+            Shell = normalized.Shell;
+            Workspace = normalized.Workspace;
+            Updates = normalized.Updates;
+            Watermark = normalized.Watermark;
+            FormatConvert = normalized.FormatConvert;
+            AiAccess = normalized.AiAccess;
         }
 
         public WinUiSettings Copy()
@@ -209,39 +182,6 @@ namespace MediaTools.WinUI.Settings
                 Updates = (Updates ?? new UpdateOptions()).Copy(),
                 Sorter = CopySorter(Sorter ?? new SorterOptions())
             };
-        }
-
-        private static List<string> NormalizePathList(List<string>? paths, int maxCount = 200)
-        {
-            var result = new List<string>();
-            if (paths is null) return result;
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string? raw in paths)
-            {
-                string trimmed = raw?.Trim() ?? string.Empty;
-                if (trimmed.Length == 0) continue;
-                if (trimmed.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!global::MediaTools.Services.Lut.BuiltInLuts.TryGetDescriptorByPath(trimmed, out var preset) || preset is null) continue;
-                    trimmed = "builtin:" + preset.Id;
-                }
-                else
-                {
-                    if (!Path.IsPathFullyQualified(trimmed) || trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0
-                        || trimmed.Contains('*') || trimmed.Contains('?') || !trimmed.EndsWith(".cube", StringComparison.OrdinalIgnoreCase)) continue;
-                    try
-                    {
-                        trimmed = Path.GetFullPath(trimmed);
-                    }
-                    catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException) { continue; }
-                }
-                if (seen.Add(trimmed))
-                {
-                    result.Add(trimmed);
-                    if (result.Count >= maxCount) break;
-                }
-            }
-            return result;
         }
 
         // 任务启动时取副本，不能让将来的后台整理读取正在编辑的对象。
