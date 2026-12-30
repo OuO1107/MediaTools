@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using MediaTools.Modules.Resolve;
+using MediaTools.Services.Native;
 using MediaTools.Shared.Cache;
 
 namespace MediaTools.Services.Resolve;
@@ -54,8 +55,7 @@ public sealed record TimelineDraftCacheData(
 
 /// <summary>
 /// 时间线草稿列表的本地持久化缓存（复用 <see cref="LocalJsonCache{T}"/>）。
-/// 放在配置家 <c>Roaming\MediaTools\cache\timeline-drafts-cache.json</c>，不进配置导出包。
-/// 失效判定只比较草稿文件修改时间（UTC ticks）+ 字节数，不做全量哈希。
+/// 归一化、失效戳采集、片段摘要与条目构建由原生后端完成，这里只保留本地存储与多根匹配界面。
 /// </summary>
 public sealed class TimelineDraftCache
 {
@@ -73,53 +73,36 @@ public sealed class TimelineDraftCache
 
     public static string NormalizeRoot(string rootPath)
     {
-        if (string.IsNullOrWhiteSpace(rootPath)) return string.Empty;
-        string trimmed = rootPath.Trim();
-        // 复合多根键（以 '|' 分隔）逐段归一化并去重，不直接交给 Path.GetFullPath。
-        if (trimmed.Contains('|'))
-            return NormalizeRootsKey(trimmed.Split('|', StringSplitOptions.RemoveEmptyEntries));
-        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(trimmed)); }
-        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
-        { return trimmed; }
+        StringWire wire = ResolveNative.Execute<StringWire>("resolve.cache.normalizeroot", new { root = rootPath ?? string.Empty });
+        return wire.Value ?? string.Empty;
     }
 
-    /// <summary>多根目录组合时的统一缓存键（归一化后去重拼接，顺序保留优先级）。</summary>
     public static string NormalizeRootsKey(IEnumerable<string> rootPaths)
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var parts = new List<string>();
-        foreach (string raw in rootPaths)
-        {
-            string normalized = NormalizeRoot(raw);
-            if (normalized.Length > 0 && seen.Add(normalized))
-                parts.Add(normalized);
-        }
-        return string.Join("|", parts);
+        StringListWire wire = ResolveNative.Execute<StringListWire>("resolve.cache.normalizekey",
+            new { roots = (rootPaths ?? Array.Empty<string>()).ToArray() });
+        return wire.Value ?? string.Empty;
     }
 
     public static bool TryStat(string jsonPath, out long fileLength, out long lastWriteTimeUtcTicks)
     {
-        fileLength = -1;
-        lastWriteTimeUtcTicks = 0;
-        try
-        {
-            var info = new FileInfo(jsonPath);
-            if (!info.Exists) return false;
-            fileLength = info.Length;
-            lastWriteTimeUtcTicks = info.LastWriteTimeUtc.Ticks;
-            return true;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            return false;
-        }
+        StatWire wire = ResolveNative.Execute<StatWire>("resolve.cache.trystat", new { path = jsonPath });
+        fileLength = wire.Ok ? wire.FileLength : -1;
+        lastWriteTimeUtcTicks = wire.Ok ? wire.LastWriteTimeUtcTicks : 0;
+        return wire.Ok;
     }
 
-    /// <summary>仅以文件大小 + 修改时间判断是否仍有效，不做全量哈希。</summary>
     public static bool MatchesFile(TimelineDraftCacheEntry entry, long fileLength, long lastWriteTimeUtcTicks)
-        => entry.FileLength >= 0
-            && entry.FileLength == fileLength
-            && entry.LastWriteTimeUtcTicks == lastWriteTimeUtcTicks;
+    {
+        BoolWire wire = ResolveNative.Execute<BoolWire>("resolve.cache.matchesfile", new
+        {
+            entryFileLength = entry.FileLength,
+            entryTicks = entry.LastWriteTimeUtcTicks,
+            fileLength,
+            ticks = lastWriteTimeUtcTicks
+        });
+        return wire.Result;
+    }
 
     public IReadOnlyList<TimelineDraftCacheEntry> LoadForRoot(string rootPath)
     {
@@ -132,10 +115,6 @@ public sealed class TimelineDraftCache
         return envelope.Payload.Entries ?? (IReadOnlyList<TimelineDraftCacheEntry>)Array.Empty<TimelineDraftCacheEntry>();
     }
 
-    /// <summary>
-    /// 供首页等轻量入口复用时间线缓存：支持命中单根或包含该根的多根组合缓存（如 A|B），
-    /// 并返回缓存扫描时间与位于目标根目录下的条目子集，避免首页打开时绕过缓存重复扫描与解密。
-    /// </summary>
     public IReadOnlyList<TimelineDraftCacheEntry> LoadMatchingEntries(
         IEnumerable<string> rootPaths,
         out DateTimeOffset? scannedAt,
@@ -219,40 +198,9 @@ public sealed class TimelineDraftCache
 
     public static List<TimelineDirectoryStamp> CaptureDirectoryStamps(IEnumerable<string> roots)
     {
-        var result = new List<TimelineDirectoryStamp>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string rawRoot in roots)
-        {
-            string root = NormalizeRoot(rawRoot);
-            if (root.Length == 0) continue;
-            if (File.Exists(root))
-            {
-                if (seen.Add(root)) result.Add(new TimelineDirectoryStamp(root, File.GetLastWriteTimeUtc(root).Ticks));
-                continue;
-            }
-            if (!Directory.Exists(root)) continue;
-            var pending = new Stack<string>();
-            pending.Push(root);
-            while (pending.Count > 0)
-            {
-                string directory = pending.Pop();
-                if (!seen.Add(directory)) continue;
-                try
-                {
-                    var attributes = File.GetAttributes(directory);
-                    if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
-                    result.Add(new TimelineDirectoryStamp(directory, Directory.GetLastWriteTimeUtc(directory).Ticks));
-                    foreach (string child in Directory.EnumerateDirectories(directory))
-                        pending.Push(NormalizeRoot(child));
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-                {
-                    continue;
-                }
-            }
-        }
-        result.Sort((left, right) => StringComparer.OrdinalIgnoreCase.Compare(left.Path, right.Path));
-        return result;
+        StampsWire wire = ResolveNative.Execute<StampsWire>("resolve.cache.capturestamps",
+            new { roots = (roots ?? Array.Empty<string>()).ToArray() });
+        return wire.Stamps ?? new List<TimelineDirectoryStamp>();
     }
 
     public static bool AreDirectoriesUnchanged(
@@ -260,45 +208,20 @@ public sealed class TimelineDraftCache
         DateTimeOffset scannedAt,
         IReadOnlyList<TimelineDirectoryStamp>? cachedStamps)
     {
-        List<string> normalizedRoots = roots.Select(NormalizeRoot)
-            .Where(path => path.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (normalizedRoots.Count == 0) return false;
-        if (cachedStamps is null) return normalizedRoots.All(root =>
-            (Directory.Exists(root) || File.Exists(root))
-            && ((Directory.Exists(root) ? Directory.GetLastWriteTimeUtc(root) : File.GetLastWriteTimeUtc(root)) <= scannedAt.UtcDateTime));
-
-        List<TimelineDirectoryStamp> current = CaptureDirectoryStamps(normalizedRoots);
-        if (current.Count != cachedStamps.Count) return false;
-        for (int index = 0; index < current.Count; index++)
+        BoolWire wire = ResolveNative.Execute<BoolWire>("resolve.cache.dirsunchanged", new
         {
-            TimelineDirectoryStamp left = current[index], right = cachedStamps[index];
-            if (!string.Equals(left.Path, right.Path, StringComparison.OrdinalIgnoreCase)
-                || left.LastWriteTimeUtcTicks != right.LastWriteTimeUtcTicks)
-                return false;
-        }
-        return true;
+            roots = (roots ?? Array.Empty<string>()).ToArray(),
+            scannedAtTicks = scannedAt.UtcDateTime.Ticks,
+            stamps = cachedStamps
+        });
+        return wire.Result;
     }
 
     public static List<TimelineSegmentCacheEntry> BuildSegments(Stage4Timeline timeline)
     {
-        var result = new List<TimelineSegmentCacheEntry>();
-        if (timeline is null || timeline.IsSummaryOnly) return result;
-        string[] lanes = timeline.Clips.Select(clip => clip.Lane).Distinct(StringComparer.Ordinal)
-            .OrderBy(lane => lane.StartsWith('T') ? 0 : lane.StartsWith('V') ? 1 : 2)
-            .ThenBy(lane => lane.Length > 1 && int.TryParse(lane.AsSpan(1), out int number) ? number * (lane.StartsWith('V') ? -1 : 1) : 0)
-            .Take(3).ToArray();
-        for (int row = 0; row < lanes.Length; row++)
-        {
-            int count = 0;
-            foreach (Stage4Clip clip in timeline.Clips.Where(item => string.Equals(item.Lane, lanes[row], StringComparison.Ordinal)))
-            {
-                if (count++ >= 64 || !double.IsFinite(clip.Start) || !double.IsFinite(clip.Duration) || clip.Start < 0 || clip.Duration <= 0) continue;
-                result.Add(new TimelineSegmentCacheEntry(row,
-                    (long)Math.Round(clip.Start * 1_000_000, MidpointRounding.AwayFromZero),
-                    (long)Math.Round(clip.Duration * 1_000_000, MidpointRounding.AwayFromZero)));
-            }
-        }
-        return result;
+        SegmentsWire wire = ResolveNative.Execute<SegmentsWire>("resolve.cache.buildsegments",
+            new { timeline = TimelinePayload(timeline) });
+        return wire.Segments ?? new List<TimelineSegmentCacheEntry>();
     }
 
     public static TimelineDraftCacheEntry BuildPlaceholder(
@@ -320,10 +243,14 @@ public sealed class TimelineDraftCache
         bool contentComplete = true,
         IEnumerable<TimelineSegmentCacheEntry>? segments = null)
     {
-        string error = errorMessage.Length > 0 ? errorMessage : timeline.Error;
-        List<TimelineSegmentCacheEntry> segmentList = segments is null
-            ? BuildSegments(timeline)
-            : new List<TimelineSegmentCacheEntry>(segments);
+        EntryWire wire = ResolveNative.Execute<EntryWire>("resolve.cache.buildentry", new
+        {
+            timeline = TimelinePayload(timeline),
+            errorMessage = errorMessage ?? string.Empty,
+            contentComplete,
+            segments
+        });
+        EntryData data = wire.Entry ?? new EntryData();
         return new TimelineDraftCacheEntry(
             Title: draft.Title,
             JsonPath: draft.JsonPath,
@@ -335,23 +262,75 @@ public sealed class TimelineDraftCache
             Modified: draft.Modified,
             FileLength: fileLength,
             LastWriteTimeUtcTicks: lastWriteTimeUtcTicks,
-            HasError: error.Length > 0,
-            ErrorMessage: error,
-            Decrypted: timeline.Note.Length > 0,
-            DecryptComponent: timeline.DecryptComponent,
-            Note: timeline.Note,
-            DurationMicroseconds: timeline.DurationMicroseconds,
-            Fps: timeline.Fps,
-            Resolution: timeline.Resolution,
-            ClipCount: timeline.DisplayClipCount,
-            FlagCount: timeline.DisplayFlagCount,
-            SpeedCount: timeline.IsSummaryOnly ? timeline.CachedSpeedCount : timeline.Speeds.Count,
-            TransitionCount: timeline.IsSummaryOnly ? timeline.CachedTransitionCount : timeline.Transitions.Count,
-            EffectCount: timeline.IsSummaryOnly ? timeline.CachedEffectCount : timeline.Effects.Count,
-            KeyframeCount: timeline.IsSummaryOnly ? timeline.CachedKeyframeCount : timeline.Keyframes.Count,
-            HasExportableSegment: timeline.HasExportableSegment,
+            HasError: data.HasError,
+            ErrorMessage: data.Error ?? string.Empty,
+            Decrypted: data.Decrypted,
+            DecryptComponent: data.DecryptComponent ?? string.Empty,
+            Note: data.Note ?? string.Empty,
+            DurationMicroseconds: data.DurationMicroseconds,
+            Fps: data.Fps,
+            Resolution: data.Resolution ?? "未知",
+            ClipCount: data.ClipCount,
+            FlagCount: data.FlagCount,
+            SpeedCount: data.SpeedCount,
+            TransitionCount: data.TransitionCount,
+            EffectCount: data.EffectCount,
+            KeyframeCount: data.KeyframeCount,
+            HasExportableSegment: data.HasExportableSegment,
             ThumbnailPath: thumbnailPath,
-            ContentComplete: contentComplete,
-            Segments: segmentList);
+            ContentComplete: data.ContentComplete,
+            Segments: data.Segments);
     }
+
+    private static object TimelinePayload(Stage4Timeline timeline) => new
+    {
+        durationMicroseconds = timeline.DurationMicroseconds,
+        fps = timeline.Fps,
+        resolution = timeline.Resolution,
+        error = timeline.Error,
+        note = timeline.Note,
+        decryptComponent = timeline.DecryptComponent,
+        isSummaryOnly = timeline.IsSummaryOnly,
+        cachedClipCount = timeline.CachedClipCount,
+        cachedFlagCount = timeline.CachedFlagCount,
+        cachedSpeedCount = timeline.CachedSpeedCount,
+        cachedTransitionCount = timeline.CachedTransitionCount,
+        cachedEffectCount = timeline.CachedEffectCount,
+        cachedKeyframeCount = timeline.CachedKeyframeCount,
+        displayClipCount = timeline.DisplayClipCount,
+        displayFlagCount = timeline.DisplayFlagCount,
+        hasExportableSegment = timeline.HasExportableSegment,
+        clips = timeline.Clips.Select(clip => new { lane = clip.Lane, start = clip.Start, duration = clip.Duration }).ToArray(),
+        speeds = new object[timeline.IsSummaryOnly ? 0 : timeline.Speeds.Count],
+        transitions = new object[timeline.IsSummaryOnly ? 0 : timeline.Transitions.Count],
+        effects = new object[timeline.IsSummaryOnly ? 0 : timeline.Effects.Count],
+        keyframes = new object[timeline.IsSummaryOnly ? 0 : timeline.Keyframes.Count]
+    };
+}
+
+internal sealed class StringWire { public string? Value { get; set; } }
+internal sealed class StringListWire { public string? Value { get; set; } }
+internal sealed class StatWire { public bool Ok { get; set; } public long FileLength { get; set; } public long LastWriteTimeUtcTicks { get; set; } }
+internal sealed class StampsWire { public List<TimelineDirectoryStamp>? Stamps { get; set; } }
+internal sealed class SegmentsWire { public List<TimelineSegmentCacheEntry>? Segments { get; set; } }
+internal sealed class EntryWire { public EntryData? Entry { get; set; } }
+internal sealed class EntryData
+{
+    public string? Error { get; set; }
+    public bool HasError { get; set; }
+    public bool Decrypted { get; set; }
+    public string? DecryptComponent { get; set; }
+    public string? Note { get; set; }
+    public long DurationMicroseconds { get; set; }
+    public double Fps { get; set; }
+    public string? Resolution { get; set; }
+    public int ClipCount { get; set; }
+    public int FlagCount { get; set; }
+    public int SpeedCount { get; set; }
+    public int TransitionCount { get; set; }
+    public int EffectCount { get; set; }
+    public int KeyframeCount { get; set; }
+    public bool HasExportableSegment { get; set; }
+    public bool ContentComplete { get; set; }
+    public List<TimelineSegmentCacheEntry>? Segments { get; set; }
 }
