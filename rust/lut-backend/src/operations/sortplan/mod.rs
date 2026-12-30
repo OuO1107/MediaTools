@@ -857,7 +857,7 @@ fn orientation_plan(payload: Value, _: &[u8], _: &Cancellation) -> Result<Value,
                 plan.visual_milliseconds = request.visual_milliseconds;
                 plan.frames_used = content.frames_used;
                 plan.visual_rotation = content.rotation;
-                plan.visual_score = (content.score * 100.0).round() / 100.0;
+                plan.visual_score = (content.score * 100.0).round_ties_even() / 100.0;
                 let mut visual_error = String::new();
                 if content.sideways.is_none() {
                     let unavailable = content.error.starts_with("accurate mode unavailable:");
@@ -886,7 +886,8 @@ fn orientation_plan(payload: Value, _: &[u8], _: &Cancellation) -> Result<Value,
                 }
                 let matches_current = plan.source_length >= 0 && current_len == plan.source_length
                     && current_mtime == plan.source_mtime_nanoseconds;
-                cache_put = request.cache.is_some() && matches_current && metadata.error.is_empty()
+                // cache 表示旧命中项。首次识别也要写入，宿主另行检查是否有可写的模型缓存。
+                cache_put = matches_current && metadata.error.is_empty()
                     && plan.orientation_source != "accurate_unavailable_review";
             } else {
                 plan.ffprobe_processes = request.probe_processes;
@@ -1538,6 +1539,24 @@ mod tests {
         assert_eq!(plan["plan"]["categoryName"], "jpg");
         assert!(plan["plan"]["destination"].as_str().unwrap().ends_with("a.jpg"));
         let _ = std::fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn first_accurate_result_populates_cache_only_for_unchanged_sources() {
+        let mut request = serde_json::json!({
+            "root": "C:/r", "source": "C:/r/a.mp4",
+            "options": { "groupMode": 0, "orientationMode": 1 },
+            "capturedLength": 1, "currentLength": 1,
+            "capturedMtimeNanoseconds": 123, "currentMtimeNanoseconds": 123,
+            "metadata": { "width": 1920, "height": 1080, "displayWidth": 1920, "displayHeight": 1080 },
+            "content": { "sideways": false, "score": 0.865, "framesUsed": 1 }
+        });
+        let first = call("sortplan.orientation.plan", request.clone()).unwrap();
+        assert_eq!(first["cachePut"], true);
+        assert_eq!(first["plan"]["visualScore"], 0.86);
+        request["currentMtimeNanoseconds"] = 124.into();
+        let changed = call("sortplan.orientation.plan", request).unwrap();
+        assert_eq!(changed["cachePut"], false);
     }
 
     #[test]
