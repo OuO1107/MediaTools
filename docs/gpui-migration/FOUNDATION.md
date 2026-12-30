@@ -22,6 +22,24 @@
 | D6 | 设计数值用 `DESIGN.md`，边做边补 | 令牌改动先改 `DESIGN.md`，再改代码 |
 | D7 改口 | 首页九卡循环动画保留，概览页难度按中计 | `mt-ui` 要有循环关键帧能力，见 3.5。关键帧表在 `DESIGN.md` |
 
+设计稿决定清单的 T1~T12 和按钮按下效果 B1 也已全部定下，T 开头的都照原来的「先用」做。每条只在一个地方落值，别处引用，以后改口只动这一处：
+
+| # | 做法 | 唯一落点 |
+|---|---|---|
+| T1 | 设置页内容宽 800 | `mt-ui/src/layout.rs` 的 `SETTINGS_CONTENT_WIDTH` |
+| T2 | 边距照现状逐页保留 | `mt-ui/src/layout.rs`，每页一个 `PageInsets` 常量 |
+| T3 | 正文不低于 12，元信息和角标保留现值 | `mt-ui/src/tokens.rs` 的字号常量，见 3.4 |
+| T4 | 保留两档渐变，描边取纯色 | `mt-ui/src/tokens.rs` 的 `control.*`，描边取色见 3.2 末尾 |
+| T5 | 「转换中」用信息色 | 直接引用 `notice.info_icon`，不另设颜色 |
+| T6 | 区段小标不做字间距 | 无需代码 |
+| T7 | 对话框用组件库默认尺寸，圆角 12 | `mt-ui/src/components/confirm_dialog.rs` |
+| T8 | 高对比：滑杆轨道 WindowText，填充和旋钮 Highlight，提示图标 WindowText | `mt-ui/src/tokens.rs` 的 `Tokens::high_contrast` |
+| T9 | 素材整理画布区放分类占比条加计数，其余留空态 | 素材整理页，地基不做 |
+| T10 | 快捷键顺序保持现状，与导航顺序分开 | `mt-app/src/pages.rs` 的快捷键顺序表 |
+| T11 | 单行控件用控件高居中，多行正文用组件库默认行高 | `mt-ui/src/tokens.rs` 的行高常量 |
+| T12 | 不限制最小窗口 | `mt-app/src/main.rs` 的窗口选项，`window_min_size` 不设 |
+| B1 | 按钮按下：下移 1px 加底色变化，不缩放 | `mt-ui/src/motion.rs` 的 `PRESS_OFFSET` 和共用的按下样式函数，见 3.6 |
+
 阶段 0 的引擎对比在本地并行。换引擎只改一处：根 `Cargo.toml` 里 `gpui-kit` 的 `gpui-pre` 换成 `gpui-fast`。用本图纸的 `mt-ui` 最小样例试过，代码不用动，Windows 目标检查和测试都通过【已验】。
 
 ## 1. 工程结构
@@ -40,7 +58,7 @@ desktop/
 │   │   ├── src/{lib,control,error,ffi,fake}.rs
 │   │   └── tests/{abi,real_dll}.rs
 │   ├── mt-ui/
-│   │   ├── src/{lib,theme,tokens,motion,icons}.rs
+│   │   ├── src/{lib,theme,tokens,layout,motion,icons}.rs
 │   │   ├── src/components/*.rs      # 一个组件一个文件
 │   │   └── tests/{components,snapshots}.rs
 │   ├── mt-app/
@@ -250,7 +268,7 @@ pub fn apply(tokens: Tokens, cx: &mut App);               // 存全局，并映�
 
 ### 3.2 颜色令牌表
 
-由脚本从 `StudioTokens.xaml` 直接提取，共 83 个。`A → B` 是自上而下两档渐变，`× n` 是不透明度，`accent` 是运行时强调色，高对比列是 Windows 系统色名。
+由脚本从 `StudioTokens.xaml` 直接提取，共 86 个。`A → B` 是自上而下两档渐变，`× n` 是不透明度，`accent` 是运行时强调色，高对比列是 Windows 系统色名。
 
 **面（`surface`）**
 
@@ -299,10 +317,13 @@ pub fn apply(tokens: Tokens, cx: &mut App);               // 存全局，并映�
 | `action.caption_close_pressed` | `StudioCaptionClosePressedBrush` | #B91C1C | #B91C1C | Highlight |
 | `action.on_caption_close` | `StudioCaptionCloseForegroundBrush` | #FFFFFF | #FFFFFF | HighlightText |
 
-**次按钮与分段药丸（`control`，两档渐变，自上而下）**
+**主按钮、次按钮与分段药丸（`control`，两档渐变，自上而下）**
 
 | 令牌 | 对应 WinUI 键 | 浅色 | 深色 | 高对比 |
 |---|---|---|---|---|
+| `control.primary` | `StudioPrimarySurfaceBrush` | #24242B → #111116 | #F5F5F8 → #E3E3EA | Highlight |
+| `control.primary_hover` | `StudioPrimaryHoverSurfaceBrush` | #32323B → #1E1E25 | #FFFFFF → #EEEEF3 | Highlight |
+| `control.primary_pressed` | `StudioPrimaryPressedSurfaceBrush` | #0B0B0F → #1A1A21 | #D4D4DD → #E2E2EA | Highlight |
 | `control.button` | `StudioButtonSurfaceBrush` | #FFFFFF → #F5F5F8 | #22222B → #1A1A22 | ButtonFace |
 | `control.button_hover` | `StudioButtonHoverSurfaceBrush` | #FFFFFF → #EEEEF3 | #2A2A35 → #21212A | Highlight |
 | `control.button_pressed` | `StudioButtonPressedSurfaceBrush` | #EAEAF0 → #F3F3F7 | #14141A → #191920 | Highlight |
@@ -330,10 +351,10 @@ pub fn apply(tokens: Tokens, cx: &mut App);               // 存全局，并映�
 | `notice.success` | `InfoBarSuccessSeverityBackgroundBrush` | #F0FDF4 | #13261B | Window |
 | `notice.warning` | `InfoBarWarningSeverityBackgroundBrush` | #FFF8E6 | #292112 | Window |
 | `notice.error` | `InfoBarErrorSeverityBackgroundBrush` | #FEF2F2 | #2B1618 | Window |
-| `notice.info_icon` | `InfoBarInformationalSeverityIconBackground` | #2563EB | #60A5FA | 未映射，见 T8 |
-| `notice.success_icon` | `InfoBarSuccessSeverityIconBackground` | #16A34A | #4ADE80 | 未映射，见 T8 |
-| `notice.warning_icon` | `InfoBarWarningSeverityIconBackground` | #D97706 | #FBBF24 | 未映射，见 T8 |
-| `notice.error_icon` | `InfoBarErrorSeverityIconBackground` | #DC2626 | #F87171 | 未映射，见 T8 |
+| `notice.info_icon` | `InfoBarInformationalSeverityIconBackground` | #2563EB | #60A5FA | WindowText |
+| `notice.success_icon` | `InfoBarSuccessSeverityIconBackground` | #16A34A | #4ADE80 | WindowText |
+| `notice.warning_icon` | `InfoBarWarningSeverityIconBackground` | #D97706 | #FBBF24 | WindowText |
+| `notice.error_icon` | `InfoBarErrorSeverityIconBackground` | #DC2626 | #F87171 | WindowText |
 | `notice.border` | `InfoBarBorderBrush` | #E2E2E8 | #2D2D38 | WindowText |
 | `notice.message` | `InfoBarMessageForeground` | #27272A | #E4E4E7 | WindowText |
 
@@ -353,12 +374,12 @@ pub fn apply(tokens: Tokens, cx: &mut App);               // 存全局，并映�
 
 | 令牌 | 对应 WinUI 键 | 浅色 | 深色 | 高对比 |
 |---|---|---|---|---|
-| `slider.track` | `SliderTrackFill` | #E4E4E7 | #27272E | 未映射，见 T8 |
-| `slider.track_hover` | `SliderTrackFillPointerOver` | #D4D4D8 | #32323B | 未映射，见 T8 |
-| `slider.fill` | `SliderTrackValueFill` | #09090B | #FAFAFA | 未映射，见 T8 |
-| `slider.fill_hover` | `SliderTrackValueFillPointerOver` | accent | accent | 未映射，见 T8 |
-| `slider.thumb` | `SliderThumbBackground` | #09090B | #FAFAFA | 未映射，见 T8 |
-| `slider.thumb_hover` | `SliderThumbBackgroundPointerOver` | accent | accent | 未映射，见 T8 |
+| `slider.track` | `SliderTrackFill` | #E4E4E7 | #27272E | WindowText |
+| `slider.track_hover` | `SliderTrackFillPointerOver` | #D4D4D8 | #32323B | WindowText |
+| `slider.fill` | `SliderTrackValueFill` | #09090B | #FAFAFA | Highlight |
+| `slider.fill_hover` | `SliderTrackValueFillPointerOver` | accent | accent | Highlight |
+| `slider.thumb` | `SliderThumbBackground` | #09090B | #FAFAFA | Highlight |
+| `slider.thumb_hover` | `SliderThumbBackgroundPointerOver` | accent | accent | Highlight |
 
 **画面叠加层（`darkroom`，深浅色同值）**
 
@@ -406,7 +427,9 @@ pub fn apply(tokens: Tokens, cx: &mut App);               // 存全局，并映�
 | `text.on_accent` | 相对亮度 > 0.179 用黑，否则用白 |
 | `keycap.accent_top` / `keycap.accent_side` | 向白混合 16% / 向黑混合 50% |
 
-描边在 WinUI 里是渐变斜边。GPUI 的描边只有一种颜色【源码】，所以卡片用 `border.normal`，次按钮和分段药丸用 `border.strong`，主按钮不画描边。是否接受见 `DESIGN.md` 待定 T4。
+描边在 WinUI 里是渐变斜边。GPUI 的描边只有一种颜色【源码】，所以卡片用 `border.normal`，次按钮和分段药丸用 `border.strong`，主按钮不画描边（T4 已定）。
+
+`mt-ui` 的主按钮底色用 `control.primary*` 渐变。`action.primary*` 是同色系纯色，只用来填组件库的 `button_primary` 字段。
 
 ### 3.3 映射到组件库
 
@@ -424,7 +447,7 @@ pub fn apply(tokens: Tokens, cx: &mut App);               // 存全局，并映�
 | `accent`、`accent_foreground` | `surface.hover`、`text.primary`。组件库的 accent 是悬停底，不是强调色 |
 | `switch`、`slider_bar`、`slider_thumb` | `surface.control`、`slider.fill`、`slider.thumb` |
 | `danger`、`success`、`warning`、`info` | `status.*`，`info` 用 `notice.info_icon` |
-| `selection`、`overlay` | `accent.base` × 0.30（待定，现行用系统默认）、`surface.overlay` |
+| `selection`、`overlay` | `accent.base` × 0.30（现行用系统默认，这里取定值）、`surface.overlay` |
 | `radius`、`radius_lg` | 8、12 |
 
 `input_background()` 在深色下返回描边色混透明，不是凹槽色，`TextField` 要自己盖上 `surface.recessed`【源码】。
@@ -436,8 +459,8 @@ pub fn apply(tokens: Tokens, cx: &mut App);               // 存全局，并映�
 | 间距 | `xs 4`、`sm 8`、`md 16`、`lg 24`、`xl 32` |
 | 圆角 | `tag 6`、`compact 7`、`control 8`、`inner 10`、`card 12`、`full` |
 | 控件高 | `compact 28`、`input 32`、`button 34`、`cta 38`、`topbar 40`、`tag 22`、`segment 26`、`progress 2` |
-| 字号 / 字重 | `greeting 26/600`、`title 24/600`、`counter 19/600`、`card_title 15/600`、`body 13.5/400`、`button 13/500`、`compact 12.5/500`、`caption 12/400`、`label 12/600`、`meta 11.5/400`、`badge 11/600` |
-| 行高 | Toast 主文 19、副文 17。其余未定，见 `DESIGN.md` T11 |
+| 字号 / 字重 | `greeting 26/600`、`title 24/600`、`counter 19/600`、`card_title 15/600`、`body 13.5/400`、`button 13/500`、`compact 12.5/500`、`caption 12/400`、`label 12/600`、`meta 11.5/400`、`badge 11/600`；另有小字 `meta_small 11`、`micro 10.5`、`badge_small 10`、`canvas_flag 9.5`、`keycap_tag 8.5`，只给元信息、角标和画布标注用 |
+| 行高 | Toast 主文 19、副文 17。其余：单行控件用控件高居中，多行正文用组件库默认（T11） |
 | 断点 | `narrow 760`、`medium 1080`，按内容区宽度算 |
 | 字体 | 正文 `Segoe UI Variable Text`，展示 `Segoe UI Variable Display`，等宽 `Cascadia Mono`；中文回落 `Microsoft YaHei UI` |
 
@@ -460,7 +483,7 @@ GPUI 默认行高是字号的约 1.618 倍【源码】，单行控件里要显�
 
 两条限制要提前知道：
 
-- **普通元素不能整体缩放。** GPUI 只有图标（单色 SVG）支持变换矩阵【源码】。按钮按下缩到 0.96 / 0.98 做不到原样，地基用下移 1px 加按下底色代替，手感要真机确认。整卡缩放 0.988 同理省去，只做位移。
+- **普通元素不能整体缩放。** GPUI 只有图标（单色 SVG）支持变换矩阵【源码】。按钮按下缩到 0.96 / 0.98 做不到原样，改用下移 1px 加按下底色（B1 已定，规格见 3.6），手感等真机确认。整卡缩放 0.988 同理省去，只做位移。
 - **九卡循环动画**里的位移、透明度、尺寸可以直接做；缩放改成改宽高并保持中心不动；旋转只用在图标或自绘路径上。循环放在样板页之后的概览页做，地基只提供 `LoopKeyframes` 取值函数和测试。
 
 系统关闭动画时直接到终态。组件库启动时会读 Windows 的动画开关，只读一次【源码】，运行中变更要由外壳重新调 `apply_system_reduce_motion`。
@@ -481,12 +504,26 @@ GPUI 默认行高是字号的约 1.618 倍【源码】，单行控件里要显�
 | `Card` | `Card::new()`，`.padding()` | 圆角 12，内边距 16，1px 描边。卡片不套卡片 | — |
 | `SettingRow` | `SettingRow::new(id, title, control)`，`.note()` | 内边距 `0,12`；宽 < 560 时控件折行，开关不折 | — |
 | `Disclosure` | `Disclosure::new(id, title, open)` | 头高 36，圆角 8 | 展开、收起 |
-| `PageScaffold` | `PageScaffold::new(title)`，`.subtitle()`、`.actions()`、`.insets()`、`.body()` | `insets` 传该页三档边距，数值在 `DESIGN.md`「页面边距档位」；`body` 的闭包收到 `WidthClass::{Narrow, Medium, Wide}` | — |
+| `PageScaffold` | `PageScaffold::new(title)`，`.subtitle()`、`.actions()`、`.insets()`、`.body()` | `insets` 传 `layout.rs` 里该页的常量，数值在 `DESIGN.md`「页面边距档位」；`body` 的闭包收到 `WidthClass::{Narrow, Medium, Wide}` | — |
 | `Badge` | `Badge::new(text, tone)`，色调 `neutral/accent/success/warning/error` | 高 22，圆角 6，内边距 `8,2` | — |
 | `ProgressLine` | `ProgressLine::new(id, Option<f32>)` | 高 2；`None` 走不定进度 | 有值、不定 |
 | `EmptyState` | `EmptyState::new(icon, title, hint)` | 图标盒 44，圆角 12 | — |
 | `InlineNotice` | `InlineNotice::new(severity, title, message)`，`.action()` | 底色用 `notice.*` | 四种级别 |
-| `ConfirmDialog` | `confirm(ConfirmSpec { title, consequence, confirm, cancel, danger }, window, cx)` | `consequence` 必填；圆角 12 | — |
+| `ConfirmDialog` | `confirm(ConfirmSpec { title, consequence, confirm, cancel, danger }, window, cx)` | `consequence` 必填；圆角 12，其余尺寸用组件库默认 | — |
+
+按钮按下（B1）：
+
+| 变体 | 按下底色 |
+|---|---|
+| `primary`、`cta` | `control.primary_pressed` |
+| `secondary`、`compact`、`IconButton` | `control.button_pressed` |
+| `ghost` | `surface.pressed` |
+| `danger` | `status.error_subtle` |
+
+- 按下时整个按钮连文字下移 1px，按 `press` 26ms 到位；松手按 `release` 弹回。下移不能挤动旁边的元素。
+- 键盘按下同样有效。禁用和忙碌时不动、不变色。
+- 系统关闭动画时不下移，只变底色。
+- 所有按钮共用一个按下样式函数，组件里不许各写一份。
 
 共同约定：
 
@@ -633,8 +670,8 @@ pub trait SystemAppearance: Send + Sync {
 | **1 骨架** | 目录、清单、空 crate、`xtask rules` | Windows 目标 `cargo check --workspace` 通过；故意写一句 `gpui::` 会被拦下 | 空窗口能打开和关闭 |
 | **2 契约生成** | `xtask ops`、`xtask contract` | 得到 481 个名字；删掉一个会报错；加一个只提示 | — |
 | **3 契约与后端** | 2.1~2.4，假 DLL，假后端 | 2.2 的五条规则各有测试；缓冲释放计数归零 | 见 6.1 |
-| **4 令牌** | 3.1~3.5 | 83 个颜色三套都有值；`primary` 与 `button_primary` 分开；窗口底色亮度浅色 > 220、深色 < 40 | 真实字体、系统强调色、高对比 |
-| **5 组件与 gallery** | 3.6、3.7 | 每个组件：点击回调一次、禁用不回调、键盘可触发、有无障碍名；gallery 浅深两套截图 | 100%、150%、200% 缩放，中文输入法，按下和药丸手感，读屏 |
+| **4 令牌** | 3.1~3.5 | 86 个颜色三套都有值；`primary` 与 `button_primary` 分开；窗口底色亮度浅色 > 220、深色 < 40 | 真实字体、系统强调色、高对比 |
+| **5 组件与 gallery** | 3.6、3.7 | 每个组件：点击回调一次、禁用不回调；按钮按下时位置下移 1px、底色按 3.6 的表变化、相邻元素不动、键盘可触发、有无障碍名；gallery 浅深两套截图 | 100%、150%、200% 缩放，中文输入法，按下和药丸手感，读屏 |
 | **6 外壳** | 第 4 节 | 见 6.2 | 见 6.3 |
 
 ### 6.1 真实 DLL 往返【待真机】
@@ -679,7 +716,8 @@ Windows 平台没有无头渲染器【源码】，真机截图用实际窗口。
 - [ ] 6.1 和 6.3 有真机记录，没做的项写「未验」
 - [ ] 真机上 gallery 三套主题截图入档
 - [ ] 阶段 0 引擎已选定，并用选定的引擎重跑一遍上面三条
-- [ ] `DESIGN.md` 待定清单里 T1~T5、T7、T8 有结论，或明确同意「先用」
+- [x] `DESIGN.md` 决定清单 T1~T12、B1 都有结论
+- [ ] 按钮按下手感有真机确认
 
 ## 8. 本图纸没有验证的
 
