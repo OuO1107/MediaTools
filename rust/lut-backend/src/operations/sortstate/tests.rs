@@ -106,7 +106,7 @@ fn manifest_protocol_copy_commit_undo_roundtrip() {
         assert_eq!(loaded.entries.len(), 1);
         assert_eq!(loaded.entries[0].kind, "Copy");
         assert_eq!(loaded.entries[0].state, "Applied");
-        let cancel = Cancellation { callback: None, context: 0 };
+        let cancel = Cancellation::default();
         let begin = undo::begin(&ctx, Some(&path), &cancel);
         assert_eq!(begin.get("owner").and_then(|v| v.as_str()), Some("manifest"), "{}", to_json(&begin, false));
         let session_id = begin.get("sessionId").and_then(|v| v.as_i64()).unwrap() as u64;
