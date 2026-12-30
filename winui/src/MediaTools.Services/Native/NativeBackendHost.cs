@@ -61,6 +61,19 @@ public static class NativeBackendHost
         TRequest payload,
         byte[]? binaryData = null,
         Func<int>? getCancellationStatus = null) where TResponse : class
+        => ExecuteCore<TRequest, TResponse>(operation, payload, binaryData, (nuint)(binaryData?.Length ?? 0), getCancellationStatus);
+
+    // 同步调用期间固定原数组，避免逐帧分配并复制大块张量。
+    internal static NativeResponse<TResponse> ExecuteFloat32<TRequest, TResponse>(
+        string operation, TRequest payload, float[] values) where TResponse : class
+    {
+        if (!BitConverter.IsLittleEndian) throw new PlatformNotSupportedException("原生浮点输入需要小端平台。");
+        return ExecuteCore<TRequest, TResponse>(operation, payload, values, (nuint)values.Length * sizeof(float), null);
+    }
+
+    private static NativeResponse<TResponse> ExecuteCore<TRequest, TResponse>(
+        string operation, TRequest payload, Array? binaryData, nuint binaryLength,
+        Func<int>? getCancellationStatus) where TResponse : class
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(operation);
         ArgumentNullException.ThrowIfNull(payload);
@@ -94,7 +107,7 @@ public static class NativeBackendHost
                 requestJson,
                 (nuint)requestJson.Length,
                 binaryHandle.IsAllocated ? binaryHandle.AddrOfPinnedObject() : IntPtr.Zero,
-                (nuint)(binaryData?.Length ?? 0),
+                binaryLength,
                 getCancellationStatus is null ? null : CancellationThunk,
                 cancellationHandle.IsAllocated ? GCHandle.ToIntPtr(cancellationHandle) : IntPtr.Zero,
                 out responsePointer,

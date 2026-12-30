@@ -264,6 +264,7 @@ internal static partial class BugBatchABackendSelfTest
             // 准确模式的两个用例共用真实工具。前面元数据用例保留空占位以证明没有拉起子进程。
             if (modelPath is not null)
             {
+                TestOnnxSessionLifetime(modelPath);
                 File.Copy(ffmpeg, Path.Combine(testRoot, "Tools", "ffmpeg.exe"), true);
                 File.Copy(FindOnPath("ffprobe.exe"), Path.Combine(testRoot, "Tools", "ffprobe.exe"), true);
             }
@@ -848,6 +849,44 @@ internal static partial class BugBatchABackendSelfTest
             "校验坏项场景不覆盖冲突目标");
         Check(Path.GetDirectoryName(blocked.TargetPath) == Path.Combine(root, SortBatchNaming.BaseName(root) + "竖版素材"),
             "方向整理按原名目录与分类夹生成目标");
+    }
+
+    private sealed record SessionIdResult(ulong SessionId);
+    private sealed record SessionReleaseResult(bool Released);
+    private sealed record FrameProvider(bool UsedDirectMl, string ExecutionProvider);
+
+    private static void TestOnnxSessionLifetime(string modelPath)
+    {
+        string runtimePath = Path.Combine(AppContext.BaseDirectory, "onnxruntime.dll");
+        NativeResponse<SessionIdResult> Open(bool enableDirectMl, int directMlDeviceId) =>
+            NativeBackendHost.Execute<object, SessionIdResult>("sorter.onnx.open",
+                new { modelPath, runtimePath, enableDirectMl, directMlDeviceId });
+        Check(!Open(true, int.MaxValue).Success, "显式 DirectML 的无效设备必须失败，禁止静默回退 CPU");
+        var opened = Open(false, 0);
+        Check(opened.Success && opened.Payload is { SessionId: > 0 }, "原生显式 CPU 兼容会话创建成功");
+        ulong sessionId = opened.Payload!.SessionId;
+        const int lengthBytes = 3 * 384 * 384 * sizeof(float);
+        var items = new[] { new { index = 0, offsetBytes = 0, lengthBytes },
+            new { index = 1, offsetBytes = lengthBytes, lengthBytes } };
+        byte[] bytes = new byte[2 * lengthBytes];
+        BitConverter.TryWriteBytes(bytes.AsSpan(lengthBytes), float.NaN);
+        NativeResponse<NativeBatch<FrameProvider>> Run() =>
+            NativeBackendHost.Execute<object, NativeBatch<FrameProvider>>("sorter.onnx.batch", new { sessionId, items }, bytes);
+        try
+        {
+            var mixed = Run();
+            Check(!mixed.Success && mixed.Payload?.Items is [
+                { Ok: true, Data: { UsedDirectMl: false, ExecutionProvider: "CPUExecutionProvider" } },
+                { Ok: false, Error.Length: > 0 }], "原生推理逐项隔离非有限输入，保留好帧结果");
+        }
+        finally
+        {
+            var closed = NativeBackendHost.Execute<object, SessionReleaseResult>("sorter.onnx.close", new { sessionId });
+            Check(closed.Success && closed.Payload is { Released: true }, "原生 ONNX 会话实际释放");
+        }
+        var stale = Run();
+        Check(!stale.Success && stale.Payload is null && stale.Error?.Contains("已释放") == true,
+            "释放后的会话拒绝推理且不重新加载模型");
     }
 
     private static async Task TestAccurateReuseAsync(string testRoot, string ffmpeg, string? modelPath)

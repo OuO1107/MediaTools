@@ -1,5 +1,4 @@
-//! sorter 模块原生操作：目录枚举、容器头/ffprobe 探测、关键帧抽取与 NCHW 预处理。
-//! 推理会话（C# ORT DirectML）和方向判定策略仍由 C# 持有；本模块只迁移 IO 密集输入编排。
+//! 目录枚举、容器探测、抽帧、预处理与 ONNX 推理。多帧投票和复核由整理策略处理。
 
 mod enumerate;
 mod frames;
@@ -18,7 +17,9 @@ pub(crate) const OPERATIONS: &[(&str, Handler)] = &[
     ("sorter.probe.batch", execute_probe_batch),
     ("sorter.duration.batch", execute_duration_batch),
     ("sorter.frames.batch", execute_frames_batch),
+    ("sorter.onnx.open", onnx::open),
     ("sorter.onnx.batch", execute_onnx_batch),
+    ("sorter.onnx.close", onnx::close),
 ];
 
 fn parse<T: for<'de> Deserialize<'de>>(payload: Value, label: &str) -> Result<T, ProcessingError> {

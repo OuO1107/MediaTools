@@ -1,15 +1,14 @@
-//! 方向模型 ONNX Runtime 推理：DirectML 必须显式失败，禁止静默回退 CPU。
-//! 进程内只保留一个 ORT 环境和按模型指纹缓存的会话，批次按请求顺序逐帧推理。
+//! 方向模型 ONNX Runtime 推理：DirectML 初始化或执行失败时显式报错。
+//! 每个分类器持有独立会话，复用、模型换代与闲置回收沿用上层共享租约的生命周期。
 
 use crate::{Cancellation, ProcessingError};
 use ort::{ep, session::Session, value::TensorRef};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-use std::time::UNIX_EPOCH;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1,
 };
@@ -18,77 +17,36 @@ const CLASS_COUNT: usize = 4;
 const VALUES: usize = 3 * 384 * 384;
 const FRAME_BYTES: usize = VALUES * std::mem::size_of::<f32>();
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenRequest {
+    model_path: PathBuf,
+    runtime_path: PathBuf,
+    enable_direct_ml: bool,
+    direct_ml_device_id: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CloseRequest {
+    session_id: u64,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OnnxBatchRequest {
-    #[serde(default)]
-    pub model_path: String,
-    #[serde(default)]
-    pub runtime_path: String,
-    #[serde(default)]
-    pub enable_direct_ml: bool,
-    #[serde(default)]
-    pub direct_ml_device_id: i32,
-    pub items: Vec<OnnxItemRequest>,
+    session_id: u64,
+    items: Vec<OnnxItemRequest>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct OnnxItemRequest {
-    pub index: usize,
-    pub offset_bytes: usize,
-    pub length_bytes: usize,
+struct OnnxItemRequest {
+    index: usize,
+    offset_bytes: usize,
+    length_bytes: usize,
 }
 
-struct ResolvedFile {
-    path: PathBuf,
-    key: String,
-    len: u64,
-    modified_nanos: u128,
-}
-
-impl ResolvedFile {
-    fn resolve(raw: &str, label: &str) -> Result<Self, ProcessingError> {
-        if raw.trim().is_empty() {
-            return Err(ProcessingError::Failure(format!("{label} 不能为空。")));
-        }
-        let path = Path::new(raw);
-        if !path.is_absolute() {
-            return Err(ProcessingError::Failure(format!("{label} 必须是绝对路径：{raw}")));
-        }
-        let metadata = fs::metadata(path)
-            .map_err(|error| ProcessingError::Failure(format!("无法读取 {label} 元数据：{error}")))?;
-        if !metadata.is_file() {
-            return Err(ProcessingError::Failure(format!("{label} 不是文件：{raw}")));
-        }
-        let canonical = fs::canonicalize(path)
-            .map_err(|error| ProcessingError::Failure(format!("无法解析 {label} 路径：{error}")))?;
-        let key = canonical.to_string_lossy().to_ascii_lowercase();
-        let modified_nanos = metadata
-            .modified()
-            .map_err(|error| ProcessingError::Failure(format!("无法读取 {label} 修改时间：{error}")))?
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or(0);
-        Ok(Self {
-            path: PathBuf::from(raw),
-            key,
-            len: metadata.len(),
-            modified_nanos,
-        })
-    }
-}
-
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct SessionKey {
-    model_key: String,
-    model_len: u64,
-    model_modified_nanos: u128,
-    enable_direct_ml: bool,
-    device_id: i32,
-}
-
-#[derive(Clone)]
 struct SessionInfo {
     used_direct_ml: bool,
     adapter: String,
@@ -96,72 +54,56 @@ struct SessionInfo {
     execution_provider: &'static str,
 }
 
-struct CachedSession {
+struct ActiveSession {
     session: Session,
     info: SessionInfo,
+    profiling: bool,
 }
 
-struct RuntimeState {
-    runtime_key: String,
-    // 会话先于环境释放，保证 ORT 对象生命周期由内向外。
-    sessions: HashMap<SessionKey, CachedSession>,
-    environment: ort::environment::Environment,
+#[derive(Default)]
+struct Engine {
+    runtime: Option<PathBuf>,
+    environment: Option<ort::environment::Environment>,
+    next_id: u64,
+    sessions: HashMap<u64, Arc<Mutex<ActiveSession>>>,
 }
 
-struct EngineState {
-    loaded_runtime_key: Option<String>,
-    runtime: Option<RuntimeState>,
+fn engine() -> Result<MutexGuard<'static, Engine>, ProcessingError> {
+    static ENGINE: OnceLock<Mutex<Engine>> = OnceLock::new();
+    ENGINE
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|_| ProcessingError::Failure("ONNX 运行库状态异常。".into()))
 }
 
-static ENGINE: OnceLock<Mutex<EngineState>> = OnceLock::new();
-
-fn engine() -> &'static Mutex<EngineState> {
-    ENGINE.get_or_init(|| {
-        Mutex::new(EngineState {
-            loaded_runtime_key: None,
-            runtime: None,
-        })
-    })
-}
-
-fn ensure_runtime<'a>(
-    state: &'a mut EngineState,
-    runtime: &ResolvedFile,
-) -> Result<&'a mut RuntimeState, ProcessingError> {
-    let needs_init = match state.runtime.as_ref() {
-        Some(existing) => {
-            if existing.runtime_key != runtime.key {
-                return Err(ProcessingError::Failure(
-                    "ONNX Runtime 路径与已初始化的运行库不一致，不能在同一进程切换运行库。".to_owned(),
-                ));
-            }
-            false
+impl Engine {
+    fn environment(
+        &mut self,
+        runtime: &Path,
+    ) -> Result<&ort::environment::Environment, ProcessingError> {
+        let canonical = fs::canonicalize(runtime)
+            .map_err(|error| format!("无法解析 ONNX Runtime 路径：{error}"))?;
+        if self
+            .runtime
+            .as_ref()
+            .is_some_and(|loaded| loaded != &canonical)
+        {
+            return Err("不能在同一进程切换 ONNX Runtime。".to_string().into());
         }
-        None => true,
-    };
-    if needs_init {
-        if let Some(loaded_key) = state.loaded_runtime_key.as_ref() {
-            if loaded_key != &runtime.key {
-                return Err(ProcessingError::Failure(
-                    "ONNX Runtime 运行库已加载，不能切换到其他 runtimePath。".to_owned(),
-                ));
-            }
+        if self.environment.is_none() {
+            let builder = ort::init_from(runtime).map_err(|error| {
+                format!("加载 ONNX Runtime 失败（{}）：{error}", runtime.display())
+            })?;
+            self.runtime = Some(canonical);
+            self.environment = Some(
+                builder
+                    .with_name("MediaTools Rust Backend ONNX Runtime")
+                    .build()
+                    .map_err(|error| format!("初始化 ONNX Runtime 环境失败：{error}"))?,
+            );
         }
-        let builder = ort::init_from(&runtime.path).map_err(|error| {
-            ProcessingError::Failure(format!("加载 ONNX Runtime 失败（{}）：{error}", runtime.path.display()))
-        })?;
-        state.loaded_runtime_key = Some(runtime.key.clone());
-        let environment = builder
-            .with_name("MediaTools Rust Backend ONNX Runtime")
-            .build()
-            .map_err(|error| ProcessingError::Failure(format!("初始化 ONNX Runtime 环境失败：{error}")))?;
-        state.runtime = Some(RuntimeState {
-            runtime_key: runtime.key.clone(),
-            sessions: HashMap::new(),
-            environment,
-        });
+        Ok(self.environment.as_ref().expect("ONNX Runtime 已初始化"))
     }
-    Ok(state.runtime.as_mut().expect("ONNX Runtime 环境已初始化"))
 }
 
 fn direct_ml_adapter_name(device_id: i32) -> Result<String, ProcessingError> {
@@ -175,7 +117,9 @@ fn direct_ml_adapter_name(device_id: i32) -> Result<String, ProcessingError> {
             ProcessingError::Failure(format!("枚举 DirectML 适配器 {device_id} 失败：{error}"))
         })?;
         adapter.GetDesc1().map_err(|error| {
-            ProcessingError::Failure(format!("读取 DirectML 适配器 {device_id} 信息失败：{error}"))
+            ProcessingError::Failure(format!(
+                "读取 DirectML 适配器 {device_id} 信息失败：{error}"
+            ))
         })?
     };
     if description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
@@ -183,7 +127,11 @@ fn direct_ml_adapter_name(device_id: i32) -> Result<String, ProcessingError> {
             "DirectML 适配器 {device_id} 是软件设备，不能用于硬件推理。"
         )));
     }
-    let name = description.Description.split(|c| *c == 0).next().unwrap_or(&[]);
+    let name = description
+        .Description
+        .split(|c| *c == 0)
+        .next()
+        .unwrap_or(&[]);
     let name = String::from_utf16(name)
         .map_err(|error| ProcessingError::Failure(format!("DirectML 适配器名称无效：{error}")))?;
     if name.is_empty() {
@@ -199,11 +147,15 @@ fn commit_session(
     model_path: &Path,
     enable_direct_ml: bool,
     device_id: i32,
+    profile: Option<&Path>,
 ) -> Result<Session, Box<dyn std::error::Error>> {
     let mut builder = Session::builder(environment)?
         .with_memory_pattern(false)?
         .with_parallel_execution(false)?
         .with_dimension_override("batch_size", 1)?;
+    if let Some(prefix) = profile {
+        builder = builder.with_profiling(prefix)?;
+    }
     let session = if enable_direct_ml {
         let dml = ep::DirectML::default()
             .with_device_id(device_id)
@@ -227,7 +179,8 @@ fn create_session(
     model_path: &Path,
     enable_direct_ml: bool,
     device_id: i32,
-) -> Result<CachedSession, ProcessingError> {
+    profile: Option<&Path>,
+) -> Result<ActiveSession, ProcessingError> {
     let info = if enable_direct_ml {
         SessionInfo {
             used_direct_ml: true,
@@ -243,7 +196,14 @@ fn create_session(
             execution_provider: "CPUExecutionProvider",
         }
     };
-    let session = commit_session(environment, model_path, enable_direct_ml, device_id).map_err(|error| {
+    let session = commit_session(
+        environment,
+        model_path,
+        enable_direct_ml,
+        device_id,
+        profile,
+    )
+    .map_err(|error| {
         if enable_direct_ml {
             ProcessingError::Failure(format!(
                 "创建 DirectML ONNX 推理会话失败（已禁用 CPU 回退）：{error}"
@@ -252,7 +212,74 @@ fn create_session(
             ProcessingError::Failure(format!("创建 CPU ONNX 推理会话失败：{error}"))
         }
     })?;
-    Ok(CachedSession { session, info })
+    Ok(ActiveSession {
+        session,
+        info,
+        profiling: profile.is_some(),
+    })
+}
+
+pub(crate) fn open(
+    payload: Value,
+    _: &[u8],
+    cancel: &Cancellation,
+) -> Result<Value, ProcessingError> {
+    let request: OpenRequest = super::parse(payload, "sorter.onnx.open")?;
+    for path in [&request.model_path, &request.runtime_path] {
+        if !path.is_absolute() || !path.is_file() {
+            return Err(format!(
+                "模型和运行库必须指定已存在文件的绝对路径：{}",
+                path.display()
+            )
+            .into());
+        }
+    }
+    cancel.check()?;
+    // 构建模型和调用宿主回调时不占用进程级注册表锁。
+    let (id, environment) = {
+        let mut state = engine()?;
+        state.next_id = state
+            .next_id
+            .checked_add(1)
+            .ok_or_else(|| "ONNX 会话编号已耗尽".to_owned())?;
+        (
+            state.next_id,
+            state.environment(&request.runtime_path)?.clone(),
+        )
+    };
+    // 仅显式启用的隔离诊断进程生成 ORT 节点记录，平时及计时轮不采样。
+    let profile = std::env::var_os("MEDIATOOLS_TEST_ROOT")
+        .map(PathBuf::from)
+        .filter(|root| {
+            root.is_absolute() && std::env::var("MEDIATOOLS_ONNX_PROFILE").as_deref() == Ok("1")
+        })
+        .map(|root| root.join(format!("onnx-{}-{id}", std::process::id())));
+    let session = create_session(
+        &environment,
+        &request.model_path,
+        request.enable_direct_ml,
+        request.direct_ml_device_id,
+        profile.as_deref(),
+    )?;
+    cancel.check()?;
+    engine()?.sessions.insert(id, Arc::new(Mutex::new(session)));
+    Ok(json!({"sessionId": id}))
+}
+
+pub(crate) fn close(payload: Value, _: &[u8], _: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: CloseRequest = super::parse(payload, "sorter.onnx.close")?;
+    let removed = engine()?.sessions.remove(&request.session_id);
+    if let Some(active) = removed {
+        let mut active = active.lock().unwrap_or_else(|err| err.into_inner());
+        if active.profiling {
+            active
+                .session
+                .end_profiling()
+                .map_err(|error| format!("写入 ORT 诊断记录失败：{error}"))?;
+        }
+        return Ok(json!({"released": true}));
+    }
+    Ok(json!({"released": false}))
 }
 
 struct Scores {
@@ -306,7 +333,9 @@ fn predict(session: &mut Session, values: &[f32]) -> Result<Scores, ProcessingEr
         )));
     }
     if !data.iter().all(|value| value.is_finite()) {
-        return Err(ProcessingError::Failure("方向模型输出包含非有限数值。".to_owned()));
+        return Err(ProcessingError::Failure(
+            "方向模型输出包含非有限数值。".to_owned(),
+        ));
     }
     let mut logits = [0.0f32; CLASS_COUNT];
     logits.copy_from_slice(data);
@@ -316,51 +345,28 @@ fn predict(session: &mut Session, values: &[f32]) -> Result<Scores, ProcessingEr
         || !scores.vertical_score.is_finite()
         || !scores.confidence.is_finite()
     {
-        return Err(ProcessingError::Failure("方向模型概率结果包含非有限数值。".to_owned()));
+        return Err(ProcessingError::Failure(
+            "方向模型概率结果包含非有限数值。".to_owned(),
+        ));
     }
     Ok(scores)
 }
 
-fn validate_items(items: &[OnnxItemRequest], binary: &[u8]) -> Result<(), ProcessingError> {
-    for (position, item) in items.iter().enumerate() {
-        if item.index != position {
-            return Err(ProcessingError::Failure(format!(
-                "批次 index 必须从 0 连续递增：位置 {position}，实际 {}",
-                item.index
-            )));
-        }
-        if item.length_bytes != FRAME_BYTES {
-            return Err(ProcessingError::Failure(format!(
-                "批次项 {position} 的 lengthBytes 必须为 {FRAME_BYTES}，实际为 {}。",
-                item.length_bytes
-            )));
-        }
-        let end = item.offset_bytes.checked_add(item.length_bytes).ok_or_else(|| {
-            ProcessingError::Failure(format!("批次项 {position} 的二进制偏移越界。"))
-        })?;
-        if end > binary.len() {
-            return Err(ProcessingError::Failure(format!(
-                "批次项 {position} 的二进制范围 [{}..{end}) 超出 binaryData 长度 {}。",
-                item.offset_bytes,
-                binary.len()
-            )));
-        }
-        for chunk in binary[item.offset_bytes..end].chunks_exact(4) {
-            let value = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-            if !value.is_finite() {
-                return Err(ProcessingError::Failure(format!(
-                    "批次项 {position} 的输入数据包含非有限数值。"
-                )));
-            }
-        }
+fn frame<'a>(item: &OnnxItemRequest, binary: &'a [u8]) -> Result<&'a [f32], ProcessingError> {
+    let offset = item.index.checked_mul(FRAME_BYTES);
+    if item.length_bytes != FRAME_BYTES || offset != Some(item.offset_bytes) {
+        return Err(format!("批次项 {} 的帧长度或偏移无效。", item.index).into());
     }
-    Ok(())
-}
-
-fn decode_frame(bytes: &[u8], output: &mut [f32]) {
-    for (target, chunk) in output.iter_mut().zip(bytes.chunks_exact(4)) {
-        *target = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    let bytes = binary
+        .get(item.offset_bytes..)
+        .and_then(|rest| rest.get(..FRAME_BYTES))
+        .ok_or_else(|| format!("批次项 {} 超出输入缓冲区。", item.index))?;
+    // 仅支持 Windows x64 小端。f32 接受所有位模式，借用范围限于此次同步调用。
+    let (prefix, values, suffix) = unsafe { bytes.align_to::<f32>() };
+    if !prefix.is_empty() || !suffix.is_empty() || !values.iter().all(|value| value.is_finite()) {
+        return Err(format!("批次项 {} 的输入未对齐或包含非有限数值。", item.index).into());
     }
+    Ok(values)
 }
 
 fn prediction_value(scores: Scores, info: &SessionInfo) -> Value {
@@ -392,67 +398,27 @@ pub(crate) fn run(
     cancel: &Cancellation,
 ) -> Result<Vec<Result<Value, ProcessingError>>, ProcessingError> {
     cancel.check()?;
-    if request.items.is_empty() {
-        return Ok(Vec::new());
+    if request.items.len().checked_mul(FRAME_BYTES) != Some(binary.len()) {
+        return Err("ONNX 批次帧数与二进制输入长度不符。".to_string().into());
     }
-    validate_items(&request.items, binary)?;
-
-    let model = ResolvedFile::resolve(&request.model_path, "modelPath")?;
-    let runtime = ResolvedFile::resolve(&request.runtime_path, "runtimePath")?;
-    let device_id = if request.enable_direct_ml {
-        if request.direct_ml_device_id < 0 {
-            return Err(ProcessingError::Failure(format!(
-                "启用 DirectML 时 directMlDeviceId 必须为非负整数，实际为 {}。",
-                request.direct_ml_device_id
-            )));
-        }
-        request.direct_ml_device_id
-    } else {
-        -1
-    };
-    let key = SessionKey {
-        model_key: model.key.clone(),
-        model_len: model.len,
-        model_modified_nanos: model.modified_nanos,
-        enable_direct_ml: request.enable_direct_ml,
-        device_id,
-    };
-
-    let mut state = engine()
-        .lock()
-        .map_err(|_| ProcessingError::Failure("ONNX 推理会话锁已损坏。".to_owned()))?;
-    let runtime_state = ensure_runtime(&mut state, &runtime)?;
-    if !runtime_state.sessions.contains_key(&key) {
-        let created = create_session(
-            &runtime_state.environment,
-            &model.path,
-            request.enable_direct_ml,
-            device_id,
-        )?;
-        // 模型或执行模式变化后淘汰同一模型的旧会话，避免缓存无限增长。
-        runtime_state
-            .sessions
-            .retain(|existing, _| existing.model_key != key.model_key);
-        runtime_state.sessions.insert(key.clone(), created);
-    }
-
-    let mut values = vec![0.0f32; VALUES];
-    let mut results = Vec::with_capacity(request.items.len());
-    for item in &request.items {
-        if let Err(error) = cancel.check() {
-            results.push(Err(error));
-            continue;
-        }
-        let cached = runtime_state
-            .sessions
-            .get_mut(&key)
-            .expect("ONNX 推理会话已创建");
-        let end = item.offset_bytes + FRAME_BYTES;
-        decode_frame(&binary[item.offset_bytes..end], &mut values);
-        let result = predict(&mut cached.session, &values)
-            .map(|scores| prediction_value(scores, &cached.info));
-        results.push(result);
-    }
+    let shared = engine()?
+        .sessions
+        .get(&request.session_id)
+        .cloned()
+        .ok_or_else(|| "ONNX 会话不存在或已释放。".to_owned())?;
+    let results = request
+        .items
+        .iter()
+        .map(|item| {
+            cancel.check()?;
+            let values = frame(item, binary)?;
+            let mut active = shared
+                .lock()
+                .map_err(|_| "ONNX 会话状态异常。".to_owned())?;
+            let scores = predict(&mut active.session, values)?;
+            Ok(prediction_value(scores, &active.info))
+        })
+        .collect();
     Ok(results)
 }
 
@@ -481,42 +447,21 @@ mod tests {
     }
 
     #[test]
-    fn validate_items_rejects_bad_length_offset_and_non_finite_values() {
-        let valid = FrameValidator::new();
-        let item = OnnxItemRequest {
+    fn frame_rejects_bad_length_offset_and_non_finite_values() {
+        let mut bytes = vec![0u8; FRAME_BYTES];
+        let mut item = OnnxItemRequest {
             index: 0,
             offset_bytes: 0,
             length_bytes: FRAME_BYTES,
         };
-        assert!(validate_items(std::slice::from_ref(&item), &valid.bytes).is_ok());
-
-        let bad_length = OnnxItemRequest {
-            length_bytes: FRAME_BYTES - 4,
-            ..item
-        };
-        assert!(validate_items(&[bad_length], &valid.bytes).is_err());
-
-        let bad_offset = OnnxItemRequest {
-            offset_bytes: 4,
-            ..item
-        };
-        assert!(validate_items(&[bad_offset], &valid.bytes).is_err());
-
-        let mut non_finite = valid.bytes.clone();
-        non_finite[0..4].copy_from_slice(&f32::NAN.to_le_bytes());
-        assert!(validate_items(&[item], &non_finite).is_err());
-    }
-
-    struct FrameValidator {
-        bytes: Vec<u8>,
-    }
-
-    impl FrameValidator {
-        fn new() -> Self {
-            let mut bytes = vec![0u8; FRAME_BYTES];
-            bytes[0..4].copy_from_slice(&1.5f32.to_le_bytes());
-            bytes[FRAME_BYTES - 4..FRAME_BYTES].copy_from_slice(&(-2.5f32).to_le_bytes());
-            Self { bytes }
-        }
+        assert_eq!(frame(&item, &bytes).unwrap().len(), VALUES);
+        item.length_bytes -= 4;
+        assert!(frame(&item, &bytes).is_err());
+        item.length_bytes = FRAME_BYTES;
+        item.offset_bytes = 4;
+        assert!(frame(&item, &bytes).is_err());
+        item.offset_bytes = 0;
+        bytes[..4].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert!(frame(&item, &bytes).is_err());
     }
 }
