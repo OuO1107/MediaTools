@@ -182,11 +182,15 @@ internal static class LutSplitReworkSelfTest
         Check(gpu.IndexOf("oldLease = deliveryForUi.TransferToCache", StringComparison.Ordinal) > 0
             && gpu.IndexOf("oldLease.Release()", StringComparison.Ordinal) > gpu.IndexOf("oldLease = deliveryForUi.TransferToCache", StringComparison.Ordinal),
             "旧缓存 owner 在槽外释放，不在 TransferToCache 内嵌套 Return");
-        Check(frameRenderer.Contains("frame.Rgba, frame.Width, frame.Height, _mapped, 1f"), "#6 strength 显式传 1，不再依赖默认值");
+        Check(frameRenderer.Contains("byte[] input = restored ?? frame.Rgba;")
+            && frameRenderer.Contains("engine.RenderCore(input, frame.Width, frame.Height, _mapped, 1f,")
+            && frameRenderer.Contains("RenderCore(frame.Rgba, frame.Width, frame.Height, baseLut, 1f,"),
+            "#6 原始帧与还原帧共用目标映射，两级 strength 显式传 1");
         Check(cubeData.Contains("MaxDeviationFromIdentity") && engine.Contains("GPU 输出与原图逐字节相同"),
             "#6 引擎有「输出等于输入」自检");
         Check(engine.Contains("GPU 回读整帧 alpha 全为 0") && engine.Contains("CPU 回退"), "#6 静默失败即回退 CPU 并如实报后端");
-        Check(gpu.Contains("ShortDisplayBackend") || frameRenderer.Contains("_engine.ShortDisplayBackend"), "界面渲染标签走精简后端名，不拼显卡型号");
+        Check(frameRenderer.Contains("new LutRenderedFrame(original, graded, frame.Width, frame.Height, engine.ShortDisplayBackend)")
+            && frameRenderer.Contains("GetEngine().ShortDisplayBackend"), "界面渲染标签走精简后端名，不拼显卡型号");
         string videoPreview = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/LutVideoPreview.cs"));
         Check(!videoPreview.Contains("-hwaccel") && !videoPreview.Contains("d3d11va") && !videoPreview.Contains("dxva2"),
             "视频帧解码未启用硬件解码，与界面 FFmpeg 解码标签一致");
