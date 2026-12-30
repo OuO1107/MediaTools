@@ -7,10 +7,11 @@
 
 ## 1. 定版结论
 
-**全程唯一引擎选定为 `gpui-fast 0.1.25`（经 `gpui-kit = "=1.2.0"` 的 `gpui-fast` feature 启用）+ 上游 `longbridge/gpui-fast#321` 的 10 行窗口移动循环定时器补丁（`desktop/patches/gpui-fast-windows`，经工作区根 `Cargo.toml` 的 `[patch.crates-io]` 接入）。**
+**全程唯一引擎选定为 `gpui-fast 0.1.25`（经 `gpui-kit = "=1.2.0"` 的 `gpui-fast` feature 启用）+ 上游 `longbridge/gpui-fast#321` 的 10 行窗口移动循环定时器补丁（路径统一为 `desktop/patches/gpui-fast-windows`，经 `desktop/Cargo.toml` 的 `[patch.crates-io]` 接入并在 `desktop/Cargo.lock` 中锁定生效）。**
 
+- 阶段 0 探针阶段该补丁已在独立探针工程验证；阶段 1 建 `desktop/` workspace 时随根 `desktop/Cargo.toml` 与 `desktop/Cargo.lock` 正式落盘并用 `cargo tree` 复核生效。
 - 所有业务与组件 crate（`mt-ui`、`mt-app`、`mt-gallery` 等）**只依赖 `gpui-kit = "=1.2.0"`**，绝不直接依赖 `gpui` / `gpui-fast` / `gpui-fast-windows`，也绝不调用任何引擎内部接口。
-- 当上游 `gpui-fast >= 0.1.26` 合并 PR #321 发布后，删除 `desktop/patches/gpui-fast-windows` 与 `[patch.crates-io]` 一行即可无感回归纯 crates.io 依赖。
+- 当上游 `gpui-fast >= 0.1.26` 合并 PR #321 发布后，删除 `desktop/patches/gpui-fast-windows` 与 `desktop/Cargo.toml` 的 `[patch.crates-io]` 段即可无感回归纯 crates.io 依赖。
 
 ## 2. 三个历史重入问题的根因与清零验证
 
@@ -32,15 +33,17 @@
 | 用例 | 条件 | `gpui-fast 0.1.25 + PR #321` | 官方 `gpui 0.3.0` 对照 |
 |---|---|---|---|
 | `basic` | 显隐、`WM_CHAR` 中文、最大化/还原×4、60 步移动循环缩放、合成 `WM_DPICHANGED` (96→144) 与 `WM_DISPLAYCHANGE` | 退出 `0x0`，中文与 DPI/显示变更全部正常（`dpi_96=1, dpi_144=1, display_change=1`） | 退出 `0x0` |
-| `all`（×3 轮） | 鼠标按下回调中 650ms 嵌套 `PeekMessageW(0, 0)` 泵 | **3/3 退出 `0x0`**，均打印 `nested-pump end all`，泵后 `ticks` 35–38→101–104、`beats` 8–9→26–27 持续推进，自退出无需 `WM_CLOSE` 兜底 | **崩溃 `0xc0000409`**（`RefCell already borrowed` at `gpui-0.3.0/src/window.rs:2586`） |
-| `timer`（×3 轮） | `WM_ENTERSIZEMOVE` + 鼠标按下回调中 650ms 嵌套 `WM_TIMER` 泵 | **3/3 退出 `0x0`**，均打印 `nested-pump end timer`，`exit_size_move ok=1`（无活锁），泵后 `ticks` 35–38→129–133、`beats` 8–9→26–27 持续推进，默认闪烁光标无崩溃 | **崩溃 `0xc0000409`**（`RefCell already borrowed` at `gpui-0.3.0/src/window.rs:2586`） |
-| `task`（×2 轮） | `WM_ENTERSIZEMOVE` + 50ms 前台任务更新回调内 650ms 嵌套消息泵（对应 PR #321 核心复现场景） | **2/2 退出 `0x0`**，均打印 `nested-pump end task`，`exit_size_move ok=1`，泵后 `ticks` 24–25→170–171、`beats` 6→29 持续推进 | **崩溃 `0xc0000409`**（`RefCell already borrowed` at `gpui-base-1.2.0/src/input/base/blink_cursor.rs:185:22`） |
+| `all`（×3 轮） | 鼠标按下回调中 650ms 嵌套 `PeekMessageW(0, 0)` 泵 | **3/3 退出 `0x0`**，均打印 `nested-pump end all`，泵后 `ticks` 35–38→101–104、`beats` 8–9→26–27 持续推进，自退出无需 `WM_CLOSE` 兜底 | **崩溃 `0xc0000409`**（外层借用起点在 `gpui-0.3.0/src/window.rs:2586:22`，真正触发 panic 的是探针 50ms 前台心跳 `window_verify.rs:67:31` 的 `unwrap` 遭遇 `RefCell already borrowed`） |
+| `timer`（×3 轮） | `WM_ENTERSIZEMOVE` + 鼠标按下回调中 650ms 嵌套 `WM_TIMER` 泵 | **3/3 退出 `0x0`**，均打印 `nested-pump end timer`，`exit_size_move ok=1`（无活锁），泵后 `ticks` 35–38→129–133、`beats` 8–9→26–27 持续推进，默认闪烁光标无崩溃 | **崩溃 `0xc0000409`**（外层借用起点在 `gpui-0.3.0/src/window.rs:2586:22`，真正触发 panic 的是探针 50ms 前台心跳 `window_verify.rs:67:31` 的 `unwrap` 遭遇 `RefCell already borrowed`） |
+| `task`（×2 轮） | `WM_ENTERSIZEMOVE` + 50ms 前台任务更新回调内 650ms 嵌套消息泵（对应 PR #321 核心复现场景） | **2/2 退出 `0x0`**，均打印 `nested-pump end task`，`exit_size_move ok=1`，泵后 `ticks` 24–25→170–171、`beats` 6→29 持续推进 | **崩溃 `0xc0000409`**（外层借用起点在探针心跳 `window_verify.rs:67:31`，真正撞车 panic 在组件库光标闪烁 `gpui-base-1.2.0/src/input/base/blink_cursor.rs:185:22`） |
 
 ### GPU LUT 播放回归复测（`gpui-fast 0.1.25 + PR #321` + `libmpv` + D3D11 compute shader）
 
+> **口径说明**：下表附带引用的 WinUI v1.0.139 基线 `79 / 120` 与本轮 GPUI 实测在 UI 框架（WinUI vs GPUI）、解码与声卡时钟栈（FFmpeg vs libmpv）以及丢帧统计口径（`DroppedByChannel` vs 窗口 `paint_image` 交付计数）均不相同，仅作端到端吞吐横向参考，不作为单变量引擎性能对比。
+
 | 用例 | 条件 | 交付 / 应交 | 缺帧率 | 首帧 GPU vs CPU 对照 | 退出码 |
 |---|---|---:|---:|---|---:|
-| `play-baseline-gpu` | 4 秒 4K30 / 3840×2160 分屏 | `116 / 120`（v1.0.139 WinUI 基线 `79 / 120`） | `3.33%` | `pixels=230400 diff_bytes=0 max_diff=0` | `0x0` |
+| `play-baseline-gpu` | 4 秒 4K30 / 3840×2160 分屏 | `116 / 120`（横向参考：v1.0.139 WinUI 端到端基线 `79 / 120`） | `3.33%` | `pixels=230400 diff_bytes=0 max_diff=0` | `0x0` |
 | `play-fhd-split-gpu` | 60 秒 1080p60 / 1600×900 分屏 | `3595 / 3600`（`produced=3600`, `decoder-frame-drop-count=0`） | `0.139%` | `pixels=230400 diff_bytes=0 max_diff=0` | `0x0` |
 
 ## 4. 留档证据
