@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AppBin Condition="'$(AppBin)' == ''">../../winui/src/MediaTools.WinUI/bin/x64/Release/$(TargetFramework)/win-x64</AppBin>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(AppBin)/MediaTools.Services.dll;$(AppBin)/MediaTools.Shared.dll;$(AppBin)/MediaTools.Windows.dll" />
+    <Compile Include="../../winui/src/MediaTools.WinUI/Settings/WinUiSettings.cs;../../winui/src/MediaTools.WinUI/Settings/AccentColorSettings.cs;../../winui/src/MediaTools.WinUI/Settings/SettingsService.cs;../../winui/src/MediaTools.WinUI/Settings/JsonSettingsStore.cs;../../winui/src/MediaTools.WinUI/Settings/UiFontCatalog.cs;../../winui/src/MediaTools.WinUI/Settings/ToolPathSettings.cs" Link="Settings/%(Filename)%(Extension)" />
+    <Reference Include="$(AppBin)/Vortice*.dll;$(AppBin)/SharpGen*.dll" />
+    <None Include="$(AppBin)/rust_lut_backend.dll" Link="rust_lut_backend.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -313,7 +313,10 @@ public static class LutVideoPreview
             byte[] rgba = bufferPool is not null ? bufferPool.Rent(length) : GC.AllocateUninitializedArray<byte>(length);
             try
             {
-                output.ReadExactly(rgba);
+                // 4K RGBA 单帧约 32 MiB，Windows 匿名管道在整帧大请求下吞吐明显下降。
+                const int chunkBytes = 1024 * 1024;
+                for (int offset = 0; offset < length; offset += chunkBytes)
+                    output.ReadExactly(rgba.AsSpan(offset, Math.Min(chunkBytes, length - offset)));
                 return new LutVideoFrame(rgba, width, height, position);
             }
             catch
