@@ -1,0 +1,21 @@
+gpui_kit::actions!(
+    mt_shell,
+    [
+        OpenPalette,
+        OpenShortcuts,
+        DismissOverlay,
+        ToggleSidebar,
+        ToggleTheme,
+        GoShortcut1,
+        GoShortcut2,
+        GoShortcut3,
+        GoShortcut4,
+        GoShortcut5,
+        GoShortcut6,
+        GoShortcut7,
+        GoShortcut8,
+        GoShortcut9,
+        GoShortcut0,
+        GoShortcutMinus,
+    ]
+);

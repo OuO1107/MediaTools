@@ -22,6 +22,51 @@ fn real_dll_from_env() -> PathBuf {
     PathBuf::from(raw)
 }
 
+#[cfg(windows)]
+fn process_working_set_bytes() -> Option<usize> {
+    use std::ffi::c_void;
+    #[repr(C)]
+    #[derive(Default)]
+    struct ProcessMemoryCounters {
+        cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        quota_peak_paged_pool_usage: usize,
+        quota_paged_pool_usage: usize,
+        quota_peak_non_paged_pool_usage: usize,
+        quota_non_paged_pool_usage: usize,
+        pagefile_usage: usize,
+        peak_pagefile_usage: usize,
+    }
+    type GetCurrentProcessFn = unsafe extern "system" fn() -> *mut c_void;
+    type GetProcessMemoryInfoFn =
+        unsafe extern "system" fn(*mut c_void, *mut ProcessMemoryCounters, u32) -> i32;
+
+    unsafe {
+        let k32 = libloading::Library::new("kernel32.dll").ok()?;
+        let get_proc: libloading::Symbol<'_, GetCurrentProcessFn> =
+            k32.get(b"GetCurrentProcess\0").ok()?;
+        let get_mem: libloading::Symbol<'_, GetProcessMemoryInfoFn> =
+            k32.get(b"K32GetProcessMemoryInfo\0").ok()?;
+        let mut counters = ProcessMemoryCounters {
+            cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
+            ..Default::default()
+        };
+        let ok = get_mem(get_proc(), &mut counters, counters.cb);
+        if ok != 0 {
+            Some(counters.working_set_size)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn process_working_set_bytes() -> Option<usize> {
+    None
+}
+
 fn temp_test_dir(tag: &str) -> PathBuf {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -216,7 +261,21 @@ fn real_dll_six_point_roundtrip() {
         panic!("测试 ffmpeg({ffmpeg}) 或测试音频({sample_audio}) 不存在，无法执行第 5 项验收");
     }
 
-    // 6. 连续调用 10,000 次检查零泄漏/稳定通过
+    // 6. 连续调用 10,000 次检查零泄漏/内存不持续上涨（记录前后 WorkingSetSize）
+    // 先预热 200 次，排除首次加载/分配器的基线抖动
+    for i in 0..200u32 {
+        let _ = backend
+            .call::<SettingsAccentNormalize>(
+                &SettingsAccentNormalizeRequest {
+                    input: Some(format!("#{:06X}", i & 0xFFFFFF)),
+                    fallback: None,
+                },
+                &CallControl::new(),
+            )
+            .expect("warmup call ok");
+    }
+    let ws_before = process_working_set_bytes();
+    let t0 = std::time::Instant::now();
     for i in 0..10_000u32 {
         let out = backend
             .call::<SettingsAccentNormalize>(
@@ -228,6 +287,23 @@ fn real_dll_six_point_roundtrip() {
             )
             .expect("10k call ok");
         assert_eq!(out.value.len(), 7);
+    }
+    let elapsed = t0.elapsed();
+    let ws_after = process_working_set_bytes();
+    if let (Some(before), Some(after)) = (ws_before, ws_after) {
+        let delta_kib = (after as isize - before as isize) as f64 / 1024.0;
+        eprintln!(
+            "real_dll_six_point_roundtrip: 10,000 次往返耗时 {:.2}s；WorkingSet {:.2} MiB -> {:.2} MiB (delta {:+.1} KiB)",
+            elapsed.as_secs_f64(),
+            before as f64 / (1024.0 * 1024.0),
+            after as f64 / (1024.0 * 1024.0),
+            delta_kib
+        );
+        // 10,000 次普通短 JSON 往返工作集增幅应远低于 8 MiB
+        assert!(
+            after.saturating_sub(before) < 8 * 1024 * 1024,
+            "10,000 次调用后工作集异常上涨：{delta_kib:+.1} KiB"
+        );
     }
     eprintln!("real_dll_six_point_roundtrip: 全部 6 项通过（含 10,000 次连续往返）");
 }

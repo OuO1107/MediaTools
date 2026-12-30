@@ -1,0 +1,331 @@
+{
+  "desktop": "MTPhase1Desk_62772",
+  "captures": [
+    {
+      "file": "gallery-light.png",
+      "args": [
+        "--theme",
+        "light",
+        "--width",
+        "1180",
+        "--height",
+        "860"
+      ],
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\gallery-light.png",
+        "width": 1792,
+        "height": 1346,
+        "print_window_ok": true,
+        "sample_non_black": 2004
+      },
+      "capture_bottom": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\gallery-light-bottom.png",
+        "width": 1792,
+        "height": 1346,
+        "print_window_ok": true,
+        "sample_non_black": 2004
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "gallery-dark.png",
+      "args": [
+        "--theme",
+        "dark",
+        "--width",
+        "1180",
+        "--height",
+        "860"
+      ],
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\gallery-dark.png",
+        "width": 1792,
+        "height": 1346,
+        "print_window_ok": true,
+        "sample_non_black": 2004
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "gallery-high-contrast.png",
+      "args": [
+        "--theme",
+        "high-contrast",
+        "--width",
+        "1180",
+        "--height",
+        "860"
+      ],
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\gallery-high-contrast.png",
+        "width": 1792,
+        "height": 1346,
+        "print_window_ok": true,
+        "sample_non_black": 196
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "gallery-narrow.png",
+      "args": [
+        "--theme",
+        "light",
+        "--width",
+        "720",
+        "--height",
+        "860"
+      ],
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\gallery-narrow.png",
+        "width": 1102,
+        "height": 1346,
+        "print_window_ok": true,
+        "sample_non_black": 1412
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "shell-light-dock.png",
+      "args": [
+        "--theme",
+        "light",
+        "--width",
+        "1240",
+        "--height",
+        "820"
+      ],
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\shell-light-dock.png",
+        "width": 1882,
+        "height": 1241,
+        "print_window_ok": true,
+        "sample_non_black": 2237
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "shell-dark-sidebar.png",
+      "args": [
+        "--theme",
+        "dark",
+        "--sidebar",
+        "--width",
+        "1240",
+        "--height",
+        "820"
+      ],
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\shell-dark-sidebar.png",
+        "width": 1882,
+        "height": 1241,
+        "print_window_ok": true,
+        "sample_non_black": 2237
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "shell-palette.png",
+      "args": [
+        "--theme",
+        "light",
+        "--palette",
+        "--width",
+        "1240",
+        "--height",
+        "820"
+      ],
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\shell-palette.png",
+        "width": 1882,
+        "height": 1241,
+        "print_window_ok": true,
+        "sample_non_black": 2237
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "shell-toast.png",
+      "args": [
+        "--theme",
+        "dark",
+        "--demo-toast",
+        "--width",
+        "1240",
+        "--height",
+        "820"
+      ],
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\shell-toast.png",
+        "width": 1882,
+        "height": 1241,
+        "print_window_ok": true,
+        "sample_non_black": 2237
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "shell-narrow.png",
+      "args": [
+        "--theme",
+        "light",
+        "--width",
+        "820",
+        "--height",
+        "720"
+      ],
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\shell-narrow.png",
+        "width": 1252,
+        "height": 1091,
+        "print_window_ok": true,
+        "sample_non_black": 1299
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    }
+  ],
+  "titlebar_probe": {
+    "client_logical_width": 1240.0,
+    "dpi": 144,
+    "empty_drag_zone": {
+      "logical": [
+        230,
+        28
+      ],
+      "client_px": [
+        345,
+        42
+      ],
+      "screen": [
+        1335,
+        477
+      ],
+      "dpi": 144,
+      "ht": 2
+    },
+    "brand_sidebar_toggle": {
+      "logical": [
+        36,
+        28
+      ],
+      "client_px": [
+        54,
+        42
+      ],
+      "screen": [
+        1044,
+        477
+      ],
+      "dpi": 144,
+      "ht": 1
+    },
+    "center_dock": {
+      "logical": [
+        620.0,
+        28
+      ],
+      "client_px": [
+        930,
+        42
+      ],
+      "screen": [
+        1920,
+        477
+      ],
+      "dpi": 144,
+      "ht": 1
+    },
+    "right_search_btn": {
+      "logical": [
+        992.0,
+        28
+      ],
+      "client_px": [
+        1488,
+        42
+      ],
+      "screen": [
+        2478,
+        477
+      ],
+      "dpi": 144,
+      "ht": 1
+    },
+    "window_min_btn": {
+      "logical": [
+        1136.0,
+        28
+      ],
+      "client_px": [
+        1704,
+        42
+      ],
+      "screen": [
+        2694,
+        477
+      ],
+      "dpi": 144,
+      "ht": 8
+    },
+    "window_max_btn": {
+      "logical": [
+        1170.0,
+        28
+      ],
+      "client_px": [
+        1755,
+        42
+      ],
+      "screen": [
+        2745,
+        477
+      ],
+      "dpi": 144,
+      "ht": 9
+    },
+    "window_close_btn": {
+      "logical": [
+        1204.0,
+        28
+      ],
+      "client_px": [
+        1806,
+        42
+      ],
+      "screen": [
+        2796,
+        477
+      ],
+      "dpi": 144,
+      "ht": 20
+    },
+    "zoomed_after_maximize": true,
+    "zoomed_after_restore": false
+  }
+}

@@ -1,5 +1,6 @@
 // 由 `cargo xtask ops` 从 rust/lut-backend/src/operations 自动生成，勿手改。
 
+#[rustfmt::skip]
 pub mod names {
     // automation (37)
     pub const AUTOMATION_VALIDATE_ARGUMENTS: &str = "automation.validate_arguments";
@@ -27,23 +28,18 @@ pub mod names {
     pub const AUTOMATION_PARSE_MEDIA_AFTER_PARSE: &str = "automation.parse_media.after_parse";
     pub const AUTOMATION_PARSE_MEDIA_FINISH: &str = "automation.parse_media.finish";
     pub const AUTOMATION_APPLY_WATERMARK_PLAN: &str = "automation.apply_watermark.plan";
-    pub const AUTOMATION_APPLY_WATERMARK_PREPARE_EXPORT: &str =
-        "automation.apply_watermark.prepare_export";
+    pub const AUTOMATION_APPLY_WATERMARK_PREPARE_EXPORT: &str = "automation.apply_watermark.prepare_export";
     pub const AUTOMATION_APPLY_WATERMARK_FINISH: &str = "automation.apply_watermark.finish";
     pub const AUTOMATION_CREATE_PHOTO_LAYOUT_PLAN: &str = "automation.create_photo_layout.plan";
-    pub const AUTOMATION_CREATE_PHOTO_LAYOUT_IMPORT_FAILED: &str =
-        "automation.create_photo_layout.import_failed";
-    pub const AUTOMATION_CREATE_PHOTO_LAYOUT_OUTPUT_DIR: &str =
-        "automation.create_photo_layout.output_dir";
+    pub const AUTOMATION_CREATE_PHOTO_LAYOUT_IMPORT_FAILED: &str = "automation.create_photo_layout.import_failed";
+    pub const AUTOMATION_CREATE_PHOTO_LAYOUT_OUTPUT_DIR: &str = "automation.create_photo_layout.output_dir";
     pub const AUTOMATION_CREATE_PHOTO_LAYOUT_FINISH: &str = "automation.create_photo_layout.finish";
     pub const AUTOMATION_SPLIT_LUT_PLAN: &str = "automation.split_lut.plan";
     pub const AUTOMATION_SPLIT_LUT_RESOLVE: &str = "automation.split_lut.resolve";
     pub const AUTOMATION_SPLIT_LUT_FINISH: &str = "automation.split_lut.finish";
     pub const AUTOMATION_CONVERT_TIMELINE_PLAN: &str = "automation.convert_timeline.plan";
-    pub const AUTOMATION_CONVERT_TIMELINE_FINISH_LIST: &str =
-        "automation.convert_timeline.finish_list";
-    pub const AUTOMATION_CONVERT_TIMELINE_FINISH_CONVERT: &str =
-        "automation.convert_timeline.finish_convert";
+    pub const AUTOMATION_CONVERT_TIMELINE_FINISH_LIST: &str = "automation.convert_timeline.finish_list";
+    pub const AUTOMATION_CONVERT_TIMELINE_FINISH_CONVERT: &str = "automation.convert_timeline.finish_convert";
     // common (5)
     pub const COMMON_CACHE_READ: &str = "common.cache.read";
     pub const COMMON_CACHE_WRITE: &str = "common.cache.write";
@@ -220,8 +216,7 @@ pub mod names {
     pub const PHOTO_LAYOUT_SETTINGS_MAX_BYTES: &str = "photo.layout.settings.max-bytes";
     pub const PHOTO_LAYOUT_SETTINGS_NORMALIZE: &str = "photo.layout.settings.normalize";
     pub const PHOTO_LAYOUT_WORKSPACE_IMPORT_SUMMARY: &str = "photo.layout.workspace.import-summary";
-    pub const PHOTO_LAYOUT_WORKSPACE_OUTPUT_DIRECTORY: &str =
-        "photo.layout.workspace.output-directory";
+    pub const PHOTO_LAYOUT_WORKSPACE_OUTPUT_DIRECTORY: &str = "photo.layout.workspace.output-directory";
     pub const PHOTO_LAYOUT_WORKSPACE_PRINT_HINT: &str = "photo.layout.workspace.print-hint";
     pub const PHOTO_LAYOUT_WORKSPACE_GRID_DIMENSION: &str = "photo.layout.workspace.grid-dimension";
     pub const PHOTO_LAYOUT_WORKSPACE_MOVE_INDEX: &str = "photo.layout.workspace.move-index";
@@ -238,12 +233,10 @@ pub mod names {
     pub const PHOTO_LAYOUT_STATE_LOAD_LAYOUT: &str = "photo.layout.state.load-layout";
     pub const PHOTO_LAYOUT_STATE_LOAD_PHOTOS: &str = "photo.layout.state.load-photos";
     pub const PHOTO_LAYOUT_STATE_LOAD_WATERMARK: &str = "photo.layout.state.load-watermark";
-    pub const PHOTO_LAYOUT_STATE_LOAD_EXPORT_SETTINGS: &str =
-        "photo.layout.state.load-export-settings";
+    pub const PHOTO_LAYOUT_STATE_LOAD_EXPORT_SETTINGS: &str = "photo.layout.state.load-export-settings";
     pub const PHOTO_LAYOUT_STATE_SAVE_CANVAS: &str = "photo.layout.state.save-canvas";
     pub const PHOTO_LAYOUT_STATE_SAVE_WATERMARK: &str = "photo.layout.state.save-watermark";
-    pub const PHOTO_LAYOUT_STATE_SAVE_EXPORT_SETTINGS: &str =
-        "photo.layout.state.save-export-settings";
+    pub const PHOTO_LAYOUT_STATE_SAVE_EXPORT_SETTINGS: &str = "photo.layout.state.save-export-settings";
     pub const PHOTO_LAYOUT_WORKFLOW_BEGIN: &str = "photo.layout.workflow.begin";
     pub const PHOTO_LAYOUT_WORKFLOW_PLAN_PATHS: &str = "photo.layout.workflow.plan-paths";
     pub const PHOTO_LAYOUT_WORKFLOW_PUBLISH: &str = "photo.layout.workflow.publish";
@@ -258,8 +251,7 @@ pub mod names {
     pub const PHOTO_WATERMARK_PRESET_FOLDER: &str = "photo.watermark.preset.folder";
     pub const PHOTO_WATERMARK_PRESET_FILE_PATH: &str = "photo.watermark.preset.file-path";
     pub const PHOTO_WATERMARK_PRESET_READY: &str = "photo.watermark.preset.ready";
-    pub const PHOTO_WATERMARK_PRESET_SELECT_VALIDATE: &str =
-        "photo.watermark.preset.select-validate";
+    pub const PHOTO_WATERMARK_PRESET_SELECT_VALIDATE: &str = "photo.watermark.preset.select-validate";
     pub const PHOTO_WATERMARK_PRESET_SLOT_SELECTED: &str = "photo.watermark.preset.slot-selected";
     pub const PHOTO_WATERMARK_PRESET_CACHE_PLAN: &str = "photo.watermark.preset.cache-plan";
     pub const PHOTO_WATERMARK_PRESET_IMPORT_BEGIN: &str = "photo.watermark.preset.import-begin";
@@ -271,8 +263,7 @@ pub mod names {
     pub const PHOTO_WATERMARK_OUTPUT_PUBLISH: &str = "photo.watermark.output.publish";
     pub const PHOTO_WATERMARK_OUTPUT_EXPORT_PLAN: &str = "photo.watermark.output.export-plan";
     pub const PHOTO_WATERMARK_OUTPUT_APPLY_OUTCOMES: &str = "photo.watermark.output.apply-outcomes";
-    pub const PHOTO_WATERMARK_OUTPUT_PUBLISH_PLANNED: &str =
-        "photo.watermark.output.publish-planned";
+    pub const PHOTO_WATERMARK_OUTPUT_PUBLISH_PLANNED: &str = "photo.watermark.output.publish-planned";
     pub const PHOTO_WATERMARK_OUTPUT_CLEANUP: &str = "photo.watermark.output.cleanup";
     // player (17)
     pub const PLAYER_MPV_PROBE: &str = "player.mpv.probe";
@@ -381,19 +372,13 @@ pub mod names {
     // sortstate (64)
     pub const SORTSTATE_NAMING_BASE_NAME: &str = "sortstate.naming.base_name";
     pub const SORTSTATE_NAMING_CATEGORY_FOLDER_NAME: &str = "sortstate.naming.category_folder_name";
-    pub const SORTSTATE_NAMING_CATEGORY_FOLDER_SUFFIX: &str =
-        "sortstate.naming.category_folder_suffix";
-    pub const SORTSTATE_NAMING_EXTENSION_FOLDER_NAME: &str =
-        "sortstate.naming.extension_folder_name";
-    pub const SORTSTATE_NAMING_IS_VIDEO_BUCKET_SUFFIX: &str =
-        "sortstate.naming.is_video_bucket_suffix";
-    pub const SORTSTATE_NAMING_NORMALIZE_FOLDER_NAME: &str =
-        "sortstate.naming.normalize_folder_name";
-    pub const SORTSTATE_NAMING_NORMALIZE_ORIENTATION_FOLDER_NAMES: &str =
-        "sortstate.naming.normalize_orientation_folder_names";
+    pub const SORTSTATE_NAMING_CATEGORY_FOLDER_SUFFIX: &str = "sortstate.naming.category_folder_suffix";
+    pub const SORTSTATE_NAMING_EXTENSION_FOLDER_NAME: &str = "sortstate.naming.extension_folder_name";
+    pub const SORTSTATE_NAMING_IS_VIDEO_BUCKET_SUFFIX: &str = "sortstate.naming.is_video_bucket_suffix";
+    pub const SORTSTATE_NAMING_NORMALIZE_FOLDER_NAME: &str = "sortstate.naming.normalize_folder_name";
+    pub const SORTSTATE_NAMING_NORMALIZE_ORIENTATION_FOLDER_NAMES: &str = "sortstate.naming.normalize_orientation_folder_names";
     pub const SORTSTATE_NAMING_COERCE_FOLDER_NAME: &str = "sortstate.naming.coerce_folder_name";
-    pub const SORTSTATE_NAMING_TRY_NORMALIZE_FOLDER_NAME: &str =
-        "sortstate.naming.try_normalize_folder_name";
+    pub const SORTSTATE_NAMING_TRY_NORMALIZE_FOLDER_NAME: &str = "sortstate.naming.try_normalize_folder_name";
     pub const SORTSTATE_PATHS_IS_VALID_OVERRIDE: &str = "sortstate.paths.is_valid_override";
     pub const SORTSTATE_PATHS_STATE_ROOT: &str = "sortstate.paths.state_root";
     pub const SORTSTATE_PATHS_NORMALIZE_ROOT: &str = "sortstate.paths.normalize_root";
@@ -404,8 +389,7 @@ pub mod names {
     pub const SORTSTATE_PATHS_REPORT_FOR_DATE: &str = "sortstate.paths.report_for_date";
     pub const SORTSTATE_PATHS_REPORT_TODAY: &str = "sortstate.paths.report_today";
     pub const SORTSTATE_PATHS_REPORT_ENSURE_TODAY: &str = "sortstate.paths.report_ensure_today";
-    pub const SORTSTATE_PATHS_REPORT_ENSURE_DIRECTORY: &str =
-        "sortstate.paths.report_ensure_directory";
+    pub const SORTSTATE_PATHS_REPORT_ENSURE_DIRECTORY: &str = "sortstate.paths.report_ensure_directory";
     pub const SORTSTATE_PATHS_REPORT_NEW_PATH: &str = "sortstate.paths.report_new_path";
     pub const SORTSTATE_PATHS_REPORT_CHECK: &str = "sortstate.paths.report_check";
     pub const SORTSTATE_PATHS_ABSOLUTE_PATH: &str = "sortstate.paths.absolute_path";
@@ -415,11 +399,9 @@ pub mod names {
     pub const SORTSTATE_PATHS_CHECK_STATE_PATH: &str = "sortstate.paths.check_state_path";
     pub const SORTSTATE_PATHS_REQUIRE_ABSENT: &str = "sortstate.paths.require_absent";
     pub const SORTSTATE_PATHS_READ_IDENTITY: &str = "sortstate.paths.read_identity";
-    pub const SORTSTATE_PATHS_READ_IDENTITY_OR_ABSENT: &str =
-        "sortstate.paths.read_identity_or_absent";
+    pub const SORTSTATE_PATHS_READ_IDENTITY_OR_ABSENT: &str = "sortstate.paths.read_identity_or_absent";
     pub const SORTSTATE_PATHS_REQUIRE_IDENTITY: &str = "sortstate.paths.require_identity";
-    pub const SORTSTATE_PATHS_REQUIRE_SOURCE_IDENTITY: &str =
-        "sortstate.paths.require_source_identity";
+    pub const SORTSTATE_PATHS_REQUIRE_SOURCE_IDENTITY: &str = "sortstate.paths.require_source_identity";
     pub const SORTSTATE_PATHS_RESOLVE_LOCATION: &str = "sortstate.paths.resolve_location";
     pub const SORTSTATE_PATHS_LOCK_TARGET: &str = "sortstate.paths.lock_target";
     pub const SORTSTATE_MIGRATION_TRY_MIGRATE: &str = "sortstate.migration.try_migrate";
@@ -431,15 +413,12 @@ pub mod names {
     pub const SORTSTATE_MANIFEST_BEGIN: &str = "sortstate.manifest.begin";
     pub const SORTSTATE_MANIFEST_BEGIN_ROTATION: &str = "sortstate.manifest.begin_rotation";
     pub const SORTSTATE_MANIFEST_MARK: &str = "sortstate.manifest.mark";
-    pub const SORTSTATE_MANIFEST_COMMIT_REMOVAL_BEGIN: &str =
-        "sortstate.manifest.commit_removal_begin";
+    pub const SORTSTATE_MANIFEST_COMMIT_REMOVAL_BEGIN: &str = "sortstate.manifest.commit_removal_begin";
     pub const SORTSTATE_MANIFEST_APPLY: &str = "sortstate.manifest.apply";
-    pub const SORTSTATE_MANIFEST_TRANSFORMED_PREPARE: &str =
-        "sortstate.manifest.transformed_prepare";
+    pub const SORTSTATE_MANIFEST_TRANSFORMED_PREPARE: &str = "sortstate.manifest.transformed_prepare";
     pub const SORTSTATE_MANIFEST_TRANSFORMED_COMMIT: &str = "sortstate.manifest.transformed_commit";
     pub const SORTSTATE_MANIFEST_TRANSFORMED_FAIL: &str = "sortstate.manifest.transformed_fail";
-    pub const SORTSTATE_MANIFEST_TRANSFORMED_CLEANUP: &str =
-        "sortstate.manifest.transformed_cleanup";
+    pub const SORTSTATE_MANIFEST_TRANSFORMED_CLEANUP: &str = "sortstate.manifest.transformed_cleanup";
     pub const SORTSTATE_MANIFEST_RELOAD: &str = "sortstate.manifest.reload";
     pub const SORTSTATE_MANIFEST_FINISH: &str = "sortstate.manifest.finish";
     pub const SORTSTATE_MANIFEST_DISPOSE: &str = "sortstate.manifest.dispose";
@@ -526,6 +505,7 @@ pub mod names {
     pub const UPDATES_INSTALL_DECIDE: &str = "updates.install.decide";
 }
 
+#[rustfmt::skip]
 pub const ALL_OPERATIONS: &[&str] = &[
     names::AUTOMATION_VALIDATE_ARGUMENTS,
     names::AUTOMATION_PROTOCOL_PREPARE,

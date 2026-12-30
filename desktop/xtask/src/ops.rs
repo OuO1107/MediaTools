@@ -169,7 +169,7 @@ pub fn render_ops_rs(scanned: &ScannedOps) -> String {
     out.push_str(
         "// 由 `cargo xtask ops` 从 rust/lut-backend/src/operations 自动生成，勿手改。\n\n",
     );
-    out.push_str("pub mod names {\n");
+    out.push_str("#[rustfmt::skip]\npub mod names {\n");
     for (module, ops) in &scanned.ops_by_module {
         out.push_str(&format!("    // {module} ({})\n", ops.len()));
         for op in ops {
@@ -178,7 +178,7 @@ pub fn render_ops_rs(scanned: &ScannedOps) -> String {
         }
     }
     out.push_str("}\n\n");
-    out.push_str("pub const ALL_OPERATIONS: &[&str] = &[\n");
+    out.push_str("#[rustfmt::skip]\npub const ALL_OPERATIONS: &[&str] = &[\n");
     for op in &scanned.all_ops {
         out.push_str(&format!("    names::{},\n", to_const_name(op)));
     }

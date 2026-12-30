@@ -1,0 +1,166 @@
+{
+  "gallery_snap": {
+    "label": "gallery",
+    "work_area": {
+      "left": 0,
+      "top": 0,
+      "right": 3840,
+      "bottom": 2100,
+      "w": 3840,
+      "h": 2100
+    },
+    "monitor_area": {
+      "left": 0,
+      "top": 0,
+      "right": 3840,
+      "bottom": 2160,
+      "w": 3840,
+      "h": 2160
+    },
+    "before": {
+      "left": 1024,
+      "top": 390,
+      "right": 2816,
+      "bottom": 1676,
+      "w": 1792,
+      "h": 1286
+    },
+    "after_win_left": {
+      "left": -10,
+      "top": 0,
+      "right": 1930,
+      "bottom": 2110,
+      "w": 1940,
+      "h": 2110
+    },
+    "after_win_right_1": {
+      "left": 1024,
+      "top": 390,
+      "right": 2816,
+      "bottom": 1676,
+      "w": 1792,
+      "h": 1286
+    },
+    "after_win_right_2": {
+      "left": 1910,
+      "top": 0,
+      "right": 3850,
+      "bottom": 2110,
+      "w": 1940,
+      "h": 2110
+    },
+    "left_png": {
+      "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\gallery-main-snap-left.png",
+      "width": 1940,
+      "height": 2110
+    },
+    "right_png": {
+      "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\gallery-main-snap-right.png",
+      "width": 1940,
+      "height": 2110
+    },
+    "close": {
+      "clean_close": true,
+      "exit_code": 0
+    }
+  },
+  "shell_snap": {
+    "label": "shell",
+    "work_area": {
+      "left": 0,
+      "top": 0,
+      "right": 3840,
+      "bottom": 2100,
+      "w": 3840,
+      "h": 2100
+    },
+    "monitor_area": {
+      "left": 0,
+      "top": 0,
+      "right": 3840,
+      "bottom": 2160,
+      "w": 3840,
+      "h": 2160
+    },
+    "before": {
+      "left": 979,
+      "top": 435,
+      "right": 2861,
+      "bottom": 1676,
+      "w": 1882,
+      "h": 1241
+    },
+    "after_win_left": {
+      "left": -10,
+      "top": 0,
+      "right": 1930,
+      "bottom": 2110,
+      "w": 1940,
+      "h": 2110
+    },
+    "after_win_right_1": {
+      "left": 979,
+      "top": 435,
+      "right": 2861,
+      "bottom": 1676,
+      "w": 1882,
+      "h": 1241
+    },
+    "after_win_right_2": {
+      "left": 1910,
+      "top": 0,
+      "right": 3850,
+      "bottom": 2110,
+      "w": 1940,
+      "h": 2110
+    },
+    "left_png": {
+      "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\shell-main-snap-left.png",
+      "width": 1940,
+      "height": 2110
+    },
+    "right_png": {
+      "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\shell-main-snap-right.png",
+      "width": 1940,
+      "height": 2110
+    },
+    "close": {
+      "clean_close": true,
+      "exit_code": 0
+    }
+  },
+  "gallery_ime": {
+    "orig_hkl": "0x8040804",
+    "zh_hkl": "0x8040804",
+    "ime_hwnd": "0xb516a0",
+    "open_status": [
+      1,
+      1
+    ],
+    "conv_mode": [
+      1,
+      1
+    ],
+    "candidate_png": {
+      "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\gallery-main-ime-candidate.png",
+      "x": 1024,
+      "y": 360,
+      "width": 1792,
+      "height": 1346
+    },
+    "committed_png": {
+      "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase1\\gallery-main-ime-committed.png",
+      "x": 1024,
+      "y": 360,
+      "width": 1792,
+      "height": 1346
+    },
+    "ime_log_lines": [
+      "gallery_ime_text=\"测试\""
+    ],
+    "close": {
+      "clean_close": true,
+      "exit_code": 0
+    }
+  }
+}
