@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+exclude = ["patches/*"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+# 阶段 0 已定版为 gpui-fast（配合下方 [patch.crates-io] 上游 PR #321 补丁）；换引擎只改此行 feature
+gpui-kit = { version = "=1.2.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libloading = "0.8"
+smol = "2"
+
+[patch.crates-io]
+# 上游 longbridge/gpui-fast#321（16e6280）：移动/缩放循环 WM_TIMER 在 App 借用期间暂缓执行前台任务，
+# 根除 fast-timer 活锁与 InputState 光标闪烁重入崩溃。待 gpui-fast >= 0.1.26 发布后移除。
+gpui-fast-windows = { path = "patches/gpui-fast-windows" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+dbg_macro = "deny"
+
+[profile.dev.package]
+taffy = { opt-level = 2 }
+resvg = { opt-level = 2 }
+gpui-fast = { opt-level = 2 }
+gpui-fast-windows = { opt-level = 2 }
+gpui-fast-d3d11 = { opt-level = 2 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
