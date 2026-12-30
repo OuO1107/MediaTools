@@ -1,17 +1,12 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
-using System.Threading.Channels;
 using System.Threading.Tasks;
-using MediaTools.Modules.Sorter.Probing;
+using MediaTools.Services.Native;
 
 namespace MediaTools.Services.Lut;
 
@@ -46,97 +41,114 @@ public sealed class LutPreviewPipelineStats
     internal void RecordReturnedOnDrain() => Interlocked.Increment(ref _returnedOnDrain);
 }
 
-/// <summary>一次播放只启动一个 FFmpeg。PAM 头带实际旋转、缩放后的尺寸，避免竖片错行。</summary>
+/// <summary>
+/// 一次播放只启动一个由 Rust 播放器宿主托管的 FFmpeg 解码会话；探帧、解码、PAM 解析、
+/// 1MiB 分段管道读取、高精度节拍、音画追赶丢帧与容量 1 的 DropOldest 帧槽都在原生侧执行。
+/// 本类保留原公共接口、帧池租还与 UI 帧所有权计数，并保留 Bench 管道测量所需的 ReadFrame 兼容缝。
+/// </summary>
 public static class LutVideoPreview
 {
     private const int DefaultPreviewWidth = 900;
     private const int DefaultPreviewHeight = 900;
     private const double DefaultPreviewFps = 24;
-    private const uint CREATE_WAITABLE_TIMER_HIGH_RESOLUTION = 0x00000002;
-    private const uint TIMER_ALL_ACCESS = 0x1F0003;
-    private const uint WAIT_OBJECT_0 = 0;
 
-    private static Process Start(string ffmpeg, params string[] arguments)
+    private sealed class ProbeRequest
     {
-        var start = new ProcessStartInfo(ffmpeg)
-        {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true
-        };
-        foreach (string argument in arguments) start.ArgumentList.Add(argument);
-        return Process.Start(start) ?? throw new IOException("无法启动 FFmpeg。");
+        public string Ffmpeg { get; set; } = string.Empty;
+        public string Path { get; set; } = string.Empty;
     }
 
-    private static void Stop(Process process)
+    private sealed class ProbeResponse
     {
-        try
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-                process.WaitForExit(3000);
-            }
-        }
-        catch (InvalidOperationException) { }
-        catch (System.ComponentModel.Win32Exception) { }
+        public long DurationMs { get; set; }
+        public double Fps { get; set; }
+        public bool HasAudio { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
     }
 
-    public static Task<LutVideoInfo> ProbeAsync(string ffmpeg, string path, CancellationToken token) => Task.Run(async () =>
+    private sealed class OpenRequest
     {
-        // 只读取输入流描述，不解码整条素材。-v error 会隐藏时长和帧率。
-        using var process = Start(ffmpeg, "-nostdin", "-hide_banner", "-i", path,
-            "-map", "0:V:0", "-t", "0", "-c", "copy", "-f", "null", "-");
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(12));
-        try
-        {
-            var errors = process.StandardError.ReadToEndAsync(timeout.Token);
-            await process.WaitForExitAsync(timeout.Token);
-            string text = await errors;
-            var duration = Regex.Match(text, @"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)");
-            var rate = Regex.Match(text, @"Video:[^\r\n]*?([\d.]+) fps\b");
-            bool hasAudio = Regex.IsMatch(text, @"Stream\s+#\d+:\d+.*?:\s*Audio:", RegexOptions.CultureInvariant);
-            bool hasHeader = ContainerHeaderProbe.TryProbe(path, out var header);
-            double seconds = 0;
-            if (hasHeader && header.DurationSeconds > 0)
-                seconds = header.DurationSeconds;
-            else if (duration.Success)
-                seconds = double.Parse(duration.Groups[1].Value, CultureInfo.InvariantCulture) * 3600
-                    + double.Parse(duration.Groups[2].Value, CultureInfo.InvariantCulture) * 60
-                    + double.Parse(duration.Groups[3].Value, CultureInfo.InvariantCulture);
-            if (seconds <= 0 || seconds >= TimeSpan.MaxValue.TotalSeconds || !double.IsFinite(seconds))
-                throw new IOException("未读取到有效视频时长。" + text[^Math.Min(text.Length, 300)..]);
-            double fps = double.TryParse(rate.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
-                && double.IsFinite(value) && value is > 0 and <= 1000 ? LutPreviewSizing.NormalizeFps(value) : 25;
-            int width = 0, height = 0;
-            if (hasHeader && header.Width > 0 && header.Height > 0)
-            {
-                width = header.DisplayWidth > 0 ? header.DisplayWidth : header.Width;
-                height = header.DisplayHeight > 0 ? header.DisplayHeight : header.Height;
-                if (Math.Abs(header.Rotation) % 180 == 90) (width, height) = (height, width);
-            }
-            if (width <= 0 || height <= 0)
-            {
-                Match videoLine = Regex.Match(text, @"Video:[^\r\n]*");
-                Match size = Regex.Match(videoLine.Value, @"\b(\d{2,5})x(\d{2,5})\b", RegexOptions.CultureInvariant);
-                if (size.Success
-                    && int.TryParse(size.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int parsedWidth)
-                    && int.TryParse(size.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int parsedHeight)
-                    && parsedWidth > 0 && parsedHeight > 0)
-                {
-                    width = parsedWidth;
-                    height = parsedHeight;
-                }
-                Match rotation = Regex.Match(text, @"displaymatrix: rotation of\s+(-?[\d.]+)\s+degrees", RegexOptions.CultureInvariant);
-                if (rotation.Success
-                    && double.TryParse(rotation.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double degrees)
-                    && Math.Abs(degrees) % 180 is > 45 and < 135)
-                    (width, height) = (height, width);
-            }
-            return new LutVideoInfo((long)Math.Round(seconds * 1000), fps, hasAudio, width, height);
-        }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new IOException("FFmpeg 探测视频超时。"); }
-        finally { Stop(process); }
+        public string Ffmpeg { get; set; } = string.Empty;
+        public string Path { get; set; } = string.Empty;
+        public long PositionMs { get; set; }
+        public int PreviewWidth { get; set; }
+        public int PreviewHeight { get; set; }
+        public double PreviewFps { get; set; }
+        public long? InitialAudioClockMs { get; set; }
+    }
+
+    private sealed class OpenResponse
+    {
+        public ulong SessionId { get; set; }
+    }
+
+    private sealed class AudioClockRequest
+    {
+        public ulong SessionId { get; set; }
+        public long? PositionMs { get; set; }
+    }
+
+    private sealed class NextRequest
+    {
+        public ulong SessionId { get; set; }
+    }
+
+    private sealed class VideoCounters
+    {
+        public long Produced { get; set; }
+        public long DroppedChannel { get; set; }
+        public long DroppedAudio { get; set; }
+        public long ReturnedWriteFailure { get; set; }
+        public long ReturnedDecodeAbort { get; set; }
+        public long ReturnedDrain { get; set; }
+    }
+
+    private sealed class NextResponse
+    {
+        public string Status { get; set; } = string.Empty;
+        public string? Error { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public long PositionMs { get; set; }
+        public int FrameBytes { get; set; }
+        public int LastWidth { get; set; }
+        public int LastHeight { get; set; }
+        public VideoCounters? Counters { get; set; }
+    }
+
+    private sealed class CloseRequest
+    {
+        public ulong SessionId { get; set; }
+    }
+
+    private sealed class VideoCloseResponse
+    {
+        public bool Closed { get; set; }
+        public string? Kind { get; set; }
+        public VideoCounters? Counters { get; set; }
+        public int FrameBytes { get; set; }
+        public int LastWidth { get; set; }
+        public int LastHeight { get; set; }
+    }
+
+    private sealed class EmptyResponse
+    {
+    }
+
+    public static Task<LutVideoInfo> ProbeAsync(string ffmpeg, string path, CancellationToken token) => Task.Run(() =>
+    {
+        var response = NativeBackendHost.Execute<ProbeRequest, ProbeResponse>(
+            "player.video.probe",
+            new ProbeRequest { Ffmpeg = ffmpeg, Path = path },
+            null,
+            () => token.IsCancellationRequested ? 1 : 0);
+        if (response.Cancelled) throw new OperationCanceledException(token);
+        if (response.TimedOut) throw new IOException("FFmpeg 探测视频超时。");
+        if (!response.Success || response.Payload is null)
+            throw new IOException(response.Error ?? "未读取到有效视频时长。");
+        var info = response.Payload;
+        return new LutVideoInfo(info.DurationMs, info.Fps, info.HasAudio, info.Width, info.Height);
     }, token);
 
     public static IAsyncEnumerable<LutVideoFrame> PlayAsync(string ffmpeg, string path, long positionMs,
@@ -150,149 +162,201 @@ public static class LutVideoPreview
         int width = Math.Max(2, previewWidth);
         int height = Math.Max(2, previewHeight);
         double fps = LutPreviewSizing.NormalizeFps(previewFps);
-        // 解码与绘制独立。渲染跟不上时只取最新帧，既不积压，也不让上一帧阻塞界面操作。
-        // 每个 pooled frame 的所有权只转移一次：TryWrite 接受后归 channel，itemDropped 回调归还被淘汰帧；
-        // TryRead 后、yield 前取消或异常时归还；yield 之后的所有权交给消费者，绝不在 PlayAsync 中提前回收。
-        var frames = Channel.CreateBounded<LutVideoFrame>(new BoundedChannelOptions(1)
-        {
-            SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest
-        }, frame =>
-        {
-            stats?.RecordDroppedByChannel();
-            bufferPool?.Return(frame.Rgba);
-        });
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var producer = Task.Run(async () =>
-        {
-            try
+        token.ThrowIfCancellationRequested();
+        long? initialAudioClock = audioClockMs?.Invoke();
+        var opened = await Task.Run(() => NativeBackendHost.Execute<OpenRequest, OpenResponse>(
+            "player.video.open",
+            new OpenRequest
             {
-                await DecodeAsync(ffmpeg, path, positionMs, frames.Writer, stop.Token, audioClockMs, bufferPool,
-                    stats, width, height, fps).ConfigureAwait(false);
-                frames.Writer.TryComplete();
+                Ffmpeg = ffmpeg,
+                Path = path,
+                PositionMs = positionMs,
+                PreviewWidth = width,
+                PreviewHeight = height,
+                PreviewFps = fps,
+                InitialAudioClockMs = initialAudioClock
+            },
+            null,
+            () => token.IsCancellationRequested ? 1 : 0)).ConfigureAwait(false);
+        if (opened.Cancelled) throw new OperationCanceledException(token);
+        if (!opened.Success || opened.Payload is null || opened.Payload.SessionId == 0)
+            throw new IOException(opened.Error ?? "FFmpeg 未能连续解码视频。");
+        ulong sessionId = opened.Payload.SessionId;
+
+        // C# 侧保留帧池与 UI 帧引用计数：Rust 只累计产出/丢弃/归还事件计数，
+        // 这里按累计值差额逐帧租借或归还池缓冲，确保 Produced == Accounted 且 RentCount == ReturnCount。
+        long accountedProduced = 0;
+        long accountedDroppedChannel = 0;
+        long accountedDroppedAudio = 0;
+        long accountedWriteFailure = 0;
+        long accountedDecodeAbort = 0;
+        long accountedDrain = 0;
+        int lastBytes = checked(width * height * 4);
+        var buffers = new List<byte[]>();
+
+        void DropTo(long target, ref long accounted, int bytes, Action record)
+        {
+            while (accounted < target)
+            {
+                if (buffers.Count > 0)
+                {
+                    byte[] buffered = buffers[^1];
+                    buffers.RemoveAt(buffers.Count - 1);
+                    bufferPool?.Return(buffered);
+                }
+                else
+                {
+                    // 防御性路径：累计丢弃超过当前待分配产出时补记一帧再立即归还，保持守恒不泄漏。
+                    byte[] extra = bufferPool?.Rent(bytes) ?? new byte[bytes];
+                    bufferPool?.Return(extra);
+                    stats?.RecordProduced();
+                    accountedProduced++;
+                }
+                record();
+                accounted++;
             }
-            catch (Exception error) { frames.Writer.TryComplete(error); }
-        });
+        }
+
+        void SyncCounters(VideoCounters? counters, int bytes)
+        {
+            if (counters is null) return;
+            if (bytes <= 0) bytes = checked(width * height * 4);
+            while (accountedProduced < counters.Produced)
+            {
+                byte[] pixels = bufferPool?.Rent(bytes) ?? new byte[bytes];
+                buffers.Add(pixels);
+                stats?.RecordProduced();
+                accountedProduced++;
+            }
+            DropTo(counters.DroppedChannel, ref accountedDroppedChannel, bytes, () => { stats?.RecordDroppedByChannel(); });
+            DropTo(counters.DroppedAudio, ref accountedDroppedAudio, bytes, () => { stats?.RecordDroppedByAudioCatchUp(); });
+            DropTo(counters.ReturnedWriteFailure, ref accountedWriteFailure, bytes, () => { stats?.RecordReturnedOnWriteFailure(); });
+            DropTo(counters.ReturnedDecodeAbort, ref accountedDecodeAbort, bytes, () => { stats?.RecordReturnedOnDecodeAbort(); });
+            DropTo(counters.ReturnedDrain, ref accountedDrain, bytes, () => { stats?.RecordReturnedOnDrain(); });
+        }
+
+        CancellationTokenSource? pollCts = null;
+        Task? pollTask = null;
+        if (audioClockMs is not null)
+        {
+            pollCts = new CancellationTokenSource();
+            var pollToken = pollCts.Token;
+            var clockSource = audioClockMs;
+            pollTask = Task.Run(async () =>
+            {
+                while (!pollToken.IsCancellationRequested && !token.IsCancellationRequested)
+                {
+                    try
+                    {
+                        var clock = NativeBackendHost.Execute<AudioClockRequest, EmptyResponse>(
+                            "player.video.audio_clock",
+                            new AudioClockRequest { SessionId = sessionId, PositionMs = clockSource() });
+                        if (clock.Cancelled || !clock.Success) break;
+                    }
+                    catch
+                    {
+                        break;
+                    }
+                    try { await Task.Delay(10, pollToken).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { break; }
+                }
+            });
+        }
+
         try
         {
-            while (await frames.Reader.WaitToReadAsync(token).ConfigureAwait(false))
+            while (true)
             {
-                while (frames.Reader.TryRead(out var frame))
+                token.ThrowIfCancellationRequested();
+                var next = await Task.Run(() => NativeBackendHost.Execute<NextRequest, NextResponse>(
+                    "player.video.next",
+                    new NextRequest { SessionId = sessionId },
+                    null,
+                    () => token.IsCancellationRequested ? 1 : 0)).ConfigureAwait(false);
+                if (next.Cancelled) throw new OperationCanceledException(token);
+                if (!next.Success || next.Payload is null)
+                    throw new IOException(next.Error ?? "FFmpeg 未能连续解码视频。");
+                var payload = next.Payload;
+                int bytes = payload.FrameBytes > 0 ? payload.FrameBytes : lastBytes;
+                lastBytes = bytes;
+                SyncCounters(payload.Counters, bytes);
+                if (string.Equals(payload.Status, "frame", StringComparison.Ordinal))
                 {
+                    byte[] pixels;
+                    if (buffers.Count > 0)
+                    {
+                        pixels = buffers[^1];
+                        buffers.RemoveAt(buffers.Count - 1);
+                    }
+                    else
+                    {
+                        pixels = bufferPool?.Rent(bytes) ?? new byte[bytes];
+                        stats?.RecordProduced();
+                        accountedProduced++;
+                    }
                     if (token.IsCancellationRequested)
                     {
-                        bufferPool?.Return(frame.Rgba);
+                        bufferPool?.Return(pixels);
                         stats?.RecordReturnedOnCancelAfterRead();
                         token.ThrowIfCancellationRequested();
+                        throw new OperationCanceledException(token);
+                    }
+                    try
+                    {
+                        NativeBackendHost.CopyPlaybackFrame(sessionId, pixels);
+                    }
+                    catch
+                    {
+                        bufferPool?.Return(pixels);
+                        stats?.RecordReturnedOnDecodeAbort();
+                        throw;
                     }
                     stats?.RecordYielded();
-                    yield return frame;
+                    yield return new LutVideoFrame(pixels, payload.Width, payload.Height, payload.PositionMs);
+                    continue;
                 }
+                if (string.Equals(payload.Status, "error", StringComparison.Ordinal))
+                    throw new IOException(payload.Error ?? "FFmpeg 未能连续解码视频。");
+                if (string.Equals(payload.Status, "eof", StringComparison.Ordinal)) break;
+                throw new IOException("播放器返回了未知帧状态。");
             }
         }
         finally
         {
-            await stop.CancelAsync().ConfigureAwait(false);
-            await producer.ConfigureAwait(false);
-            // 释放通道中可能尚未被消费的残留帧缓冲（生产者已结束，不再有并发写入）。
-            while (frames.Reader.TryRead(out var leftover))
+            if (pollCts is not null) pollCts.Cancel();
+            if (pollTask is not null)
             {
-                bufferPool?.Return(leftover.Rgba);
+                try { await pollTask.ConfigureAwait(false); } catch { }
+            }
+            pollCts?.Dispose();
+            try
+            {
+                var closed = NativeBackendHost.Execute<CloseRequest, VideoCloseResponse>(
+                    "player.close", new CloseRequest { SessionId = sessionId });
+                if (closed.Success && closed.Payload?.Counters is not null)
+                {
+                    int bytes = closed.Payload.FrameBytes > 0 ? closed.Payload.FrameBytes : lastBytes;
+                    SyncCounters(closed.Payload.Counters, bytes);
+                }
+            }
+            catch
+            {
+                // 关闭已尽力收束 Rust 会话；下面归还 C# 尚未处置的租借缓冲。
+            }
+            while (buffers.Count > 0)
+            {
+                byte[] leftover = buffers[^1];
+                buffers.RemoveAt(buffers.Count - 1);
+                bufferPool?.Return(leftover);
                 stats?.RecordReturnedOnDrain();
             }
         }
     }
 
-    private static async Task DecodeAsync(string ffmpeg, string path, long positionMs,
-        ChannelWriter<LutVideoFrame> writer, CancellationToken token, Func<long?>? audioClockMs, LutBufferPool? bufferPool,
-        LutPreviewPipelineStats? stats, int previewWidth, int previewHeight, double previewFps)
-    {
-        token.ThrowIfCancellationRequested();
-        string scale = "fps=" + previewFps.ToString("0.###", CultureInfo.InvariantCulture) + ","
-            + LutPreviewSizing.BuildContainFilter(previewWidth, previewHeight);
-        using var process = Start(ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-err_detect", "ignore_err",
-            "-fflags", "+discardcorrupt+genpts", "-ss", (positionMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture),
-            "-i", path, "-map", "0:V:0", "-an", "-sn", "-dn", "-vf", scale, "-threads", "0",
-            "-pix_fmt", "rgba", "-c:v", "pam", "-f", "image2pipe", "pipe:1");
-        var errors = process.StandardError.ReadToEndAsync();
-        using var output = new BufferedStream(process.StandardOutput.BaseStream, 65536);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        using var pacer = new HighResPacer();
-        // 匿名管道可能阻塞。取消仅投递终止请求，退出时等待自己的回调收尾，再释放进程句柄。
-        Task? stopping = null;
-        var registration = timeout.Token.Register(() => stopping = Task.Run(() => Stop(process)));
-        try
-        {
-            var clock = new Stopwatch();
-            long index = 0;
-            while (true)
-            {
-                token.ThrowIfCancellationRequested();
-                timeout.CancelAfter(TimeSpan.FromSeconds(15));
-                long offset = (long)Math.Round(index * 1000.0 / previewFps);
-                long targetPos = positionMs + offset;
-                var frame = ReadFrame(output, targetPos, bufferPool, previewWidth, previewHeight);
-                if (frame is null) break;
-                stats?.RecordProduced();
-                bool ownsFrame = true;
-                try
-                {
-                    if (!clock.IsRunning) clock.Start();
-
-                    // 优先跟随真实音频主时钟；无音频时用高精度等待定时器替代 15.6ms 粒度的 Task.Delay。
-                    long? audioPos = audioClockMs?.Invoke();
-                    double waitMs = audioPos.HasValue
-                        ? targetPos - audioPos.Value
-                        : offset - clock.Elapsed.TotalMilliseconds;
-                    if (waitMs >= 0.5)
-                    {
-                        pacer.Wait(Math.Min(waitMs, 250.0), token);
-                    }
-                    else if (audioPos.HasValue && waitMs < -80.0 && index > 0)
-                    {
-                        // 视频明显落后于音频时跳过本帧以快速追齐音画。
-                        bufferPool?.Return(frame.Rgba);
-                        ownsFrame = false;
-                        stats?.RecordDroppedByAudioCatchUp();
-                        index++;
-                        continue;
-                    }
-                    token.ThrowIfCancellationRequested();
-                    if (writer.TryWrite(frame))
-                    {
-                        ownsFrame = false;
-                    }
-                    else
-                    {
-                        bufferPool?.Return(frame.Rgba);
-                        ownsFrame = false;
-                        stats?.RecordReturnedOnWriteFailure();
-                    }
-                    index++;
-                }
-                finally
-                {
-                    if (ownsFrame)
-                    {
-                        bufferPool?.Return(frame.Rgba);
-                        stats?.RecordReturnedOnDecodeAbort();
-                    }
-                }
-            }
-            await process.WaitForExitAsync(timeout.Token);
-            string message = await errors;
-            if (index == 0 || process.ExitCode != 0)
-                throw new IOException("FFmpeg 未能连续解码视频。" + message[^Math.Min(400, message.Length)..]);
-        }
-        catch (Exception) when (token.IsCancellationRequested) { throw new OperationCanceledException(token); }
-        catch (Exception) when (timeout.IsCancellationRequested) { throw new IOException("FFmpeg 读取视频帧超时。"); }
-        finally
-        {
-            await registration.DisposeAsync().ConfigureAwait(false);
-            if (stopping is not null) await stopping.ConfigureAwait(false);
-            else Stop(process);
-        }
-    }
-
+    /// <summary>
+    /// 供 docs Bench 管道吞吐场景反射调用的兼容读帧缝（同一 PAM 头校验与 1MiB 分段读取规则）。
+    /// 生产播放和解码走 Rust 宿主，此方法只服务 Bench 的 CappedRead 对比入口。
+    /// </summary>
     private static LutVideoFrame? ReadFrame(Stream output, long position, LutBufferPool? bufferPool,
         int previewWidth, int previewHeight)
     {
@@ -327,77 +391,4 @@ public static class LutVideoPreview
         }
         throw new InvalidDataException("FFmpeg 返回的视频帧格式无效。");
     }
-
-    /// <summary>
-    /// Windows 高精度等待定时器（CREATE_WAITABLE_TIMER_HIGH_RESOLUTION），不改全局系统时钟精度，
-    /// 消除 Task.Delay 按 15.625ms 量子睡眠造成的 46.5ms/46.5ms/31.0ms 抖动。
-    /// </summary>
-    private sealed class HighResPacer : IDisposable
-    {
-        private nint _timer;
-
-        public HighResPacer()
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                _timer = CreateWaitableTimerExW(0, null, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-                if (_timer == 0)
-                    _timer = CreateWaitableTimerExW(0, null, 0, TIMER_ALL_ACCESS);
-            }
-        }
-
-        public void Wait(double milliseconds, CancellationToken token)
-        {
-            if (milliseconds <= 0) return;
-            if (_timer == 0)
-            {
-                if (token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(milliseconds)))
-                    throw new OperationCanceledException(token);
-                return;
-            }
-            // 以 2ms 分段等待或直接等完整周期后检查取消（用 CancelWaitableTimer 或短周期切片，确保暂停响应 <= 10ms）。
-            double remaining = milliseconds;
-            while (remaining > 0.25)
-            {
-                token.ThrowIfCancellationRequested();
-                double slice = Math.Min(remaining, 10.0);
-                long dueTime100ns = -(long)Math.Round(slice * 10_000.0);
-                if (dueTime100ns >= 0) break;
-                if (!SetWaitableTimer(_timer, ref dueTime100ns, 0, 0, 0, false))
-                {
-                    if (token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(slice)))
-                        throw new OperationCanceledException(token);
-                }
-                else
-                {
-                    // 同时等 timer 与取消令牌，避免阻塞暂停/关闭。
-                    long startTicks = Stopwatch.GetTimestamp();
-                    uint index = WaitForSingleObject(_timer, (uint)Math.Ceiling(slice) + 5);
-                    if (index != WAIT_OBJECT_0)
-                        token.ThrowIfCancellationRequested();
-                    double elapsed = (Stopwatch.GetTimestamp() - startTicks) * 1000.0 / Stopwatch.Frequency;
-                    remaining -= elapsed;
-                    continue;
-                }
-                remaining -= slice;
-            }
-        }
-
-        public void Dispose()
-        {
-            nint handle = Interlocked.Exchange(ref _timer, 0);
-            if (handle != 0) CloseHandle(handle);
-        }
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern nint CreateWaitableTimerExW(nint lpTimerAttributes, string? lpTimerName, uint dwFlags, uint dwDesiredAccess);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetWaitableTimer(nint hTimer, ref long lpDueTime, int lPeriod, nint pfnCompletionRoutine, nint lpArgToCompletionRoutine, [MarshalAs(UnmanagedType.Bool)] bool fResume);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern uint WaitForSingleObject(nint hHandle, uint dwMilliseconds);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CloseHandle(nint hObject);
 }
