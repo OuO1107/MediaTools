@@ -126,6 +126,8 @@ impl Drop for Pacer {
     }
 }
 
+const MAX_RECYCLE_FRAMES: usize = 2;
+
 struct Frame {
     data: Vec<u8>,
     width: usize,
@@ -145,8 +147,9 @@ pub(crate) struct VideoCounters {
 }
 
 struct VideoState {
-    pending: Option<Frame>,
-    current: Option<Frame>,
+    pending: Option<Arc<Frame>>,
+    current: Option<Arc<Frame>>,
+    recycle: Vec<Vec<u8>>,
     eof: bool,
     error: Option<String>,
     audio_clock: Option<i64>,
@@ -213,11 +216,19 @@ impl VideoSession {
                 let _ = child.wait();
             }
         }
-        let mut state = self.core.lock();
-        if state.pending.take().is_some() {
-            state.counters.returned_drain += 1;
-        }
-        state.current.take();
+        let (pending, current, recycled) = {
+            let mut state = self.core.lock();
+            let pending = state.pending.take();
+            if pending.is_some() {
+                state.counters.returned_drain += 1;
+            }
+            let current = state.current.take();
+            let recycled = std::mem::take(&mut state.recycle);
+            (pending, current, recycled)
+        };
+        drop(pending);
+        drop(current);
+        drop(recycled);
     }
 
     pub fn snapshot(&self) -> VideoCloseSummary {
@@ -234,13 +245,17 @@ impl VideoSession {
 
     #[cfg(test)]
     pub(crate) fn clear_current(&mut self) {
-        self.core.lock().current.take();
+        let old = self.core.lock().current.take();
+        drop(old);
     }
 
     pub fn copy_frame(&self, destination: *mut u8, byte_length: usize) -> i32 {
-        let state = self.core.lock();
-        let Some(frame) = state.current.as_ref() else {
-            return -3;
+        let frame = {
+            let state = self.core.lock();
+            match state.current.as_ref() {
+                Some(frame) => Arc::clone(frame),
+                None => return -3,
+            }
         };
         if frame.data.len() != byte_length {
             return -1;
@@ -299,6 +314,7 @@ pub(crate) fn open(
         state: Mutex::new(VideoState {
             pending: None,
             current: None,
+            recycle: Vec::new(),
             eof: false,
             error: None,
             audio_clock: request.initial_audio_clock_ms,
@@ -439,11 +455,25 @@ fn build_args(request: &OpenRequest) -> Vec<String> {
     ]
 }
 
+#[cfg(test)]
 fn read_frame<R: Read>(
     reader: &mut BufReader<R>,
     preview_width: usize,
     preview_height: usize,
 ) -> Result<Option<(Vec<u8>, usize, usize)>, String> {
+    let mut rgba = Vec::new();
+    match read_frame_into(reader, preview_width, preview_height, &mut rgba)? {
+        Some((width, height)) => Ok(Some((rgba, width, height))),
+        None => Ok(None),
+    }
+}
+
+fn read_frame_into<R: Read>(
+    reader: &mut BufReader<R>,
+    preview_width: usize,
+    preview_height: usize,
+    rgba: &mut Vec<u8>,
+) -> Result<Option<(usize, usize)>, String> {
     let mut header = [0u8; 256];
     let mut length = 0usize;
     loop {
@@ -493,7 +523,10 @@ fn read_frame<R: Read>(
         .checked_mul(height)
         .and_then(|value| value.checked_mul(4))
         .ok_or_else(|| "FFmpeg 返回的视频帧格式无效。".to_owned())?;
-    let mut rgba: Vec<u8> = Vec::with_capacity(byte_length);
+    rgba.clear();
+    if rgba.capacity() < byte_length {
+        rgba.reserve_exact(byte_length - rgba.capacity());
+    }
     // SAFETY: every byte is overwritten by read_exact before the Vec is read.
     unsafe {
         rgba.set_len(byte_length);
@@ -507,7 +540,7 @@ fn read_frame<R: Read>(
             .map_err(|error| format!("读取视频帧失败：{error}"))?;
         offset = end;
     }
-    Ok(Some((rgba, width, height)))
+    Ok(Some((width, height)))
 }
 
 fn reap_child(
@@ -590,6 +623,26 @@ fn tail_chars(text: &str, max: usize) -> String {
     }
 }
 
+fn take_recycled(core: &VideoCore) -> Vec<u8> {
+    core.lock().recycle.pop().unwrap_or_default()
+}
+
+fn recycle_data(core: &VideoCore, data: Vec<u8>) {
+    if data.is_empty() {
+        return;
+    }
+    let mut state = core.lock();
+    if state.recycle.len() < MAX_RECYCLE_FRAMES {
+        state.recycle.push(data);
+    }
+}
+
+fn recycle_frame(core: &VideoCore, frame: Arc<Frame>) {
+    if let Ok(frame) = Arc::try_unwrap(frame) {
+        recycle_data(core, frame.data);
+    }
+}
+
 fn decode_main(
     request: OpenRequest,
     core: Arc<VideoCore>,
@@ -668,34 +721,43 @@ fn decode_main(
         }
         let offset = (index as f64 * 1000.0 / request.preview_fps).round_ties_even() as i64;
         let target_position = request.position_ms + offset;
-        let frame_result = read_frame(
+        let mut reused = take_recycled(&core);
+        let frame_result = read_frame_into(
             &mut output,
             request.preview_width,
             request.preview_height,
+            &mut reused,
         );
         {
             let mut guard = deadline.lock().unwrap_or_else(|error| error.into_inner());
             *guard = None;
         }
         match frame_result {
-            Ok(Some((data, width, height))) => {
+            Ok(Some((width, height))) => {
+                let data = reused;
                 if core.closed.load(Ordering::SeqCst) {
-                    let mut state = core.lock();
-                    state.counters.produced += 1;
-                    state.counters.returned_decode_abort += 1;
-                    state.last_width = width;
-                    state.last_height = height;
-                    state.frame_bytes = data.len();
+                    {
+                        let mut state = core.lock();
+                        state.counters.produced += 1;
+                        state.counters.returned_decode_abort += 1;
+                        state.last_width = width;
+                        state.last_height = height;
+                        state.frame_bytes = data.len();
+                    }
+                    recycle_data(&core, data);
                     break;
                 }
                 if timed_out.load(Ordering::SeqCst) {
                     timed_out_during_read = true;
-                    let mut state = core.lock();
-                    state.counters.produced += 1;
-                    state.counters.returned_decode_abort += 1;
-                    state.last_width = width;
-                    state.last_height = height;
-                    state.frame_bytes = data.len();
+                    {
+                        let mut state = core.lock();
+                        state.counters.produced += 1;
+                        state.counters.returned_decode_abort += 1;
+                        state.last_width = width;
+                        state.last_height = height;
+                        state.frame_bytes = data.len();
+                    }
+                    recycle_data(&core, data);
                     break;
                 }
                 {
@@ -718,8 +780,11 @@ fn decode_main(
                             .unwrap_or(0.0)
                 };
                 if wait_ms >= 0.5 && !pacer.wait(wait_ms.min(250.0), &core) {
-                    let mut state = core.lock();
-                    state.counters.returned_decode_abort += 1;
+                    {
+                        let mut state = core.lock();
+                        state.counters.returned_decode_abort += 1;
+                    }
+                    recycle_data(&core, data);
                     break;
                 }
                 if audio_position.is_some() && wait_ms < -80.0 && index > 0 {
@@ -727,32 +792,42 @@ fn decode_main(
                         let mut state = core.lock();
                         state.counters.dropped_audio += 1;
                     }
+                    recycle_data(&core, data);
                     index += 1;
                     continue;
                 }
-                let mut state = core.lock();
-                if core.closed.load(Ordering::SeqCst) {
-                    state.counters.returned_decode_abort += 1;
-                    break;
+                let recycled_old = {
+                    let mut state = core.lock();
+                    if core.closed.load(Ordering::SeqCst) {
+                        state.counters.returned_decode_abort += 1;
+                        drop(state);
+                        recycle_data(&core, data);
+                        break;
+                    }
+                    let old = state.pending.replace(Arc::new(Frame {
+                        data,
+                        width,
+                        height,
+                        position_ms: target_position,
+                    }));
+                    if old.is_some() {
+                        state.counters.dropped_channel += 1;
+                    }
+                    old
+                };
+                if let Some(old) = recycled_old {
+                    recycle_frame(&core, old);
                 }
-                if let Some(old) = state.pending.replace(Frame {
-                    data,
-                    width,
-                    height,
-                    position_ms: target_position,
-                }) {
-                    let _ = old;
-                    state.counters.dropped_channel += 1;
-                }
-                drop(state);
                 core.cv.notify_all();
                 index += 1;
             }
             Ok(None) => {
+                recycle_data(&core, reused);
                 natural_eof = true;
                 break;
             }
             Err(message) => {
+                recycle_data(&core, reused);
                 if core.closed.load(Ordering::SeqCst) {
                     break;
                 }
@@ -929,9 +1004,12 @@ pub(crate) fn next(
             let width = frame.width;
             let height = frame.height;
             let position_ms = frame.position_ms;
-            state.current = Some(frame);
+            let old = state.current.replace(frame);
             let response = snapshot_response("frame", None, width, height, position_ms, &state);
             drop(state);
+            if let Some(old) = old {
+                recycle_frame(&core, old);
+            }
             return serde_json::to_value(response)
                 .map_err(|error| ProcessingError::Failure(error.to_string()));
         }
@@ -950,12 +1028,10 @@ pub(crate) fn next(
         if core.closed.load(Ordering::SeqCst) {
             return Err(ProcessingError::Failure("播放会话已关闭。".into()));
         }
-        drop(state);
         cancel.check()?;
-        let guard = core.lock();
         let (guard, _) = core
             .cv
-            .wait_timeout(guard, Duration::from_millis(10))
+            .wait_timeout(state, Duration::from_millis(5))
             .map_err(|_| ProcessingError::Failure("视频会话状态损坏。".into()))?;
         state = guard;
     }
@@ -996,12 +1072,13 @@ pub(crate) fn test_session(data: Vec<u8>, width: usize, height: usize) -> VideoS
     let core = Arc::new(VideoCore {
         state: Mutex::new(VideoState {
             pending: None,
-            current: Some(Frame {
+            current: Some(Arc::new(Frame {
                 data,
                 width,
                 height,
                 position_ms: 123,
-            }),
+            })),
+            recycle: Vec::new(),
             eof: false,
             error: None,
             audio_clock: None,

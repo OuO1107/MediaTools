@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Services.Native;
@@ -44,7 +43,7 @@ public sealed class LutPreviewPipelineStats
 /// <summary>
 /// 一次播放只启动一个由 Rust 播放器宿主托管的 FFmpeg 解码会话；探帧、解码、PAM 解析、
 /// 1MiB 分段管道读取、高精度节拍、音画追赶丢帧与容量 1 的 DropOldest 帧槽都在原生侧执行。
-/// 本类保留原公共接口、帧池租还与 UI 帧所有权计数，并保留 Bench 管道测量所需的 ReadFrame 兼容缝。
+/// 本类保留原公共接口、帧池租还与 UI 帧所有权计数。
 /// </summary>
 public static class LutVideoPreview
 {
@@ -192,23 +191,23 @@ public static class LutVideoPreview
         long accountedDecodeAbort = 0;
         long accountedDrain = 0;
         int lastBytes = checked(width * height * 4);
-        var buffers = new List<byte[]>();
+        var held = new List<byte[]>();
 
-        void DropTo(long target, ref long accounted, int bytes, Action record)
+        void DisposeUnits(long target, ref long accounted, int bytes, Action record)
         {
             while (accounted < target)
             {
-                if (buffers.Count > 0)
+                if (held.Count > 0)
                 {
-                    byte[] buffered = buffers[^1];
-                    buffers.RemoveAt(buffers.Count - 1);
+                    byte[] buffered = held[^1];
+                    held.RemoveAt(held.Count - 1);
                     bufferPool?.Return(buffered);
                 }
                 else
                 {
-                    // 防御性路径：累计丢弃超过当前待分配产出时补记一帧再立即归还，保持守恒不泄漏。
-                    byte[] extra = bufferPool?.Rent(bytes) ?? new byte[bytes];
-                    bufferPool?.Return(extra);
+                    // 与产出计数配对：每个 produced 只租借一次；丢弃帧立即归还，不积压大缓冲。
+                    byte[] recycled = bufferPool?.Rent(bytes) ?? new byte[bytes];
+                    bufferPool?.Return(recycled);
                     stats?.RecordProduced();
                     accountedProduced++;
                 }
@@ -217,22 +216,30 @@ public static class LutVideoPreview
             }
         }
 
-        void SyncCounters(VideoCounters? counters, int bytes)
+        void SyncCounters(VideoCounters? counters, int bytes, bool willDeliver)
         {
             if (counters is null) return;
             if (bytes <= 0) bytes = checked(width * height * 4);
+            DisposeUnits(counters.DroppedChannel, ref accountedDroppedChannel, bytes, () => { stats?.RecordDroppedByChannel(); });
+            DisposeUnits(counters.DroppedAudio, ref accountedDroppedAudio, bytes, () => { stats?.RecordDroppedByAudioCatchUp(); });
+            DisposeUnits(counters.ReturnedWriteFailure, ref accountedWriteFailure, bytes, () => { stats?.RecordReturnedOnWriteFailure(); });
+            DisposeUnits(counters.ReturnedDecodeAbort, ref accountedDecodeAbort, bytes, () => { stats?.RecordReturnedOnDecodeAbort(); });
+            DisposeUnits(counters.ReturnedDrain, ref accountedDrain, bytes, () => { stats?.RecordReturnedOnDrain(); });
             while (accountedProduced < counters.Produced)
             {
                 byte[] pixels = bufferPool?.Rent(bytes) ?? new byte[bytes];
-                buffers.Add(pixels);
+                held.Add(pixels);
                 stats?.RecordProduced();
                 accountedProduced++;
             }
-            DropTo(counters.DroppedChannel, ref accountedDroppedChannel, bytes, () => { stats?.RecordDroppedByChannel(); });
-            DropTo(counters.DroppedAudio, ref accountedDroppedAudio, bytes, () => { stats?.RecordDroppedByAudioCatchUp(); });
-            DropTo(counters.ReturnedWriteFailure, ref accountedWriteFailure, bytes, () => { stats?.RecordReturnedOnWriteFailure(); });
-            DropTo(counters.ReturnedDecodeAbort, ref accountedDecodeAbort, bytes, () => { stats?.RecordReturnedOnDecodeAbort(); });
-            DropTo(counters.ReturnedDrain, ref accountedDrain, bytes, () => { stats?.RecordReturnedOnDrain(); });
+            if (willDeliver && held.Count == 0)
+            {
+                // 防御性路径：产出计数已由丢弃/归还事件消费完时补记一帧，保持守恒不泄漏。
+                byte[] extra = bufferPool?.Rent(bytes) ?? new byte[bytes];
+                held.Add(extra);
+                stats?.RecordProduced();
+                accountedProduced++;
+            }
         }
 
         CancellationTokenSource? pollCts = null;
@@ -279,21 +286,12 @@ public static class LutVideoPreview
                 var payload = next.Payload;
                 int bytes = payload.FrameBytes > 0 ? payload.FrameBytes : lastBytes;
                 lastBytes = bytes;
-                SyncCounters(payload.Counters, bytes);
-                if (string.Equals(payload.Status, "frame", StringComparison.Ordinal))
+                bool delivering = string.Equals(payload.Status, "frame", StringComparison.Ordinal);
+                SyncCounters(payload.Counters, bytes, delivering);
+                if (delivering)
                 {
-                    byte[] pixels;
-                    if (buffers.Count > 0)
-                    {
-                        pixels = buffers[^1];
-                        buffers.RemoveAt(buffers.Count - 1);
-                    }
-                    else
-                    {
-                        pixels = bufferPool?.Rent(bytes) ?? new byte[bytes];
-                        stats?.RecordProduced();
-                        accountedProduced++;
-                    }
+                    byte[] pixels = held[^1];
+                    held.RemoveAt(held.Count - 1);
                     if (token.IsCancellationRequested)
                     {
                         bufferPool?.Return(pixels);
@@ -336,59 +334,20 @@ public static class LutVideoPreview
                 if (closed.Success && closed.Payload?.Counters is not null)
                 {
                     int bytes = closed.Payload.FrameBytes > 0 ? closed.Payload.FrameBytes : lastBytes;
-                    SyncCounters(closed.Payload.Counters, bytes);
+                    SyncCounters(closed.Payload.Counters, bytes, false);
                 }
             }
             catch
             {
                 // 关闭已尽力收束 Rust 会话；下面归还 C# 尚未处置的租借缓冲。
             }
-            while (buffers.Count > 0)
+            while (held.Count > 0)
             {
-                byte[] leftover = buffers[^1];
-                buffers.RemoveAt(buffers.Count - 1);
+                byte[] leftover = held[^1];
+                held.RemoveAt(held.Count - 1);
                 bufferPool?.Return(leftover);
                 stats?.RecordReturnedOnDrain();
             }
         }
-    }
-
-    /// <summary>
-    /// 供 docs Bench 管道吞吐场景反射调用的兼容读帧缝（同一 PAM 头校验与 1MiB 分段读取规则）。
-    /// 生产播放和解码走 Rust 宿主，此方法只服务 Bench 的 CappedRead 对比入口。
-    /// </summary>
-    private static LutVideoFrame? ReadFrame(Stream output, long position, LutBufferPool? bufferPool,
-        int previewWidth, int previewHeight)
-    {
-        Span<byte> header = stackalloc byte[256];
-        for (int i = 0; i < header.Length; i++)
-        {
-            int next = output.ReadByte();
-            if (next < 0 && i == 0) return null;
-            if (next < 0) throw new EndOfStreamException("视频帧头不完整。");
-            header[i] = (byte)next;
-            if (next != '\n' || !header[..(i + 1)].EndsWith("ENDHDR\n"u8)) continue;
-            var fields = Encoding.ASCII.GetString(header[..(i + 1)]).Split('\n');
-            if (fields.Length < 7 || fields[0] != "P7" || !fields[1].StartsWith("WIDTH ", StringComparison.Ordinal)
-                || !fields[2].StartsWith("HEIGHT ", StringComparison.Ordinal) || fields[3] != "DEPTH 4" || fields[4] != "MAXVAL 255"
-                || !int.TryParse(fields[1].AsSpan(6), out int width) || !int.TryParse(fields[2].AsSpan(7), out int height)
-                || width < 1 || height < 1 || width > previewWidth || height > previewHeight) break;
-            int length = width * height * 4;
-            byte[] rgba = bufferPool is not null ? bufferPool.Rent(length) : GC.AllocateUninitializedArray<byte>(length);
-            try
-            {
-                // 4K RGBA 单帧约 32 MiB，Windows 匿名管道在整帧大请求下吞吐明显下降。
-                const int chunkBytes = 1024 * 1024;
-                for (int offset = 0; offset < length; offset += chunkBytes)
-                    output.ReadExactly(rgba.AsSpan(offset, Math.Min(chunkBytes, length - offset)));
-                return new LutVideoFrame(rgba, width, height, position);
-            }
-            catch
-            {
-                bufferPool?.Return(rgba);
-                throw;
-            }
-        }
-        throw new InvalidDataException("FFmpeg 返回的视频帧格式无效。");
     }
 }
