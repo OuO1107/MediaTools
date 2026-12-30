@@ -1,18 +1,18 @@
 #nullable enable
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Numerics;
+using System.Text.Json.Nodes;
 using System.Threading;
+using MediaTools.Services.Native;
 
 namespace MediaTools.Services.Lut;
 
 /// <summary>
 /// 一张 3D LUT 的不可变数据（CUBE 文本解析结果）。
-/// 拆成独立文件的原因见 <c>LutPreviewMapper</c>/<c>LutFrameExtraction</c>：
-/// 它们分别只有几十到两百行、各自职责单一，塞在 500 行的 GPU 渲染文件里
-/// 任何一处扩展都要动整份渲染引擎。
+/// 解析、校验、定义域规则由原生后端 lutcube.cube.* 提供，C# 仅做数据组装与异常映射。
 /// </summary>
 public sealed record CubeLut(int Size, Vector3[] Values, string Title, Vector3 DomainMin, Vector3 DomainMax)
 {
@@ -27,32 +27,13 @@ public sealed record CubeLut(int Size, Vector3[] Values, string Title, Vector3 D
     public static bool TryReadGridSize(string? path, out int size)
     {
         size = 0;
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return false;
         try
         {
-            int scannedLines = 0;
-            foreach (string source in File.ReadLines(path))
-            {
-                if (++scannedLines > 2048) return false;
-                string line = source.Trim();
-                if (line.Length == 0 || line[0] == '#') continue;
-                int comment = line.IndexOf('#', line.LastIndexOf('"') + 1);
-                if (comment >= 0) line = line[..comment].TrimEnd();
-                if (line.Length == 0) continue;
-                if (char.IsAsciiDigit(line[0]) || line[0] is '-' or '+' or '.') return false;
-                string[] parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length == 2 && parts[0].Equals("LUT_3D_SIZE", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
-                        && parsed is >= 2 and <= 256)
-                    {
-                        size = parsed;
-                        return true;
-                    }
-                    return false;
-                }
-            }
-            return false;
+            var payload = new JsonObject { ["path"] = path is null ? null : JsonValue.Create(path) };
+            JsonObject response = LutCubeNative.Call("lutcube.cube.tryreadgridsize", payload);
+            bool ok = response["ok"]?.GetValue<bool>() == true;
+            if (ok) size = response["size"]?.GetValue<int>() ?? 0;
+            return ok;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
@@ -68,124 +49,49 @@ public sealed record CubeLut(int Size, Vector3[] Values, string Title, Vector3 D
 
     internal static HighPrecisionCubeLut LoadHighPrecisionChecked(string path, Action checkCancelled, bool requireFloatFinite = false)
     {
-        if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("CUBE 路径为空。", nameof(path));
-        int size = 0, number = 0;
-        bool hasMinimum = false, hasMaximum = false, hasTitle = false;
-        string title = string.Empty;
-        RgbDouble minimum = RgbDouble.Zero, maximum = RgbDouble.One;
-        var values = new List<RgbDouble>();
-        InvalidDataException Error(string reason) => new($"CUBE 第 {Math.Max(1, number)} 行：{reason}");
-        RgbDouble Parse(string[] parts, int offset)
+        var payload = new JsonObject
         {
-            if (parts.Length != offset + 3
-                || !TryDouble(parts[offset], requireFloatFinite, out double x)
-                || !TryDouble(parts[offset + 1], requireFloatFinite, out double y)
-                || !TryDouble(parts[offset + 2], requireFloatFinite, out double z))
-                throw Error(offset == 0 ? "采样点应含三个有限数值。" : "定义域应含三个有限数值。");
-            return new RgbDouble(x, y, z);
-        }
-
-        checkCancelled();
-        Span<Range> fields = stackalloc Range[4];
-        foreach (string source in File.ReadLines(path))
-        {
-            if ((++number & 1023) == 0) checkCancelled();
-            string line = source.Trim();
-            if (line.Length == 0 || line[0] == '#') continue;
-            // 标题引号内的 # 是名称的一部分，其他位置允许行尾注释。
-            int comment = line.IndexOf('#', line.LastIndexOf('"') + 1);
-            if (comment >= 0) line = line[..comment].TrimEnd();
-            if (size != 0 && line.Length > 0 && (char.IsAsciiDigit(line[0]) || line[0] is '-' or '+' or '.'))
-            {
-                if (values.Count >= size * size * size) throw Error("采样点多于声明的网格尺寸。");
-                ReadOnlySpan<char> sample = line;
-                if (sample.SplitAny(fields, ReadOnlySpan<char>.Empty, StringSplitOptions.RemoveEmptyEntries) != 3
-                    || !TryDouble(sample[fields[0]], requireFloatFinite, out double red)
-                    || !TryDouble(sample[fields[1]], requireFloatFinite, out double green)
-                    || !TryDouble(sample[fields[2]], requireFloatFinite, out double blue))
-                    throw Error("采样点应含三个有限数值。");
-                values.Add(new RgbDouble(red, green, blue));
-                continue;
-            }
-            string[] parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length == 0) continue;
-            if (parts[0].Equals("TITLE", StringComparison.OrdinalIgnoreCase))
-            {
-                if (hasTitle || values.Count != 0 || parts.Length < 2) throw Error("TITLE 无效或重复。");
-                title = line[5..].Trim();
-                if (title.StartsWith('"') && (title.Length < 2 || !title.EndsWith('"'))) throw Error("TITLE 缺少结束引号。");
-                title = title.Trim('"');
-                hasTitle = true;
-            }
-            else if (parts[0].Equals("LUT_3D_SIZE", StringComparison.OrdinalIgnoreCase))
-            {
-                if (size != 0 || parts.Length != 2 || !int.TryParse(parts[1], NumberStyles.Integer,
-                    CultureInfo.InvariantCulture, out size) || size is < 2 or > 256)
-                    throw Error("LUT_3D_SIZE 必须且只能指定一次，取值为 2 至 256 的整数。");
-                values.EnsureCapacity(Math.Min(size * size * size, 65 * 65 * 65));
-            }
-            else if (parts[0].Equals("DOMAIN_MIN", StringComparison.OrdinalIgnoreCase))
-            {
-                if (hasMinimum || values.Count != 0) throw Error("DOMAIN_MIN 重复或位于采样点之后。");
-                minimum = Parse(parts, 1);
-                hasMinimum = true;
-            }
-            else if (parts[0].Equals("DOMAIN_MAX", StringComparison.OrdinalIgnoreCase))
-            {
-                if (hasMaximum || values.Count != 0) throw Error("DOMAIN_MAX 重复或位于采样点之后。");
-                maximum = Parse(parts, 1);
-                hasMaximum = true;
-            }
-            else
-            {
-                if (size == 0) throw Error("缺少 LUT_3D_SIZE 或包含不支持的头字段。");
-                if (values.Count >= size * size * size) throw Error("采样点多于声明的网格尺寸。");
-                values.Add(Parse(parts, 0));
-            }
-            if (values.Count == 0 && hasMinimum && hasMaximum && !ValidDomain(minimum, maximum, requireFloatFinite))
-                throw Error("CUBE 定义域无效。");
-        }
-        checkCancelled();
-        if (size == 0 || values.Count != size * size * size) throw Error("网格尺寸或采样点数无效。");
-        if (!ValidDomain(minimum, maximum, requireFloatFinite)) throw Error("CUBE 定义域无效。");
-        return new HighPrecisionCubeLut(size, values.ToArray(), title, minimum, maximum);
-    }
-
-    private static bool TryDouble(ReadOnlySpan<char> text, bool requireFloatFinite, out double value)
-    {
-        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) || !double.IsFinite(value))
-            return false;
-        if (requireFloatFinite && !float.IsFinite((float)value))
-            return false;
-        return true;
+            ["path"] = JsonValue.Create(path),
+            ["requireFloatFinite"] = JsonValue.Create(requireFloatFinite)
+        };
+        JsonObject response = LutCubeNative.Call("lutcube.cube.load", payload, checkCancelled: checkCancelled);
+        int size = response["size"]!.GetValue<int>();
+        string title = response["title"]?.GetValue<string>() ?? string.Empty;
+        RgbDouble min = LutCubeNative.ReadRgb(response["domainMin"]);
+        RgbDouble max = LutCubeNative.ReadRgb(response["domainMax"]);
+        double[] values = LutCubeNative.DecodeDoubles(response["valuesBase64"]!.GetValue<string>());
+        var points = new RgbDouble[values.Length / 3];
+        for (int i = 0; i < points.Length; i++)
+            points[i] = new RgbDouble(values[i * 3], values[i * 3 + 1], values[i * 3 + 2]);
+        return new HighPrecisionCubeLut(size, points, title, min, max);
     }
 
     internal static bool ValidDomain(Vector3 minimum, Vector3 maximum)
     {
-        Vector3 span = maximum - minimum;
-        return span.X > 0 && span.Y > 0 && span.Z > 0 && Finite(span) && Finite(Vector3.One / span);
+        var payload = new JsonObject
+        {
+            ["min"] = LutCubeNative.DoubleArray(minimum.X, minimum.Y, minimum.Z),
+            ["max"] = LutCubeNative.DoubleArray(maximum.X, maximum.Y, maximum.Z),
+            ["requireFloatFinite"] = JsonValue.Create(false),
+            ["vectorMode"] = JsonValue.Create(true)
+        };
+        return LutCubeNative.Call("lutcube.cube.validdomain", payload)["valid"]?.GetValue<bool>() == true;
     }
 
     internal static bool ValidDomain(RgbDouble minimum, RgbDouble maximum, bool requireFloatFinite = false)
     {
-        if (!minimum.IsFinite || !maximum.IsFinite) return false;
-        double dx = maximum.R - minimum.R;
-        double dy = maximum.G - minimum.G;
-        double dz = maximum.B - minimum.B;
-        if (dx <= 0 || dy <= 0 || dz <= 0 || !double.IsFinite(dx) || !double.IsFinite(dy) || !double.IsFinite(dz))
-            return false;
-        if (!double.IsFinite(1.0 / dx) || !double.IsFinite(1.0 / dy) || !double.IsFinite(1.0 / dz))
-            return false;
-        if (requireFloatFinite && !ValidDomain(minimum.ToVector3(), maximum.ToVector3()))
-            return false;
-        return true;
+        var payload = new JsonObject
+        {
+            ["min"] = LutCubeNative.DoubleArray(minimum.R, minimum.G, minimum.B),
+            ["max"] = LutCubeNative.DoubleArray(maximum.R, maximum.G, maximum.B),
+            ["requireFloatFinite"] = JsonValue.Create(requireFloatFinite),
+            ["vectorMode"] = JsonValue.Create(false)
+        };
+        return LutCubeNative.Call("lutcube.cube.validdomain", payload)["valid"]?.GetValue<bool>() == true;
     }
 
-    private static bool Finite(Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
-
     /// <summary>
-    /// 相对「恒等 LUT」的最大偏离（0~1）。用来判断一张 LUT 是否真的会改像素：
-    /// 恒等 LUT 时 GPU 输出等于输入是正确行为，不能当成失败；非恒等时输出还等于输入就必须报故障。
+    /// 相对「恒等 LUT」的最大偏离（0~1）。依赖 GPU 预览引擎的采样语义，保留为 D3D 预览接口。
     /// </summary>
     public float MaxDeviationFromIdentity()
     {
@@ -201,5 +107,149 @@ public sealed record CubeLut(int Size, Vector3[] Values, string Title, Vector3 D
                     worst = Math.Max(worst, Math.Abs(mapped.Z - point.Z));
                 }
         return worst;
+    }
+}
+
+internal static class LutCubeNative
+{
+    internal static JsonObject LutPayload(HighPrecisionCubeLut lut)
+    {
+        return new JsonObject
+        {
+            ["size"] = JsonValue.Create(lut.Size),
+            ["domainMin"] = DoubleArray(lut.DomainMin.R, lut.DomainMin.G, lut.DomainMin.B),
+            ["domainMax"] = DoubleArray(lut.DomainMax.R, lut.DomainMax.G, lut.DomainMax.B)
+        };
+    }
+
+    internal static JsonArray DoubleArray(params double[] values)
+    {
+        var array = new JsonArray();
+        foreach (double value in values) array.Add(JsonValue.Create(value));
+        return array;
+    }
+
+    internal static byte[] EncodeFloats(Vector3[] values)
+    {
+        var bytes = new byte[values.Length * 3 * 4];
+        int offset = 0;
+        foreach (Vector3 value in values)
+        {
+            BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(offset, 4), value.X); offset += 4;
+            BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(offset, 4), value.Y); offset += 4;
+            BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(offset, 4), value.Z); offset += 4;
+        }
+        return bytes;
+    }
+
+    internal static RgbDouble ReadRgb(JsonNode? node)
+    {
+        JsonArray array = node!.AsArray();
+        return new RgbDouble(array[0]!.GetValue<double>(), array[1]!.GetValue<double>(), array[2]!.GetValue<double>());
+    }
+
+    internal static double[] DecodeDoubles(string base64)
+    {
+        byte[] bytes = Convert.FromBase64String(base64);
+        var values = new double[bytes.Length / 8];
+        for (int i = 0; i < values.Length; i++)
+            values[i] = BinaryPrimitives.ReadDoubleLittleEndian(bytes.AsSpan(i * 8, 8));
+        return values;
+    }
+
+    internal static float[] DecodeFloats(string base64)
+    {
+        byte[] bytes = Convert.FromBase64String(base64);
+        var values = new float[bytes.Length / 4];
+        for (int i = 0; i < values.Length; i++)
+            values[i] = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(i * 4, 4));
+        return values;
+    }
+
+    internal static byte[]? EncodeNullable(params IEnumerable<RgbDouble>?[] values)
+    {
+        long points = 0;
+        foreach (var array in values)
+            if (array is not null)
+                foreach (var _ in array) points++;
+        if (points == 0) return null;
+        var bytes = new byte[points * 3 * 8];
+        int offset = 0;
+        foreach (var array in values)
+        {
+            if (array is null) continue;
+            foreach (RgbDouble value in array)
+            {
+                BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(offset, 8), value.R); offset += 8;
+                BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(offset, 8), value.G); offset += 8;
+                BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(offset, 8), value.B); offset += 8;
+            }
+        }
+        return bytes;
+    }
+
+    internal static JsonObject Call(string operation, JsonObject payload, byte[]? binary = null,
+        Action? checkCancelled = null, bool acceptPayloadOnFailure = false)
+    {
+        Exception? callbackError = null;
+        Func<int>? status = null;
+        if (checkCancelled is not null)
+        {
+            status = () =>
+            {
+                try { checkCancelled(); return 0; }
+                catch (OperationCanceledException error) { callbackError = error; return 1; }
+                catch (TimeoutException error) { callbackError = error; return 2; }
+            };
+        }
+        return Execute(operation, payload, binary, status, acceptPayloadOnFailure, () => callbackError);
+    }
+
+    internal static JsonObject CallStatus(string operation, JsonObject payload, Func<int>? status,
+        byte[]? binary = null, bool acceptPayloadOnFailure = false)
+    {
+        return Execute(operation, payload, binary, status, acceptPayloadOnFailure, null);
+    }
+
+    private static JsonObject Execute(string operation, JsonObject payload, byte[]? binary, Func<int>? status,
+        bool acceptPayloadOnFailure, Func<Exception?>? callbackErrorAccessor)
+    {
+        NativeResponse<JsonObject> response = NativeBackendHost.Execute<JsonObject, JsonObject>(operation, payload, binary, status);
+        if (acceptPayloadOnFailure && response.Payload is not null) return response.Payload;
+        Exception? callbackError = callbackErrorAccessor?.Invoke();
+        if (callbackError is not null && (response.Cancelled || response.TimedOut || !response.Success))
+            throw callbackError;
+        if (response.Success)
+            return response.Payload ?? new JsonObject();
+        if (response.Cancelled)
+            throw new OperationCanceledException(response.Error ?? "操作已取消。");
+        if (response.TimedOut)
+            throw new TimeoutException(response.Error ?? "操作超时。");
+        throw Map(response.Error ?? "原生后端调用失败。");
+    }
+
+    internal static Exception Map(string error)
+    {
+        string[] parts = error.Split('|', 3);
+        string code = parts.Length > 0 ? parts[0] : string.Empty;
+        string param = parts.Length > 1 ? parts[1] : string.Empty;
+        string message = parts.Length > 2 ? parts[2] : error;
+        return code switch
+        {
+            "A" => param.Length > 0 ? new ArgumentException(message, param) : new ArgumentException(message),
+            "AN" => new ArgumentNullException(param),
+            "AO" => param.Length > 0
+                ? (message.Length > 0 ? new ArgumentOutOfRangeException(param, message) : new ArgumentOutOfRangeException(param))
+                : new ArgumentOutOfRangeException(param),
+            "ID" => new InvalidDataException(message),
+            "NS" => new InvalidOperationException(message),
+            "IO" => new IOException(message),
+            "U" => new UnauthorizedAccessException(message),
+            "NF" => new FileNotFoundException(message),
+            "T" => new TimeoutException(message),
+            "OC" => new OperationCanceledException(message),
+            "F" => new FormatException(message),
+            _ => new IOException(message)
+        };
     }
 }

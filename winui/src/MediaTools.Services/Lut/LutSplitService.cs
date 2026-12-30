@@ -314,23 +314,51 @@ namespace MediaTools.Modules.Lut
         private static void ValidateRequest(LutSplitRequest request)
         {
             ArgumentNullException.ThrowIfNull(request);
-            if (request.Action is not ("inspect" or "export" or "preview")) throw new ArgumentException("未知 LUT 操作。");
-            if (request.Mode is not ("color" or "light" or "original" or "rebuild" or "all")) throw new ArgumentException("未知 LUT 模式。");
-            if (request.Mode == "all" && request.Action == "preview") throw new ArgumentException("全部模式仅用于导出，预览请选择单一模式。");
-            if (request.ColorStrength is < 0 or > 200 || request.LightStrength is < 0 or > 200 || request.Protect is < 0 or > 100)
-                throw new ArgumentException("LUT 参数超出范围。");
-            if (string.IsNullOrWhiteSpace(request.InputPath)) throw new ArgumentException("请先选择 .cube LUT。");
-            if (request.Action != "inspect" && string.IsNullOrWhiteSpace(request.OutputPath)) throw new ArgumentException("请选择输出路径。");
-            if (request.Action == "preview" && string.IsNullOrWhiteSpace(request.ImagePath)) throw new ArgumentException("请选择参考图片。");
-            if (request.ExportOptions is not null) LutResampler.ValidateOptions(request.ExportOptions);
+            var payload = new System.Text.Json.Nodes.JsonObject
+            {
+                ["action"] = request.Action is null ? null : System.Text.Json.Nodes.JsonValue.Create(request.Action),
+                ["mode"] = request.Mode is null ? null : System.Text.Json.Nodes.JsonValue.Create(request.Mode),
+                ["colorStrength"] = System.Text.Json.Nodes.JsonValue.Create(request.ColorStrength),
+                ["lightStrength"] = System.Text.Json.Nodes.JsonValue.Create(request.LightStrength),
+                ["protect"] = System.Text.Json.Nodes.JsonValue.Create(request.Protect),
+                ["inputPath"] = request.InputPath is null ? null : System.Text.Json.Nodes.JsonValue.Create(request.InputPath),
+                ["outputPath"] = request.OutputPath is null ? null : System.Text.Json.Nodes.JsonValue.Create(request.OutputPath),
+                ["imagePath"] = request.ImagePath is null ? null : System.Text.Json.Nodes.JsonValue.Create(request.ImagePath)
+            };
+            if (request.ExportOptions is not null)
+            {
+                payload["options"] = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["targetSize"] = request.ExportOptions.TargetSize.HasValue
+                        ? System.Text.Json.Nodes.JsonValue.Create(request.ExportOptions.TargetSize.Value) : null,
+                    ["interpolation"] = System.Text.Json.Nodes.JsonValue.Create((int)request.ExportOptions.Interpolation),
+                    ["decimalPlaces"] = System.Text.Json.Nodes.JsonValue.Create(request.ExportOptions.DecimalPlaces)
+                };
+            }
+            LutCubeNative.Call("lutcube.split.validate", payload);
         }
 
-        private static string ModeLabel(string mode) => mode switch
+        private static string ModeLabel(string mode)
         {
-            "color" => "只保留颜色", "light" => "只保留光影",
-            "original" => "原 LUT 效果", "rebuild" => "颜色 + 光影重组",
-            _ => throw new ArgumentException("未知 LUT 模式。")
-        };
+            var payload = new System.Text.Json.Nodes.JsonObject
+            {
+                ["mode"] = mode is null ? null : System.Text.Json.Nodes.JsonValue.Create(mode)
+            };
+            return LutCubeNative.Call("lutcube.split.modelabel", payload)["label"]!.GetValue<string>();
+        }
+
+        private static string BuildExportTitle(LutSplitRequest request, string sourceTitle)
+        {
+            var payload = new System.Text.Json.Nodes.JsonObject
+            {
+                ["mode"] = request.Mode is null ? null : System.Text.Json.Nodes.JsonValue.Create(request.Mode),
+                ["color"] = System.Text.Json.Nodes.JsonValue.Create(request.ColorStrength),
+                ["light"] = System.Text.Json.Nodes.JsonValue.Create(request.LightStrength),
+                ["protect"] = System.Text.Json.Nodes.JsonValue.Create(request.Protect),
+                ["sourceTitle"] = sourceTitle is null ? null : System.Text.Json.Nodes.JsonValue.Create(sourceTitle)
+            };
+            return LutCubeNative.Call("lutcube.split.title", payload)["title"]!.GetValue<string>();
+        }
 
         private static CubeLut MapCube(CubeLut cube, LutSplitRequest request, Action checkCancelled) =>
             LutPreviewMapper.MapChecked(cube, new LutPreviewSettings(request.Mode, request.ColorStrength,
@@ -364,11 +392,7 @@ namespace MediaTools.Modules.Lut
             }
 
             HighPrecisionCubeLut resampled = LutResampler.Resample(split, options, checkCancelled);
-            string title = ModeLabel(request.Mode)
-                + " C" + request.ColorStrength.ToString(CultureInfo.InvariantCulture)
-                + " L" + request.LightStrength.ToString(CultureInfo.InvariantCulture)
-                + " P" + request.Protect.ToString(CultureInfo.InvariantCulture)
-                + " - " + (source.Title.Length > 0 ? source.Title : "Separated LUT");
+            string title = BuildExportTitle(request, source.Title);
 
             using (var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             {
@@ -613,18 +637,11 @@ namespace MediaTools.Modules.Lut
 
         public static string QuoteArgument(string value)
         {
-            if (value.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0) throw new ArgumentException("路径含无效控制字符。");
-            var quoted = new StringBuilder("\"");
-            int slashes = 0;
-            foreach (char character in value)
+            var payload = new System.Text.Json.Nodes.JsonObject
             {
-                if (character == '\\') { slashes++; continue; }
-                quoted.Append('\\', character == '"' ? slashes * 2 + 1 : slashes);
-                quoted.Append(character);
-                slashes = 0;
-            }
-            quoted.Append('\\', slashes * 2).Append('"');
-            return quoted.ToString();
+                ["value"] = value is null ? null : System.Text.Json.Nodes.JsonValue.Create(value)
+            };
+            return LutCubeNative.Call("lutcube.split.quote", payload)["quoted"]!.GetValue<string>();
         }
 
         public static string SuggestedFileName(string input, string mode, int color, int light, int protect) =>
@@ -632,14 +649,17 @@ namespace MediaTools.Modules.Lut
 
         public static string SuggestedFileName(string input, string mode, int color, int light, int protect, int? targetSize, int? sourceSize)
         {
-            string sizeSuffix = targetSize is int ts && (sourceSize is null || ts != sourceSize.Value)
-                ? "_" + ts.ToString(CultureInfo.InvariantCulture)
-                : string.Empty;
-            return Path.GetFileNameWithoutExtension(input) + "_" + mode
-                + "_C" + color.ToString("D3", CultureInfo.InvariantCulture)
-                + "_L" + light.ToString("D3", CultureInfo.InvariantCulture)
-                + "_P" + protect.ToString("D3", CultureInfo.InvariantCulture)
-                + sizeSuffix + ".cube";
+            var payload = new System.Text.Json.Nodes.JsonObject
+            {
+                ["input"] = input is null ? null : System.Text.Json.Nodes.JsonValue.Create(input),
+                ["mode"] = mode is null ? null : System.Text.Json.Nodes.JsonValue.Create(mode),
+                ["color"] = System.Text.Json.Nodes.JsonValue.Create(color),
+                ["light"] = System.Text.Json.Nodes.JsonValue.Create(light),
+                ["protect"] = System.Text.Json.Nodes.JsonValue.Create(protect),
+                ["targetSize"] = targetSize.HasValue ? System.Text.Json.Nodes.JsonValue.Create(targetSize.Value) : null,
+                ["sourceSize"] = sourceSize.HasValue ? System.Text.Json.Nodes.JsonValue.Create(sourceSize.Value) : null
+            };
+            return LutCubeNative.Call("lutcube.split.suggestedfilename", payload)["name"]!.GetValue<string>();
         }
 
         private static LutSplitResult Failure(string message, bool cancelled = false) =>

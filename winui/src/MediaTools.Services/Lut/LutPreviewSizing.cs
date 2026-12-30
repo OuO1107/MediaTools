@@ -1,13 +1,13 @@
 #nullable enable
 
 using System;
-using System.Globalization;
+using System.Text.Json.Nodes;
 
 namespace MediaTools.Services.Lut;
 
 public readonly record struct LutPreviewDimensions(int Width, int Height);
 
-/// <summary>按源画幅和预览区物理像素计算目标帧，竖屏保持竖屏，不把素材塞进固定横画布。</summary>
+/// <summary>按源画幅和预览区物理像素计算目标帧（规则实现于原生后端 lutcube.sizing.*）。</summary>
 public static class LutPreviewSizing
 {
     public const int MaximumLongEdge = 3840;
@@ -16,47 +16,43 @@ public static class LutPreviewSizing
     public static LutPreviewDimensions Resolve(int sourceWidth, int sourceHeight,
         double viewportWidthPx, double viewportHeightPx)
     {
-        if (sourceWidth <= 0 || sourceHeight <= 0)
+        var payload = new JsonObject
         {
-            sourceWidth = 1920;
-            sourceHeight = 1080;
-        }
-
-        double fit = 1.0;
-        if (double.IsFinite(viewportWidthPx) && viewportWidthPx > 0
-            && double.IsFinite(viewportHeightPx) && viewportHeightPx > 0)
-            fit = Math.Min(viewportWidthPx / sourceWidth, viewportHeightPx / sourceHeight);
-
-        double cap = Math.Min(1.0, MaximumLongEdge / (double)Math.Max(sourceWidth, sourceHeight));
-        double scale = Math.Min(Math.Min(1.0, fit), cap);
-        int width = Even(sourceWidth * scale);
-        int height = Even(sourceHeight * scale);
-        return new LutPreviewDimensions(width, height);
+            ["sourceWidth"] = JsonValue.Create(sourceWidth),
+            ["sourceHeight"] = JsonValue.Create(sourceHeight),
+            ["viewportWidthPx"] = double.IsFinite(viewportWidthPx) ? JsonValue.Create(viewportWidthPx) : null,
+            ["viewportHeightPx"] = double.IsFinite(viewportHeightPx) ? JsonValue.Create(viewportHeightPx) : null
+        };
+        JsonObject response = LutCubeNative.Call("lutcube.sizing.resolve", payload);
+        return new LutPreviewDimensions(response["width"]!.GetValue<int>(), response["height"]!.GetValue<int>());
     }
 
     public static string BuildFilter(int width, int height)
     {
-        width = Math.Max(2, width);
-        height = Math.Max(2, height);
-        return string.Create(CultureInfo.InvariantCulture,
-            $"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos");
+        var payload = new JsonObject
+        {
+            ["width"] = JsonValue.Create(width),
+            ["height"] = JsonValue.Create(height)
+        };
+        return LutCubeNative.Call("lutcube.sizing.buildfilter", payload)["filter"]!.GetValue<string>();
     }
 
     public static string BuildContainFilter(int maxWidth, int maxHeight)
     {
-        maxWidth = Math.Max(2, maxWidth);
-        maxHeight = Math.Max(2, maxHeight);
-        return string.Create(CultureInfo.InvariantCulture,
-            $"scale='min({maxWidth},iw)':'min({maxHeight},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos");
+        var payload = new JsonObject
+        {
+            ["maxWidth"] = JsonValue.Create(maxWidth),
+            ["maxHeight"] = JsonValue.Create(maxHeight)
+        };
+        return LutCubeNative.Call("lutcube.sizing.buildcontainfilter", payload)["filter"]!.GetValue<string>();
     }
 
-    public static double NormalizeFps(double fps) =>
-        double.IsFinite(fps) && fps > 0 ? Math.Clamp(fps, 1.0, MaximumFps) : 24.0;
-
-    private static int Even(double value)
+    public static double NormalizeFps(double fps)
     {
-        if (!double.IsFinite(value) || value <= 2.0) return 2;
-        int rounded = (int)Math.Round(value / 2.0, MidpointRounding.AwayFromZero) * 2;
-        return Math.Max(2, rounded);
+        var payload = new JsonObject
+        {
+            ["fps"] = double.IsFinite(fps) ? JsonValue.Create(fps) : null
+        };
+        return LutCubeNative.Call("lutcube.sizing.normalizefps", payload)["fps"]!.GetValue<double>();
     }
 }

@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Numerics;
+using System.Text.Json.Nodes;
 using System.Threading;
 
 namespace MediaTools.Services.Lut;
@@ -13,50 +14,40 @@ public readonly record struct LutPreviewSettings(
 }
 
 /// <summary>
-/// 4 种模式 × 3 个滑杆 → 3D LUT 采样值映射的<b>唯一实现</b>。
-/// 之前这段逻辑写在 LutSplitPage.Gpu.cs 里，测试无法复用，也是「模式和滑杆看起来有用、像素却没变」
-/// 无从证伪的结构性原因。现在页面只负责传参数。
+/// 4 种模式 × 3 个滑杆 → 3D LUT 采样值映射的唯一实现（位于原生后端 lutcube.mapper.map）。
+/// 页面只负责传参数；C# 仅做数据封装与原生调用。
 /// </summary>
 public static class LutPreviewMapper
 {
     public static readonly string[] Modes = { "color", "light", "original", "rebuild" };
 
-    public static string NormalizeMode(string? mode) =>
-        mode is "color" or "light" or "original" or "rebuild" ? mode : "color";
+    public static string NormalizeMode(string? mode)
+    {
+        var payload = new JsonObject { ["mode"] = mode is null ? null : JsonValue.Create(mode) };
+        JsonObject response = LutCubeNative.Call("lutcube.mapper.normalizemode", payload);
+        return response["mode"]?.GetValue<string>() ?? "color";
+    }
 
     public static CubeLut Map(CubeLut source, LutPreviewSettings settings, CancellationToken cancellationToken = default) =>
         MapChecked(source, settings, cancellationToken.ThrowIfCancellationRequested);
 
     internal static CubeLut MapChecked(CubeLut source, LutPreviewSettings settings, Action checkCancelled)
     {
-        checkCancelled();
-        string mode = NormalizeMode(settings.Mode);
-        float protect = Math.Clamp(settings.Protect, 0, 100) / 100f;
-        float color = Math.Clamp(settings.ColorStrength / 100f * (1 - protect * .45f) * (settings.SlogConservative ? .85f : 1), 0, 2);
-        float light = Math.Clamp(settings.LightStrength / 100f * (1 - protect * .35f), 0, 2);
-        if (settings.SlogConservative && mode == "rebuild") light = Math.Min(light, .35f);
-        var weights = new Vector3(.2126f, .7152f, .0722f);
-        int size = source.Size;
-        var values = new Vector3[source.Values.Length];
-        for (int index = 0; index < values.Length; index++)
+        ArgumentNullException.ThrowIfNull(source);
+        var payload = new JsonObject
         {
-            if ((index & 0x1fff) == 0) checkCancelled();
-            var input = new Vector3(index % size, index / size % size, index / (size * size)) / (size - 1);
-            Vector3 output = Vector3.Clamp(source.Values[index], Vector3.Zero, Vector3.One);
-            float before = Vector3.Dot(input, weights), after = Vector3.Dot(output, weights);
-            Vector3 chroma = input + ((output - new Vector3(after)) - (input - new Vector3(before))) * color;
-            chroma += new Vector3(before - Vector3.Dot(chroma, weights));
-            float target = before + (after - before) * light;
-            Vector3 rebuilt = chroma + new Vector3(target - before);
-            rebuilt += new Vector3(target - Vector3.Dot(rebuilt, weights));
-            values[index] = Vector3.Clamp(mode switch
-            {
-                "original" => output,
-                "color" => chroma,
-                "light" => input + new Vector3(target - before),
-                _ => rebuilt
-            }, Vector3.Zero, Vector3.One);
-        }
+            ["size"] = JsonValue.Create(source.Size),
+            ["mode"] = JsonValue.Create(settings.Mode ?? "color"),
+            ["colorStrength"] = JsonValue.Create(settings.ColorStrength),
+            ["lightStrength"] = JsonValue.Create(settings.LightStrength),
+            ["protect"] = JsonValue.Create(settings.Protect),
+            ["slogConservative"] = JsonValue.Create(settings.SlogConservative)
+        };
+        JsonObject response = LutCubeNative.Call("lutcube.mapper.map", payload, LutCubeNative.EncodeFloats(source.Values), checkCancelled);
+        float[] channels = LutCubeNative.DecodeFloats(response["valuesBase64"]!.GetValue<string>());
+        var values = new Vector3[channels.Length / 3];
+        for (int i = 0; i < values.Length; i++)
+            values[i] = new Vector3(channels[i * 3], channels[i * 3 + 1], channels[i * 3 + 2]);
         return source with { Values = values };
     }
 }
