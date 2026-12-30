@@ -13,6 +13,8 @@ include!(concat!(env!("OUT_DIR"), "/operations.rs"));
 const API_VERSION: u32 = 2;
 
 type CancelCallback = unsafe extern "C" fn(context: *mut c_void) -> i32;
+type ProgressCallback =
+    unsafe extern "C" fn(context: *mut c_void, json: *const u8, len: usize) -> i32;
 
 #[derive(Debug)]
 pub(crate) enum ProcessingError {
@@ -48,8 +50,16 @@ struct BackendResponse {
     payload: Option<Value>,
 }
 
+#[derive(Serialize)]
+pub(crate) struct ByteProgress {
+    pub(crate) bytes: u64,
+    pub(crate) total: u64,
+}
+
+#[derive(Default)]
 pub(crate) struct Cancellation {
     callback: Option<CancelCallback>,
+    progress: Option<ProgressCallback>,
     context: usize,
 }
 
@@ -58,15 +68,28 @@ impl Cancellation {
         let Some(callback) = self.callback else {
             return Ok(());
         };
-        match unsafe { callback(self.context as *mut c_void) } {
+        Self::callback_result(unsafe { callback(self.context as *mut c_void) }, "取消")
+    }
+
+    pub(crate) fn report(&self, progress: &impl Serialize) -> Result<(), ProcessingError> {
+        let Some(callback) = self.progress else {
+            return Ok(());
+        };
+        let bytes = serde_json::to_vec(progress).map_err(|e| format!("进度序列化失败：{e}"))?;
+        let status = unsafe { callback(self.context as *mut c_void, bytes.as_ptr(), bytes.len()) };
+        Self::callback_result(status, "进度")
+    }
+
+    fn callback_result(status: i32, kind: &str) -> Result<(), ProcessingError> {
+        match status {
             0 => Ok(()),
             1 => Err(ProcessingError::Cancelled),
             2 => Err(ProcessingError::TimedOut),
-            3 => Err(ProcessingError::Failure(
-                "取消回调发生内部异常。".to_owned(),
-            )),
+            3 => Err(ProcessingError::Failure(format!(
+                "{kind}回调发生内部异常。"
+            ))),
             status => Err(ProcessingError::Failure(format!(
-                "取消回调返回未知状态 {status}。"
+                "{kind}回调返回未知状态 {status}。"
             ))),
         }
     }
@@ -89,6 +112,34 @@ pub unsafe extern "C" fn mt_backend_execute_json(
     binary_len: usize,
     cancel_callback: Option<CancelCallback>,
     cancel_context: *mut c_void,
+    response_ptr: *mut *mut u8,
+    response_len: *mut usize,
+) -> i32 {
+    unsafe {
+        mt_backend_execute_progress(
+            request_ptr,
+            request_len,
+            binary_ptr,
+            binary_len,
+            cancel_callback,
+            cancel_context,
+            None,
+            response_ptr,
+            response_len,
+        )
+    }
+}
+
+/// 与 execute_json 共享缓冲区所有权。进度 JSON 只在同步回调期间有效。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mt_backend_execute_progress(
+    request_ptr: *const u8,
+    request_len: usize,
+    binary_ptr: *const u8,
+    binary_len: usize,
+    cancel_callback: Option<CancelCallback>,
+    cancel_context: *mut c_void,
+    progress_callback: Option<ProgressCallback>,
     response_ptr: *mut *mut u8,
     response_len: *mut usize,
 ) -> i32 {
@@ -119,6 +170,7 @@ pub unsafe extern "C" fn mt_backend_execute_json(
         };
         let cancellation = Cancellation {
             callback: cancel_callback,
+            progress: progress_callback,
             context: cancel_context as usize,
         };
         execute_request(request_bytes, binary, &cancellation)
@@ -282,10 +334,7 @@ mod tests {
 
     #[test]
     fn batch_keeps_success_failure_and_stop_reasons_in_input_order() {
-        let cancel = Cancellation {
-            callback: None,
-            context: 0,
-        };
+        let cancel = Cancellation::default();
         let payload = batch_response(
             vec![
                 Ok(serde_json::json!({"size": 7})),

@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaTools.Services.Native;
 using MediaTools.Services.Updates;
 using MediaTools.WinUI;
 
@@ -29,11 +30,39 @@ public static class UpdateServiceSelfTest
         try
         {
             Versions(); TaskReservation();
+            VerifyProgress(root);
             await States(root); await Rejections(root); await Installation(root); await ZipSafety(root); await Transport(root);
             Console.WriteLine($"PASS UpdateServiceSelfTest: {_checks} assertions; {DateTimeOffset.Now:o}; fixtures={root}"); return 0;
         }
         catch (Exception error) { Console.Error.WriteLine("FAIL UpdateServiceSelfTest: " + error); return 1; }
     }
+    private sealed record ByteProgress(long Bytes, long Total);
+
+    private static void VerifyProgress(string root)
+    {
+        var file = Path.Combine(root, "progress.bin");
+        var bytes = new byte[1_048_577];
+        File.WriteAllBytes(file, bytes);
+        var request = new { file, expected = Convert.ToHexString(SHA256.HashData(bytes)) };
+        var events = new List<ByteProgress>();
+        const string operation = "updates.package.verify";
+        var result = NativeBackendHost.ExecuteWithProgress<object, object, ByteProgress>(operation, request, events.Add);
+        Check(result.Success && events.Count > 1 && events[^1].Bytes == bytes.Length
+            && events.All(e => e.Total == bytes.Length) && events.Zip(events.Skip(1)).All(pair => pair.First.Bytes < pair.Second.Bytes),
+            "更新包逐块校验跨 ABI 报告真实累计字节");
+        events.Clear();
+        result = NativeBackendHost.ExecuteWithProgress<object, object, ByteProgress>(operation, request, events.Add,
+            () => events.Count > 0 ? 1 : 0);
+        Check(result.Cancelled && !result.Success && events.Count == 1 && events[0].Bytes < bytes.Length,
+            "进度接收者触发取消后立即停止读取");
+        var fault = new IOException("进度异常");
+        bool observed = false;
+        try { NativeBackendHost.ExecuteWithProgress<object, object, ByteProgress>(operation, request, _ => throw fault); }
+        catch (InvalidOperationException error) { observed = error.InnerException == fault; }
+        Check(observed, "进度异常保留原始异常并安全返回托管端");
+        File.Delete(file);
+    }
+
     private static void Versions()
     {
         Check(GitHubReleaseSource.Repository == "OuO1107/MediaTools", "更新固定到改名后的仓库");

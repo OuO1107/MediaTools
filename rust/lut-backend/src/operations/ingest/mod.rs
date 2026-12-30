@@ -969,7 +969,7 @@ mod tests {
     use super::*;
 
     fn call(op: (&str, Handler), payload: Value) -> Result<Value, ProcessingError> {
-        let cancel = Cancellation { callback: None, context: 0 };
+        let cancel = Cancellation::default();
         op.1(payload, &[], &cancel)
     }
 

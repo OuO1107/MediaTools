@@ -452,10 +452,7 @@ mod tests {
     use super::*;
 
     fn no_cancel() -> Cancellation {
-        Cancellation {
-            callback: None,
-            context: 0,
-        }
+        Cancellation::default()
     }
 
     fn ok(handler: Handler, payload: Value) -> Value {

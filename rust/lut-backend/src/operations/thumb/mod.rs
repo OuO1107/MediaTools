@@ -544,7 +544,7 @@ mod tests {
 
     #[test]
     fn expired_keyframe_budget_stops_before_launch() {
-        let cancel = Cancellation { callback: None, context: 0 };
+        let cancel = Cancellation::default();
         let payload = serde_json::json!({
             "ffmpegPath": "unavailable-ffmpeg.exe",
             "items": [{"index": 0, "videoPath": "absent.mp4", "fraction": 0.5,

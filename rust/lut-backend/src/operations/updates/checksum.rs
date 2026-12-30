@@ -128,6 +128,8 @@ pub(super) fn verify_package(
         }
     };
     let mut hasher = Sha256::new();
+    let total = handle.metadata().map(|info| info.len()).unwrap_or(0);
+    let mut bytes = 0_u64;
     let mut buffer = vec![0_u8; READ_BUFFER_SIZE];
     loop {
         cancel.check()?;
@@ -138,6 +140,8 @@ pub(super) fn verify_package(
             Err(error) => return Ok(payload("io", Some(error.to_string()))),
         };
         hasher.update(&buffer[..read]);
+        bytes += read as u64;
+        cancel.report(&crate::ByteProgress { bytes, total })?;
     }
     cancel.check()?;
     let actual: [u8; 32] = hasher.finalize().into();
@@ -165,10 +169,7 @@ mod tests {
     use std::sync::atomic::{AtomicI32, Ordering};
 
     fn no_cancel() -> Cancellation {
-        Cancellation {
-            callback: None,
-            context: 0,
-        }
+        Cancellation::default()
     }
 
     fn temp_path(name: &str) -> std::path::PathBuf {
@@ -262,7 +263,7 @@ mod tests {
         CANCEL_STATUS.store(1, Ordering::SeqCst);
         let cancel = Cancellation {
             callback: Some(cancel_callback),
-            context: 0,
+            ..Cancellation::default()
         };
         let result = verify_package(path.to_str().unwrap(), &"0".repeat(64), &cancel);
         assert!(matches!(result, Err(ProcessingError::Cancelled)));

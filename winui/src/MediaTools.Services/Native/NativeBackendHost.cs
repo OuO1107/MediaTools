@@ -37,7 +37,11 @@ public static class NativeBackendHost
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int CancellationStatusCallback(IntPtr context);
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int ProgressCallback(IntPtr context, IntPtr json, nuint length);
+
     private static readonly CancellationStatusCallback CancellationThunk = GetCancellationStatus;
+    private static readonly ProgressCallback ProgressThunk = OnProgress;
 
     [DllImport(LibraryName, EntryPoint = "mt_backend_abi_version", CallingConvention = CallingConvention.Cdecl)]
     private static extern uint GetApiVersion();
@@ -52,6 +56,12 @@ public static class NativeBackendHost
         IntPtr cancellationContext,
         out IntPtr responseJson,
         out nuint responseLength);
+
+    [DllImport(LibraryName, EntryPoint = "mt_backend_execute_progress", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int ExecuteProgress(
+        [In] byte[] requestJson, nuint requestLength, IntPtr binaryData, nuint binaryLength,
+        CancellationStatusCallback? cancellationCallback, IntPtr context, ProgressCallback progress,
+        out IntPtr responseJson, out nuint responseLength);
 
     [DllImport(LibraryName, EntryPoint = "mt_backend_free_buffer", CallingConvention = CallingConvention.Cdecl)]
     private static extern void FreeBuffer(IntPtr buffer, nuint length);
@@ -75,6 +85,19 @@ public static class NativeBackendHost
         Func<int>? getCancellationStatus = null) where TResponse : class
         => ExecuteCore<TRequest, TResponse>(operation, payload, binaryData, (nuint)(binaryData?.Length ?? 0), getCancellationStatus);
 
+    public static NativeResponse<TResponse> ExecuteWithProgress<TRequest, TResponse, TProgress>(
+        string operation, TRequest payload, Action<TProgress> report, Func<int>? getCancellationStatus = null)
+        where TResponse : class
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return ExecuteCore<TRequest, TResponse>(operation, payload, null, 0, getCancellationStatus, bytes =>
+        {
+            var value = JsonSerializer.Deserialize<TProgress>(bytes, JsonOptions);
+            if (value is null) throw new JsonException("原生后端返回了空进度。");
+            report(value);
+        });
+    }
+
     // 同步调用期间固定原数组，避免逐帧分配并复制大块张量。
     internal static NativeResponse<TResponse> ExecuteFloat32<TRequest, TResponse>(
         string operation, TRequest payload, float[] values) where TResponse : class
@@ -85,7 +108,7 @@ public static class NativeBackendHost
 
     private static NativeResponse<TResponse> ExecuteCore<TRequest, TResponse>(
         string operation, TRequest payload, Array? binaryData, nuint binaryLength,
-        Func<int>? getCancellationStatus) where TResponse : class
+        Func<int>? getCancellationStatus, Action<byte[]>? report = null) where TResponse : class
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(operation);
         ArgumentNullException.ThrowIfNull(payload);
@@ -110,20 +133,19 @@ public static class NativeBackendHost
         try
         {
             if (binaryData is { Length: > 0 }) binaryHandle = GCHandle.Alloc(binaryData, GCHandleType.Pinned);
-            if (getCancellationStatus is not null)
+            if (getCancellationStatus is not null || report is not null)
             {
-                callbackContext = new CancellationContext(getCancellationStatus);
+                callbackContext = new CancellationContext(getCancellationStatus, report);
                 cancellationHandle = GCHandle.Alloc(callbackContext);
             }
-            int status = ExecuteJson(
-                requestJson,
-                (nuint)requestJson.Length,
-                binaryHandle.IsAllocated ? binaryHandle.AddrOfPinnedObject() : IntPtr.Zero,
-                binaryLength,
-                getCancellationStatus is null ? null : CancellationThunk,
-                cancellationHandle.IsAllocated ? GCHandle.ToIntPtr(cancellationHandle) : IntPtr.Zero,
-                out responsePointer,
-                out responseLength);
+            IntPtr binary = binaryHandle.IsAllocated ? binaryHandle.AddrOfPinnedObject() : IntPtr.Zero;
+            IntPtr context = cancellationHandle.IsAllocated ? GCHandle.ToIntPtr(cancellationHandle) : IntPtr.Zero;
+            var cancel = getCancellationStatus is null ? null : CancellationThunk;
+            int status = report is null
+                ? ExecuteJson(requestJson, (nuint)requestJson.Length, binary, binaryLength,
+                    cancel, context, out responsePointer, out responseLength)
+                : ExecuteProgress(requestJson, (nuint)requestJson.Length, binary, binaryLength,
+                    cancel, context, ProgressThunk, out responsePointer, out responseLength);
             if (status != 0)
                 throw new InvalidOperationException($"原生后端调用失败，状态码 {status}。");
             if (responsePointer == IntPtr.Zero || responseLength == 0 || responseLength > int.MaxValue)
@@ -135,7 +157,8 @@ public static class NativeBackendHost
             if (response is null || response.ApiVersion != ApiVersion)
                 throw new InvalidOperationException("原生后端响应信封无效。");
             if (callbackContext?.Error is Exception callbackError)
-                throw new InvalidOperationException("取消回调发生内部异常：" + callbackError.Message, callbackError);
+                throw new InvalidOperationException((report is null ? "取消回调发生内部异常：" : "原生后端回调发生内部异常：")
+                    + callbackError.Message, callbackError);
             return response;
         }
         finally
@@ -147,15 +170,20 @@ public static class NativeBackendHost
         }
     }
 
-    private static int GetCancellationStatus(IntPtr context)
+    private static int OnProgress(IntPtr context, IntPtr json, nuint length)
     {
-        if (context == IntPtr.Zero) return 0;
+        if (context == IntPtr.Zero) return 3;
         var state = (CancellationContext?)GCHandle.FromIntPtr(context).Target;
-        if (state is null) return 3;
+        if (state?.Report is null) return 3;
         try
         {
             if (System.Threading.Volatile.Read(ref state.Error) is not null) return 3;
-            return state.Callback();
+            if (json == IntPtr.Zero || length == 0 || length > int.MaxValue)
+                throw new JsonException("原生进度缓冲区无效。");
+            var bytes = new byte[(int)length];
+            Marshal.Copy(json, bytes, 0, bytes.Length);
+            state.Report(bytes);
+            return state.Callback?.Invoke() ?? 0;
         }
         catch (Exception error)
         {
@@ -164,9 +192,27 @@ public static class NativeBackendHost
         }
     }
 
-    private sealed class CancellationContext(Func<int> callback)
+    private static int GetCancellationStatus(IntPtr context)
     {
-        public Func<int> Callback { get; } = callback;
+        if (context == IntPtr.Zero) return 0;
+        var state = (CancellationContext?)GCHandle.FromIntPtr(context).Target;
+        if (state is null) return 3;
+        try
+        {
+            if (System.Threading.Volatile.Read(ref state.Error) is not null) return 3;
+            return state.Callback?.Invoke() ?? 0;
+        }
+        catch (Exception error)
+        {
+            System.Threading.Interlocked.CompareExchange(ref state.Error, error, null);
+            return 3;
+        }
+    }
+
+    private sealed class CancellationContext(Func<int>? callback, Action<byte[]>? report)
+    {
+        public Func<int>? Callback { get; } = callback;
+        public Action<byte[]>? Report { get; } = report;
         public Exception? Error;
     }
 }
