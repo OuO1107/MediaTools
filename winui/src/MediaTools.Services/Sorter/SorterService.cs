@@ -14,6 +14,7 @@ using MediaTools.Core;
 using MediaTools.Core.Platform;
 using MediaTools.Core.Settings;
 using MediaTools.Services.Ingest;
+using MediaTools.Services.Native;
 
 namespace MediaTools.Modules.Sorter
 {
@@ -148,18 +149,28 @@ namespace MediaTools.Modules.Sorter
             foreach (MediaFile file in files)
             {
                 if (isCancelled?.Invoke() == true) { result.Cancelled = true; result.Message = "预览已取消。"; return result; }
-                var outcome = new ExtensionSortOutcome(file.Path, BuildDestination(file));
-                if (file.Error.Length > 0) outcome.Error = file.Error;
-                else if (File.Exists(outcome.Target) || Directory.Exists(outcome.Target))
-                    outcome.Error = file.Error = "分类目标已存在，执行时将报冲突，不覆盖。";
+                var outcome = new ExtensionSortOutcome(file.Path, file.TargetPath);
+                OutcomeResponse decision = SortPlanNative.Call<OutcomeResponse>("sortplan.extension.outcome", new
+                {
+                    Error = file.Error, TargetExists = File.Exists(file.TargetPath) || Directory.Exists(file.TargetPath),
+                    Target = file.TargetPath, Mode = "preview"
+                });
+                outcome.Error = file.Error = decision.Error;
                 result.Outcomes.Add(outcome);
             }
-            result.Review = result.Outcomes.Count(item => item.Error.Length > 0) + result.EnumerationErrors.Count;
-            result.Success = result.Review == 0;
-            result.FillCounts(files);
+            FinishResponse finished = SortPlanNative.Call<FinishResponse>("sortplan.extension.finish", new
+            {
+                Outcomes = result.Outcomes, EnumerationErrors = result.EnumerationErrors,
+                Slots = files.Select(file => file.CategorySlot).ToArray(), Cancelled = result.Cancelled,
+                Copied = result.Copied, Skipped = result.Skipped, DryRun = true,
+                LocationRecordFailed = false, LocationRecordPath = string.Empty
+            });
+            result.Review = finished.Review;
+            result.Success = finished.Success;
+            ApplyFinishCounts(result, finished);
+            result.Message = finished.Message;
             result.ReportPath = WriteReport(root, result);
             result.MarkdownReportPath = WriteMarkdownReport(root, result);
-            result.Message = $"预览：按后缀将移动 {result.Outcomes.Count(item => item.Error.Length == 0)} 个，失败/冲突 {result.Review} 项；未移动文件。";
             return result;
         }
 
@@ -311,8 +322,13 @@ namespace MediaTools.Modules.Sorter
                         OrientationFileSafety.RequireIndependentFile(SortManifestStore.CheckPath(root, file.Path));
                         OrientationFileSafety.CheckIsolatedTarget(root, outcome.Target);
                     }
-                    if (File.Exists(outcome.Target) || Directory.Exists(outcome.Target))
-                        throw new IOException("分类目标已存在，未读取内容、未覆盖：" + outcome.Target);
+                    OutcomeResponse queueDecision = SortPlanNative.Call<OutcomeResponse>("sortplan.extension.outcome", new
+                    {
+                        Error = string.Empty,
+                        TargetExists = File.Exists(outcome.Target) || Directory.Exists(outcome.Target),
+                        Target = outcome.Target, Mode = "execute"
+                    });
+                    if (queueDecision.Error.Length > 0) throw new IOException(queueDecision.Error);
                     MoveToDestination(root, file.Path, outcome.Target, outcome);
                     outcome.Copied = true;
                     outcome.Archive = file.OriginalArchivePath = outcome.Target;
@@ -351,11 +367,17 @@ namespace MediaTools.Modules.Sorter
                 }
             }
             double actionMilliseconds = timer.Elapsed.TotalMilliseconds;
-            result.FillCounts(files);
-            result.Review = result.Outcomes.Count(item => !item.Cancelled && item.Error.Length > 0) + result.EnumerationErrors.Count;
-            result.Success = result.Review == 0 && !result.Cancelled;
-            string state = result.Cancelled ? "已取消" : result.Success ? "完成" : "未全部完成";
-            result.Message = $"按后缀整理{state}：移动 {result.Copied}，跳过 {result.Skipped}，失败 {result.Review} 项。";
+            FinishResponse finished = SortPlanNative.Call<FinishResponse>("sortplan.extension.finish", new
+            {
+                Outcomes = result.Outcomes, EnumerationErrors = result.EnumerationErrors,
+                Slots = files.Select(file => file.CategorySlot).ToArray(), Cancelled = result.Cancelled,
+                Copied = result.Copied, Skipped = result.Skipped, DryRun = false,
+                LocationRecordFailed = result.LocationRecordFailed, LocationRecordPath = result.LocationRecordPath
+            });
+            result.Review = finished.Review;
+            result.Success = finished.Success;
+            ApplyFinishCounts(result, finished);
+            result.Message = finished.Message;
             try { result.LocationRecordPath = ExtensionSortRecord.Save(root, result); }
             catch (Exception error)
             {
@@ -425,12 +447,19 @@ namespace MediaTools.Modules.Sorter
         private static string NormalizeCacheRoot(string root) =>
             Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
 
-        private static ScanOptionsKey BuildScanOptionsKey(SorterOptions options) => new(
-            options.SortByOrientation, options.OrientationMode, options.GroupMode, Math.Clamp(options.Workers, 1, 32),
-            options.OnnxModelPath ?? string.Empty, options.FfmpegPath ?? string.Empty, options.FfprobePath ?? string.Empty,
-            options.EnableDirectMl,
-            SortBatchNaming.NormalizeOrientationFolderNames(options.HorizontalFolderName, options.VerticalFolderName).Horizontal,
-            SortBatchNaming.NormalizeOrientationFolderNames(options.HorizontalFolderName, options.VerticalFolderName).Vertical);
+        private static ScanOptionsKey BuildScanOptionsKey(SorterOptions options)
+        {
+            var folders = SortPlanNative.NormalizeFolders(options.HorizontalFolderName, options.VerticalFolderName);
+            return new(options.SortByOrientation, options.OrientationMode, options.GroupMode, Math.Clamp(options.Workers, 1, 32),
+                options.OnnxModelPath ?? string.Empty, options.FfmpegPath ?? string.Empty, options.FfprobePath ?? string.Empty,
+                options.EnableDirectMl, folders.Horizontal, folders.Vertical);
+        }
+
+        private static object ScanKeyPayload(ScanOptionsKey key) => new
+        {
+            key.Orientation, key.OrientationMode, key.GroupMode, key.Workers, key.OnnxModelPath,
+            key.FfmpegPath, key.FfprobePath, key.EnableDirectMl, key.HorizontalFolderName, key.VerticalFolderName
+        };
 
         private static string[] NormalizeSelection(IEnumerable<string> selectedFiles)
         {
@@ -455,11 +484,15 @@ namespace MediaTools.Modules.Sorter
                 _scanCache = null;
             }
             if (cache is null) return null;
-            if (cache.Orientation != options.SortByOrientation) return null;
-            if (!PathComparer.Equals(cache.Root, NormalizeCacheRoot(root))) return null;
-            if (cache.Options != BuildScanOptionsKey(options)) return null;
-            if (!SelectionMatches(cache.Selected, onlyFiles)) return null;
-            return cache;
+            CacheMatchResponse decision = SortPlanNative.Call<CacheMatchResponse>("sortplan.cache.match", new
+            {
+                Orientation = cache.Orientation, CurrentOrientation = options.SortByOrientation,
+                CachedRoot = cache.Root, CurrentRoot = NormalizeCacheRoot(root),
+                CachedOptions = ScanKeyPayload(cache.Options),
+                CurrentOptions = ScanKeyPayload(BuildScanOptionsKey(options)),
+                CachedSelected = cache.Selected, CurrentSelected = NormalizeSelection(onlyFiles)
+            });
+            return decision.Match ? cache : null;
         }
 
         private static ScanStamp? CaptureStamp(string path)
@@ -492,9 +525,9 @@ namespace MediaTools.Modules.Sorter
 
         private static string ValidateScanCache(ScanPlanCache cache, SorterOptions options)
         {
+            List<string> current = null;
             if (cache.Selected is null)
             {
-                List<string> current;
                 if (cache.Orientation)
                 {
                     OrientationSortOptions direction = DirectionOptions(options, null);
@@ -507,18 +540,28 @@ namespace MediaTools.Modules.Sorter
                     if (errors.Count > 0)
                         return "扫描后目录无法完整枚举：" + string.Join("；", errors) + "；请重新扫描后再整理。";
                 }
-                if (!SamePathSet(cache.Stamps.Keys, current))
-                    return "扫描后素材目录发生了新增、删除或改名，已停止整理；请重新扫描后再开始。";
             }
+            var actualStamps = new List<object>();
             foreach (var pair in cache.Stamps)
             {
                 ScanStamp? actual = CaptureStamp(pair.Key);
-                if (actual is null)
-                    return "扫描后素材已不存在或不可读取：" + pair.Key + "；请重新扫描后再开始。";
-                if (!SameStamp(pair.Value, actual.Value))
-                    return "扫描后素材已被修改：" + pair.Key + "；请重新扫描后再开始。";
+                actualStamps.Add(new
+                {
+                    Path = pair.Key, Exists = actual.HasValue,
+                    Length = actual?.Length ?? 0, WriteTicks = actual?.WriteTicks ?? 0,
+                    Identity = actual?.Identity ?? string.Empty
+                });
             }
-            return string.Empty;
+            CacheValidateResponse validation = SortPlanNative.Call<CacheValidateResponse>("sortplan.cache.validate", new
+            {
+                CachedStamps = cache.Stamps.Select(pair => new
+                {
+                    Path = pair.Key, pair.Value.Length, pair.Value.WriteTicks, pair.Value.Identity
+                }).ToArray(),
+                CurrentPaths = current,
+                ActualStamps = actualStamps.ToArray()
+            });
+            return validation.Message;
         }
 
         private static MediaFile CloneMediaFile(MediaFile file) => new()
@@ -612,21 +655,25 @@ namespace MediaTools.Modules.Sorter
             Action<string> log, Action<SortProgress> progress, Func<bool> isCancelled, List<string> errors)
         {
             root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-            int groupMode = options.GroupMode;
             var files = new List<MediaFile>();
-            string rootName = new DirectoryInfo(root).Name;
-            var dateRegex = new Regex("^\\d{4,6}$");
             void AddFile(string path, bool isLink = false)
             {
-                string extension = Path.GetExtension(path);
-                bool video = VideoExtensions.Contains(extension);
-                if (!video && !ImageExtensions.Contains(extension)) return;
+                DescribeResponse described = SortPlanNative.Call<DescribeResponse>("sortplan.extension.describe", new
+                {
+                    Root = root, Path = path, GroupMode = options.GroupMode,
+                    DateFolderRegex = @"^\d{4,6}$"
+                });
+                if (!described.Eligible) return;
                 if (AppPaths.IsTestIsolationEnabled)
                     OrientationFileSafety.RequireIndependentFile(SortManifestStore.CheckPath(root, path));
                 var file = new MediaFile
                 {
-                    Path = path, IsVideo = video, Category = video ? MediaOrientation.Unknown : MediaOrientation.Image,
-                    ProbeSource = "extension-only", Error = isLink ? "重解析点未读取，未移动。" : string.Empty
+                    Path = path, IsVideo = described.IsVideo,
+                    Category = described.Category == "image" ? MediaOrientation.Image : MediaOrientation.Unknown,
+                    ProbeSource = described.ProbeSource,
+                    Error = isLink ? "重解析点未读取，未移动。" : string.Empty,
+                    Group = described.GroupName, GroupFolder = described.GroupFolder,
+                    RelativePath = described.RelativePath, TargetPath = described.TargetPath
                 };
                 if (!isLink)
                 {
@@ -640,16 +687,6 @@ namespace MediaTools.Modules.Sorter
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                     { file.Error = "文件大小无法读取：" + error.Message; }
                 }
-                string relative = Path.GetRelativePath(root, path);
-                string first = relative.Split(Path.DirectorySeparatorChar)[0];
-                if (groupMode == 1 || dateRegex.IsMatch(rootName))
-                { file.Group = rootName; file.GroupFolder = root; file.RelativePath = relative; }
-                else if (dateRegex.IsMatch(first) && first != relative)
-                { file.Group = first; file.GroupFolder = Path.Combine(root, first); file.RelativePath = Path.GetRelativePath(file.GroupFolder, path); }
-                else if (groupMode != 2)
-                { file.Group = rootName; file.GroupFolder = root; file.RelativePath = relative; }
-                else return;
-                file.TargetPath = BuildDestination(file);
                 files.Add(file);
             }
             if (allowed != null)
@@ -698,28 +735,24 @@ namespace MediaTools.Modules.Sorter
         internal static bool IsCategoryFolder(string name, string batchName, string horizontalFolderName = null,
             string verticalFolderName = null)
         {
-            if (SorterStatePaths.LegacyFolders.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
-            if (SkipFolderNames.Any(skip => name.EndsWith(skip, StringComparison.OrdinalIgnoreCase))) return true;
-
-            string baseName = SortBatchNaming.BaseName(batchName);
-            foreach (string extension in ImageExtensions.Concat(VideoExtensions))
+            var response = SortPlanNative.Call<CategoryFolderResponse>("sortplan.extension.is_category_folder", new
             {
-                string bare = extension.TrimStart('.');
-                // 旧形态：裸后缀夹 / “批次名+后缀”；定版形态：“基名+后缀”。
-                if (name.Equals(bare, StringComparison.OrdinalIgnoreCase)) return true;
-                if (name.Equals(batchName + bare, StringComparison.OrdinalIgnoreCase)) return true;
-                if (baseName.Length > 0 && name.Equals(baseName + bare, StringComparison.OrdinalIgnoreCase)) return true;
-            }
-            // 定版视频桶：基名 + 横版素材 / 竖版素材 / 方版素材。
-            if (baseName.Length > 0 && name.StartsWith(baseName, StringComparison.OrdinalIgnoreCase)
-                && SortBatchNaming.IsVideoBucketSuffix(name.Substring(baseName.Length), horizontalFolderName, verticalFolderName)) return true;
-            return false;
+                Name = name, BatchName = batchName, HorizontalFolderName = horizontalFolderName,
+                VerticalFolderName = verticalFolderName
+            });
+            return response.Skip;
         }
 
         // ------- 后缀整理的目标路径与文件动作 -------
 
-        private static string BuildDestination(MediaFile file)
-            => Path.Combine(file.GroupFolder, SortBatchNaming.ExtensionFolderName(file.GroupFolder, file.Path), file.RelativePath);
+        private static void ApplyFinishCounts(SortResult result, FinishResponse finished)
+        {
+            result.HorizontalCount = finished.HorizontalCount;
+            result.VerticalCount = finished.VerticalCount;
+            result.SquareCount = finished.SquareCount;
+            result.ImageRawCount = finished.ImageRawCount;
+            result.ReviewCount = finished.ReviewCount;
+        }
 
         private void MoveToDestination(string root, string source, string target, ExtensionSortOutcome outcome)
         {
@@ -803,51 +836,33 @@ namespace MediaTools.Modules.Sorter
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool MoveFileEx(string source, string target, uint flags);
 
+        private static ReportResponse RenderExtensionReport(string root, ExtensionSortResult result, string reportPath)
+            => SortPlanNative.Call<ReportResponse>("sortplan.report.extension", new
+            {
+                Root = root, DryRun = result.DryRun, Cancelled = result.Cancelled, Success = result.Success,
+                Message = result.Message, Copied = result.Copied, Skipped = result.Skipped, Review = result.Review,
+                HorizontalCount = result.HorizontalCount, VerticalCount = result.VerticalCount,
+                SquareCount = result.SquareCount, ImageRawCount = result.ImageRawCount, ReviewCount = result.ReviewCount,
+                LocationRecordFailed = result.LocationRecordFailed, LocationRecordPath = result.LocationRecordPath,
+                ReportPath = reportPath,
+                Outcomes = result.Outcomes.Select(item => new
+                {
+                    item.Source, item.Target, item.Copied, item.Archive, item.MoveMethod,
+                    item.RetainedCopy, item.Cancelled, item.Error
+                }).ToArray(),
+                EnumerationErrors = result.EnumerationErrors.ToArray(),
+                GeneratedAt = DateTimeOffset.Now.ToString("O"),
+                MarkdownTime = DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture)
+            });
+
         private static string WriteReport(string root, ExtensionSortResult result)
         {
             string directory = SorterReportPaths.EnsureToday();
             string path = SorterReportPaths.NewPath(directory, "sorter", ".json");
-            var payload = new
-            {
-                Schema = "mediatools.sorter.report.v1",
-                Kind = "extension",
-                GeneratedAt = DateTimeOffset.Now,
-                Root = root,
-                DryRun = result.DryRun,
-                Cancelled = result.Cancelled,
-                Success = result.Success,
-                Message = result.Message,
-                UndoSupported = !result.LocationRecordFailed && result.Copied > 0 && result.LocationRecordPath.Length > 0,
-                LocationRecordPath = result.LocationRecordPath,
-                UndoManifestPath = string.Empty,
-                Summary = new
-                {
-                    Total = result.Outcomes.Count,
-                    Copied = result.Copied,
-                    Skipped = result.Skipped,
-                    Review = result.Review,
-                    HorizontalCount = result.HorizontalCount,
-                    VerticalCount = result.VerticalCount,
-                    SquareCount = result.SquareCount,
-                    ImageRawCount = result.ImageRawCount,
-                    ReviewCount = result.ReviewCount
-                },
-                Outcomes = result.Outcomes.Select(item => new
-                {
-                    Extension = Path.GetExtension(item.Source),
-                    item.Source,
-                    item.Target,
-                    item.Copied,
-                    item.Archive,
-                    item.MoveMethod,
-                    item.RetainedCopy,
-                    item.Cancelled,
-                    item.Error
-                }).ToArray(),
-                EnumerationErrors = result.EnumerationErrors.ToArray()
-            };
+            ReportResponse rendered = RenderExtensionReport(root, result, path);
             using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
-            JsonSerializer.Serialize(stream, payload, ReportJsonOptions);
+            using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+            writer.Write(rendered.Json);
             return path;
         }
 
@@ -855,36 +870,197 @@ namespace MediaTools.Modules.Sorter
         {
             if (string.IsNullOrWhiteSpace(result.ReportPath)) throw new IOException("JSON 清单路径尚未生成。");
             string path = SorterReportPaths.Check(Path.ChangeExtension(result.ReportPath, ".md"));
-            using var writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
-            writer.WriteLine("# 素材整理报告");
-            writer.WriteLine();
-            writer.WriteLine("- 时间：" + DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture));
-            writer.WriteLine("- 目录：" + MarkdownCell(root));
-            writer.WriteLine("- 状态：" + (result.DryRun ? "预览，未移动文件" : result.Cancelled ? "已取消" : result.Success ? "完成" : "未全部完成"));
-            writer.WriteLine("- 移动：" + result.Copied + "；未移动：" + result.Skipped + "；失败/未完成：" + result.Review);
-            writer.WriteLine("- 机器清单（JSON）：" + MarkdownCell(result.ReportPath));
-            if (result.LocationRecordPath.Length > 0)
-                writer.WriteLine("- 位置记录（JSON）：" + MarkdownCell(result.LocationRecordPath));
-            writer.WriteLine();
-            writer.WriteLine("| 后缀 | 文件 | 结果 | 移动方式 | 说明 |");
-            writer.WriteLine("| --- | --- | --- | --- | --- |");
-            foreach (ExtensionSortOutcome item in result.Outcomes)
-                writer.WriteLine("| " + MarkdownCell(Path.GetExtension(item.Source)) + " | " + MarkdownCell(item.Source)
-                    + " | " + (item.Copied ? "已移动" : item.Cancelled ? "已取消，未移动" : item.Error.Length > 0 ? "失败/保留" : "未移动")
-                    + " | " + MarkdownCell(item.MoveMethod) + " | " + MarkdownCell(item.Error) + " |");
-            foreach (string error in result.EnumerationErrors)
-                writer.WriteLine("| 目录 |  | 失败 |  | " + MarkdownCell(error) + " |");
+            ReportResponse rendered = RenderExtensionReport(root, result, result.ReportPath);
+            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+            using var writer = new StreamWriter(stream, new UTF8Encoding(true));
+            writer.Write(rendered.Markdown);
             return path;
         }
+    }
 
-        private static string MarkdownCell(string value) => (value ?? string.Empty).Replace("|", "\\|")
-            .Replace("\r", " ").Replace("\n", " ").Replace("`", "\\`");
-
-        private static readonly JsonSerializerOptions ReportJsonOptions = new JsonSerializerOptions
+    internal static class SortPlanNative
+    {
+        internal static T Call<T>(string operation, object payload, Func<bool> cancel = null) where T : class
         {
-            WriteIndented = true,
-            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            NativeResponse<T> response = NativeBackendHost.Execute<object, T>(operation, payload, null,
+                SorterNativeBackend.CreateCallback(cancel));
+            if (response.Cancelled) throw new OperationCanceledException();
+            if (response.TimedOut) throw new TimeoutException("sortplan 操作超时。");
+            if (!response.Success || response.Payload is null)
+                throw new IOException(response.Error ?? "sortplan 操作失败。");
+            return response.Payload;
+        }
+
+        internal static (string Horizontal, string Vertical) NormalizeFolders(string horizontal, string vertical)
+        {
+            NormalizeResponse result = Call<NormalizeResponse>("sortplan.naming.normalize",
+                new { HorizontalFolderName = horizontal, VerticalFolderName = vertical });
+            return (result.Horizontal, result.Vertical);
+        }
+
+        internal static object PlanInput(OrientationSortPlan p) => new
+        {
+            p.Source, p.GroupName, p.GroupFolder, p.Category, p.CategoryName, p.Width, p.Height, p.Rotation,
+            p.DisplayWidth, p.DisplayHeight, p.OrientationSource, p.VisualRotation, p.VisualScore, p.FramesUsed,
+            p.RequiresRotationFix, p.TargetRotation, p.RotationFixed, p.Review, p.Error, p.SourceLength,
+            p.SourceMtimeNanoseconds, p.IdentifyMilliseconds, p.VisualMilliseconds, p.FfprobeProcesses,
+            p.Destination, p.ArchiveDestination, p.Status, p.WasCopied
         };
+
+        internal static void ApplyPlan(OrientationSortPlan target, SortPlanPlanDto source)
+        {
+            target.Source = source.Source ?? target.Source;
+            target.GroupName = source.GroupName ?? target.GroupName;
+            target.GroupFolder = source.GroupFolder ?? target.GroupFolder;
+            target.Category = source.Category ?? target.Category;
+            target.CategoryName = source.CategoryName ?? target.CategoryName;
+            target.Width = source.Width; target.Height = source.Height; target.Rotation = source.Rotation;
+            target.DisplayWidth = source.DisplayWidth; target.DisplayHeight = source.DisplayHeight;
+            target.OrientationSource = source.OrientationSource ?? target.OrientationSource;
+            target.VisualRotation = source.VisualRotation; target.VisualScore = source.VisualScore;
+            target.FramesUsed = source.FramesUsed; target.RequiresRotationFix = source.RequiresRotationFix;
+            target.TargetRotation = source.TargetRotation; target.RotationFixed = source.RotationFixed;
+            target.Review = source.Review; target.Error = source.Error ?? string.Empty;
+            target.SourceLength = source.SourceLength; target.SourceMtimeNanoseconds = source.SourceMtimeNanoseconds;
+            target.IdentifyMilliseconds = source.IdentifyMilliseconds; target.VisualMilliseconds = source.VisualMilliseconds;
+            target.FfprobeProcesses = source.FfprobeProcesses;
+            target.Destination = source.Destination ?? target.Destination;
+            target.ArchiveDestination = source.ArchiveDestination;
+            target.Status = source.Status ?? target.Status;
+            target.WasCopied = source.WasCopied;
+        }
+
+        internal static OrientationSortPlan DeleteDecide(OrientationSortPlan plan, int mode, bool samePath,
+            bool matches, bool destinationExists, bool contentMatches, out string action)
+        {
+            ActionPlanResponse response = Call<ActionPlanResponse>("sortplan.orientation.delete.decide", new
+            {
+                Plan = PlanInput(plan), Mode = mode, SamePath = samePath, Matches = matches,
+                DestinationExists = destinationExists, ContentMatches = contentMatches
+            });
+            action = response.Action ?? string.Empty;
+            ApplyPlan(plan, response.Plan!);
+            return plan;
+        }
+    }
+
+    internal sealed class NormalizeResponse
+    {
+        public string Horizontal { get; set; } = string.Empty;
+        public string Vertical { get; set; } = string.Empty;
+    }
+
+    internal sealed class SortPlanPlanDto
+    {
+        public string Source { get; set; } = string.Empty;
+        public string GroupName { get; set; } = string.Empty;
+        public string GroupFolder { get; set; } = string.Empty;
+        public string Category { get; set; } = "unknown";
+        public string CategoryName { get; set; } = string.Empty;
+        public int? Width { get; set; }
+        public int? Height { get; set; }
+        public int Rotation { get; set; }
+        public int? DisplayWidth { get; set; }
+        public int? DisplayHeight { get; set; }
+        public string OrientationSource { get; set; } = string.Empty;
+        public int VisualRotation { get; set; }
+        public double VisualScore { get; set; }
+        public int FramesUsed { get; set; }
+        public bool RequiresRotationFix { get; set; }
+        public int TargetRotation { get; set; }
+        public bool RotationFixed { get; set; }
+        public bool Review { get; set; }
+        public string Error { get; set; } = string.Empty;
+        public long SourceLength { get; set; } = -1;
+        public long SourceMtimeNanoseconds { get; set; } = -1;
+        public double IdentifyMilliseconds { get; set; }
+        public double VisualMilliseconds { get; set; }
+        public int FfprobeProcesses { get; set; }
+        public string Destination { get; set; } = string.Empty;
+        public string ArchiveDestination { get; set; } = null!;
+        public string Status { get; set; } = "planned";
+        public bool WasCopied { get; set; }
+    }
+
+    internal sealed class PlanResponse
+    {
+        public SortPlanPlanDto Plan { get; set; } = null!;
+        public bool CachePut { get; set; }
+    }
+
+    internal sealed class ActionPlanResponse
+    {
+        public SortPlanPlanDto Plan { get; set; } = null!;
+        public string Action { get; set; } = string.Empty;
+    }
+
+    internal sealed class PlanOnlyResponse
+    {
+        public SortPlanPlanDto Plan { get; set; } = null!;
+    }
+
+    internal sealed class GroupResponse
+    {
+        public bool Included { get; set; }
+        public string GroupName { get; set; } = string.Empty;
+        public string GroupFolder { get; set; } = string.Empty;
+        public string RelativePath { get; set; } = string.Empty;
+    }
+
+    internal sealed class CacheValidResponse { public bool Valid { get; set; } }
+
+    internal sealed class VerifyResponse { public bool Ok { get; set; } }
+
+    internal sealed class CacheMatchResponse { public bool Match { get; set; } }
+
+    internal sealed class CacheValidateResponse { public string Message { get; set; } = string.Empty; }
+
+    internal sealed class DescribeResponse
+    {
+        public bool Eligible { get; set; }
+        public bool IsVideo { get; set; }
+        public string Category { get; set; } = string.Empty;
+        public string GroupName { get; set; } = string.Empty;
+        public string GroupFolder { get; set; } = string.Empty;
+        public string RelativePath { get; set; } = string.Empty;
+        public string TargetPath { get; set; } = string.Empty;
+        public string ProbeSource { get; set; } = "extension-only";
+    }
+
+    internal sealed class OutcomeResponse
+    {
+        public string Error { get; set; } = string.Empty;
+        public bool Review { get; set; }
+    }
+
+    internal sealed class CategoryFolderResponse { public bool Skip { get; set; } }
+
+    internal sealed class FinishResponse
+    {
+        public bool Success { get; set; }
+        public int Review { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public int HorizontalCount { get; set; }
+        public int VerticalCount { get; set; }
+        public int SquareCount { get; set; }
+        public int ImageRawCount { get; set; }
+        public int ReviewCount { get; set; }
+    }
+
+    internal sealed class CompleteResponse
+    {
+        public int Copied { get; set; }
+        public int Skipped { get; set; }
+        public int Review { get; set; }
+        public bool Success { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public Dictionary<string, int> StatusCounts { get; set; } = new();
+        public Dictionary<string, Dictionary<string, int>> Summary { get; set; } = new();
+    }
+
+    internal sealed class ReportResponse
+    {
+        public string Json { get; set; } = string.Empty;
+        public string Markdown { get; set; } = string.Empty;
     }
 }

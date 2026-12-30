@@ -28,10 +28,6 @@ namespace MediaTools.Modules.Sorter
         {
             ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".heif", ".dng", ".arw", ".cr2", ".cr3", ".nef", ".orf", ".rw2", ".raf", ".srw", ".pef"
         }, Paths);
-        private static readonly IReadOnlyDictionary<string, string> Categories = new Dictionary<string, string>
-        {
-            ["horizontal"] = "横版素材", ["vertical"] = "竖版素材", ["square"] = "方版素材", ["review"] = "需人工确认", ["unknown"] = "无法识别"
-        };
 
         public IReadOnlyList<OrientationSortPlan> Identify(string root, OrientationSortOptions options,
             IReadOnlyCollection<string>? sources = null, Action<OrientationSortProgress>? progress = null, Func<bool>? isCancelled = null)
@@ -53,7 +49,7 @@ namespace MediaTools.Modules.Sorter
             try
             {
                 result.ReportPath = WriteReport(root, options, plans, result, dryRun: true, plannedSuccess);
-                result.MarkdownReportPath = WriteMarkdownReport(root, plans, result.ReportPath, result, dryRun: true);
+                result.MarkdownReportPath = WriteMarkdownReport(root, options, plans, result.ReportPath, result, dryRun: true, plannedSuccess);
                 reporter.Advance("report", "写入整理报告：" + result.ReportPath, 1, 1);
             }
             catch (Exception error)
@@ -138,7 +134,7 @@ namespace MediaTools.Modules.Sorter
                 try
                 {
                     result.ReportPath = WriteReport(root, options, plans, result, dryRun: false, plannedSuccess);
-                    result.MarkdownReportPath = WriteMarkdownReport(root, plans, result.ReportPath, result, dryRun: false);
+                    result.MarkdownReportPath = WriteMarkdownReport(root, options, plans, result.ReportPath, result, dryRun: false, plannedSuccess);
                     reporter.Advance("report", "写入整理报告：" + result.ReportPath, 1, 1);
                 }
                 catch (Exception error)
@@ -172,7 +168,7 @@ namespace MediaTools.Modules.Sorter
         {
             ArgumentNullException.ThrowIfNull(options);
             (options.HorizontalFolderName, options.VerticalFolderName) =
-                SortBatchNaming.NormalizeOrientationFolderNames(options.HorizontalFolderName, options.VerticalFolderName);
+                SortPlanNative.NormalizeFolders(options.HorizontalFolderName, options.VerticalFolderName);
             SorterService.RequireIsolatedInputRoot(root);
             if (AppPaths.IsTestIsolationEnabled && options.ReportDirectory != "_orientation_sort_reports")
                 throw new IOException("隔离模式禁止自定义方向报告目录。");
@@ -311,12 +307,17 @@ namespace MediaTools.Modules.Sorter
             if (!cache.Store.TryGet(source, length, mtimeNanoseconds,
                     cache.ModelPath, cache.ModelLength, cache.ModelMtimeTicks, out cached) || cached is null)
                 return false;
-            return cached.Category == "review"
-                || (IsAxis(cached.Category)
-                    && OrientationRecognitionPolicy.Accepts(cached.OrientationSource, options.OrientationMode)
-                    && cached.FramesUsed >= (cached.RequiresRotationFix ? 3 : 1)
-                    && (!string.Equals(cached.OrientationSource, OrientationRecognitionPolicy.OnnxCorrectsMetadata, StringComparison.Ordinal)
-                        || cached.RequiresRotationFix));
+            CacheValidResponse validity = SortPlanNative.Call<CacheValidResponse>("sortplan.orientation.cache.valid", new
+            {
+                Mode = (int)options.OrientationMode,
+                Entry = new
+                {
+                    cached.Width, cached.Height, cached.Rotation, cached.DisplayWidth, cached.DisplayHeight,
+                    cached.VisualRotation, cached.VisualScore, cached.FramesUsed, cached.RequiresRotationFix,
+                    cached.TargetRotation, cached.Category, cached.OrientationSource, cached.Error
+                }
+            });
+            return validity.Valid;
         }
 
         private static IReadOnlyCollection<string> Enumerate(string root, OrientationSortOptions options, Reporter reporter,
@@ -351,18 +352,24 @@ namespace MediaTools.Modules.Sorter
 
         private static (string Name, string Folder, string Relative)? Group(string root, string source, Regex pattern, OrientationGroupMode mode)
         {
-            string rootName = new DirectoryInfo(root).Name.Trim();
-            if (rootName.Length == 0) rootName = "已选文件夹";
-            string relative = Path.GetRelativePath(root, source);
-            if (mode == OrientationGroupMode.Selected || pattern.IsMatch(new DirectoryInfo(root).Name)) return (rootName, root, relative);
-            string[] parts = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (parts.Length > 1 && pattern.IsMatch(parts[0]))
+            GroupResponse response = SortPlanNative.Call<GroupResponse>("sortplan.orientation.group", new
             {
-                string folder = Path.Combine(root, parts[0]);
-                return (parts[0], folder, Path.GetRelativePath(folder, source));
-            }
-            return mode == OrientationGroupMode.Date ? null : (rootName, root, relative);
+                Root = root, Source = source,
+                Options = new { GroupMode = (int)mode, DateFolderRegex = pattern.ToString() }
+            });
+            if (!response.Included) return null;
+            return (response.GroupName, response.GroupFolder, response.RelativePath);
         }
+
+        private static object OptionsPayload(OrientationSortOptions options) => new
+        {
+            GroupMode = (int)options.GroupMode, OrientationMode = (int)options.OrientationMode,
+            DateFolderRegex = options.DateFolderRegex, Workers = options.Workers,
+            SkipExisting = options.SkipExisting, OverwriteMismatched = options.OverwriteMismatched,
+            DeleteOriginalsAfterVerify = options.DeleteOriginalsAfterVerify,
+            HorizontalFolderName = options.HorizontalFolderName, VerticalFolderName = options.VerticalFolderName,
+            EnableDirectMl = options.EnableDirectMl
+        };
 
         private sealed record CacheContext(OrientationResultCache Store, string ModelPath, long ModelLength, long ModelMtimeTicks);
 
@@ -373,71 +380,30 @@ namespace MediaTools.Modules.Sorter
             IReadOnlyDictionary<string, (long Length, long MtimeNanoseconds)>? batchStates = null)
         {
             CheckCancelled(isCancelled);
-            var group = Group(root, source, pattern, options.GroupMode)!.Value;
+            _ = Group(root, source, pattern, options.GroupMode) ?? throw new InvalidOperationException("素材不属于当前分组。");
             var timer = Stopwatch.StartNew();
-            var plan = new OrientationSortPlan { Source = source, GroupName = group.Name, GroupFolder = group.Folder, OrientationSource = OrientationRecognitionPolicy.Metadata };
-            (long capturedLength, long capturedMtime) = SourceState(source);
+            (long actualLength, long actualMtime) = SourceState(source);
+            long capturedLength = actualLength, capturedMtime = actualMtime;
             bool batchSourceChanged = false;
             if (batchStates != null && batchStates.TryGetValue(source, out var capturedState))
             {
                 capturedLength = capturedState.Length;
                 capturedMtime = capturedState.MtimeNanoseconds;
-                // 预探测/推理前采集的状态与使用结果时不一致：禁止旧帧结果参与归类或写入缓存。
                 batchSourceChanged = SourceState(source) != (capturedLength, capturedMtime);
             }
-            (plan.SourceLength, plan.SourceMtimeNanoseconds) = (capturedLength, capturedMtime);
             bool image = Images.Contains(Path.GetExtension(source));
-            if (batchSourceChanged)
+            OrientationMetadata? metadata = null;
+            OrientationContentResult? content = null;
+            OrientationCacheEntry? cachedEntry = null;
+            double visualMilliseconds = 0;
+            bool formatSupportsRotationFix = false;
+            if (!batchSourceChanged && inherited == null && !image)
             {
-                plan.Category = "review"; plan.OrientationSource = "source_changed_review";
-                plan.Error = "source changed during identify; manual review required";
-            }
-            else if (inherited != null)
-            {
-                plan.Width = inherited.Width; plan.Height = inherited.Height; plan.Rotation = inherited.Rotation;
-                plan.DisplayWidth = inherited.DisplayWidth; plan.DisplayHeight = inherited.DisplayHeight;
-                plan.VisualRotation = inherited.VisualRotation; plan.VisualScore = inherited.VisualScore;
-                plan.FramesUsed = inherited.FramesUsed;
-                plan.RequiresRotationFix = inherited.RequiresRotationFix;
-                plan.TargetRotation = inherited.TargetRotation;
-                plan.RotationFixed = inherited.RotationFixed;
-                plan.Category = inherited.Category ?? "review";
-                plan.OrientationSource = string.IsNullOrEmpty(inherited.OrientationSource) ? "session_identify" : inherited.OrientationSource;
-                plan.Error = inherited.Error ?? string.Empty;
-                if (inherited.Review || !(Categories.ContainsKey(plan.Category) || plan.Category == "image")) plan.Category = "review";
-                if (!image && plan.Category != "review")
-                {
-                    string rejection = OrientationRecognitionPolicy.InheritedRejectionReason(options.OrientationMode,
-                        plan.Category, plan.OrientationSource, plan.FramesUsed, plan.RequiresRotationFix);
-                    if (rejection.Length > 0) { plan.Category = "review"; plan.Error = rejection; }
-                }
-                if (plan.SourceLength < 0 || inherited.SourceLength != plan.SourceLength || inherited.SourceMtimeNanoseconds != plan.SourceMtimeNanoseconds)
-                { plan.Category = "review"; plan.Error = "source changed after session identify; manual review required"; }
-            }
-            else if (image) { plan.Category = "image"; plan.OrientationSource = "extension"; }
-            else
-            {
-                bool cacheHit = false;
-                if (cache != null
-                    && TryGetCache(source, plan.SourceLength, plan.SourceMtimeNanoseconds, options, cache, out OrientationCacheEntry? cached)
-                    && cached != null)
-                {
-                    plan.Width = cached.Width; plan.Height = cached.Height; plan.Rotation = cached.Rotation;
-                    plan.DisplayWidth = cached.DisplayWidth; plan.DisplayHeight = cached.DisplayHeight;
-                    plan.VisualRotation = cached.VisualRotation; plan.VisualScore = cached.VisualScore;
-                    plan.FramesUsed = cached.FramesUsed;
-                    plan.RequiresRotationFix = cached.RequiresRotationFix;
-                    plan.TargetRotation = cached.TargetRotation;
-                    plan.Category = cached.Category;
-                    plan.OrientationSource = cached.OrientationSource;
-                    plan.Error = cached.Error ?? string.Empty;
-                    plan.FfprobeProcesses = 0;
-                    plan.VisualMilliseconds = 0;
-                    cacheHit = true;
-                }
+                bool cacheHit = cache != null
+                    && TryGetCache(source, capturedLength, capturedMtime, options, cache, out cachedEntry)
+                    && cachedEntry != null;
                 if (!cacheHit)
                 {
-                    OrientationMetadata metadata;
                     if (batchProbe != null && batchProbe.TryGetValue(source, out OrientationMetadata? preProbed))
                     {
                         metadata = preProbed;
@@ -448,113 +414,85 @@ namespace MediaTools.Modules.Sorter
                         metadata = OrientationMetadataProbe.Probe(source, options.FfprobePath, isCancelled);
                         SorterPerfTrace.Stop("probe", probeStart);
                     }
-                    plan.FfprobeProcesses = metadata.InProcess ? 0 : 1; plan.Width = metadata.Width; plan.Height = metadata.Height;
-                    plan.Rotation = metadata.Rotation; plan.Error = metadata.Error;
-                    plan.DisplayWidth = metadata.DisplayWidth; plan.DisplayHeight = metadata.DisplayHeight;
-                    if (metadata.Rotation is 90 or 270) (plan.DisplayWidth, plan.DisplayHeight) = (plan.DisplayHeight, plan.DisplayWidth);
-                    plan.Category = Classify(plan.DisplayWidth, plan.DisplayHeight);
                     if (options.OrientationMode == OrientationDetectionMode.Accurate)
                     {
                         var visualTimer = Stopwatch.StartNew();
-                        // 与下方冲突公式等价：未旋转帧上视觉判为竖向应等于容器旋转标记是否为 90/270。
-                        bool? expectedRawSideways = plan.Category is "horizontal" or "vertical" && plan.Rotation is 0 or 90 or 180 or 270
-                            ? plan.Rotation is 90 or 270
-                            : null;
-                        OrientationContentResult content;
+                        int? displayWidth = metadata.DisplayWidth, displayHeight = metadata.DisplayHeight;
+                        if (metadata.Rotation is 90 or 270) (displayWidth, displayHeight) = (displayHeight, displayWidth);
+                        string preCategory = Classify(displayWidth, displayHeight);
+                        bool? expectedRawSideways = preCategory is "horizontal" or "vertical"
+                            && metadata.Rotation is 0 or 90 or 180 or 270
+                            ? metadata.Rotation is 90 or 270 : null;
                         if (batchContent != null && batchContent.TryGetValue(source, out OrientationContentResult? preAnalyzed))
                             content = preAnalyzed;
                         else
                             content = analyzer.AnalyzeBatch(new[]
                             {
-                                new OrientationAnalyzeItem(source, metadata.DurationSeconds, expectedRawSideways, plan.Width, plan.Height)
+                                new OrientationAnalyzeItem(source, metadata.DurationSeconds, expectedRawSideways,
+                                    metadata.Width, metadata.Height)
                             }, isCancelled)[0];
-                        plan.VisualMilliseconds = visualTimer.Elapsed.TotalMilliseconds;
-                        plan.FramesUsed = content.FramesUsed;
-                        plan.VisualRotation = content.Rotation; plan.VisualScore = Math.Round(content.Score, 2);
-                        string visualError = string.Empty;
-                        if (!content.Sideways.HasValue)
-                        {
-                            bool unavailable = content.Error.StartsWith("accurate mode unavailable:", StringComparison.Ordinal);
-                            plan.Category = "review";
-                            plan.OrientationSource = unavailable ? "accurate_unavailable_review" : "visual_low_confidence_review";
-                            visualError = (unavailable ? "准确模式内容核查不可用，回退人工确认，原位保留；" : "内容核查拿不准，原位保留待人工确认；") + content.Error;
-                        }
-                        else if (content.Error.Length > 0 || plan.Category == "unknown" || plan.Rotation is not (0 or 90 or 180 or 270))
-                        {
-                            plan.Category = "review"; plan.OrientationSource = "metadata_unknown_review";
-                            visualError = content.Error.Length > 0 ? content.Error : "invalid metadata dimensions or rotation; manual review required";
-                        }
-                        else
-                        {
-                            bool visualMismatch = plan.Category is "horizontal" or "vertical"
-                                && content.Sideways.Value != (plan.Rotation is 90 or 270);
-                            OrientationVisualDecision decision = OrientationRecognitionPolicy.DecideVisual(
-                                plan.Category, plan.Rotation, content,
-                                visualMismatch && IsoBmffRotationWriter.TryPrepare(source, content.Rotation, out _));
-                            plan.Category = decision.Category;
-                            plan.OrientationSource = decision.OrientationSource;
-                            if (decision.RequiresRotationFix)
-                            {
-                                plan.RequiresRotationFix = true;
-                                plan.TargetRotation = decision.TargetRotation;
-                            }
-                            if (decision.Error.Length > 0) visualError = decision.Error;
-                        }
-                        if (visualError.Length > 0) plan.Error = (plan.Error + "; " + visualError).Trim(';', ' ');
-                        if (cache != null && Matches(plan)
-                            && string.IsNullOrEmpty(metadata.Error)
-                            && !string.Equals(plan.OrientationSource, "accurate_unavailable_review", StringComparison.Ordinal))
-                        {
-                            cache.Store.Put(new OrientationCacheEntry(
-                                source, plan.SourceLength, plan.SourceMtimeNanoseconds,
-                                cache.ModelPath, cache.ModelLength, cache.ModelMtimeTicks,
-                                OrientationResultCache.PolicyVersion,
-                                plan.Width, plan.Height, plan.Rotation, plan.DisplayWidth, plan.DisplayHeight,
-                                metadata.DurationSeconds, content.Sideways, plan.VisualRotation, plan.VisualScore,
-                                plan.FramesUsed, plan.Category, plan.OrientationSource, plan.Error,
-                                content.ThreeFramesAgree, plan.RequiresRotationFix, plan.TargetRotation));
-                        }
+                        visualMilliseconds = visualTimer.Elapsed.TotalMilliseconds;
+                        bool visualMismatch = preCategory is "horizontal" or "vertical" && content.Sideways.HasValue
+                            && content.Sideways.Value != (metadata.Rotation is 90 or 270);
+                        formatSupportsRotationFix = visualMismatch
+                            && IsoBmffRotationWriter.TryPrepare(source, content.Rotation, out _);
                     }
                 }
             }
-            if (image)
+            var payload = new
             {
-                plan.Width = plan.Height = plan.DisplayWidth = plan.DisplayHeight = null;
-                plan.Rotation = 0; plan.OrientationSource = "extension";
-                if (plan.Category != "review") plan.Category = "image";
-            }
-            if (plan.Error.Length > 0 || plan.Category == "unknown") plan.Category = "review";
-            plan.CategoryName = plan.Category == "image"
-                ? Path.GetExtension(source).Substring(1).ToLowerInvariant()
-                : CategoryFolderName(plan.Category, options);
-            string batchName = SortBatchNaming.BaseName(group.Folder);
-            plan.Destination = Path.Combine(group.Folder, batchName + plan.CategoryName, group.Relative);
-            plan.ArchiveDestination = Path.Combine(group.Folder, batchName + "原素材", group.Relative);
+                Root = root, Options = OptionsPayload(options), Source = source,
+                Inherited = inherited == null ? null : SortPlanNative.PlanInput(inherited),
+                Metadata = metadata == null ? null : new
+                {
+                    metadata.Width, metadata.Height, metadata.Rotation, metadata.DisplayWidth, metadata.DisplayHeight,
+                    metadata.DurationSeconds, metadata.Error, metadata.InProcess
+                },
+                Content = content == null ? null : new
+                {
+                    content.Sideways, content.Rotation, content.Score, content.FramesUsed,
+                    content.ThreeFramesAgree, content.Error
+                },
+                Cache = cachedEntry == null ? null : new
+                {
+                    cachedEntry.Width, cachedEntry.Height, cachedEntry.Rotation, cachedEntry.DisplayWidth,
+                    cachedEntry.DisplayHeight, cachedEntry.VisualRotation, cachedEntry.VisualScore,
+                    cachedEntry.FramesUsed, cachedEntry.RequiresRotationFix, cachedEntry.TargetRotation,
+                    cachedEntry.Category, cachedEntry.OrientationSource, cachedEntry.Error
+                },
+                BatchStateChanged = batchSourceChanged,
+                CapturedLength = capturedLength, CapturedMtimeNanoseconds = capturedMtime,
+                CurrentLength = actualLength, CurrentMtimeNanoseconds = actualMtime,
+                FormatSupportsRotationFix = formatSupportsRotationFix,
+                IdentifyMilliseconds = timer.Elapsed.TotalMilliseconds,
+                VisualMilliseconds = visualMilliseconds,
+                ProbeProcesses = metadata == null ? 0 : metadata.InProcess ? 0 : 1
+            };
+            PlanResponse response = SortPlanNative.Call<PlanResponse>("sortplan.orientation.plan", payload, isCancelled);
+            var plan = new OrientationSortPlan();
+            SortPlanNative.ApplyPlan(plan, response.Plan!);
             if (AppPaths.IsTestIsolationEnabled && plan.Category != "review")
             {
-                // 分类目录可能在枚举时被跳过，读取同名文件大小前仍须检查整条目标路径。
                 OrientationFileSafety.CheckIsolatedTarget(root, plan.Destination);
-                OrientationFileSafety.CheckIsolatedTarget(root, plan.ArchiveDestination);
+                OrientationFileSafety.CheckIsolatedTarget(root, plan.ArchiveDestination!);
             }
-            if (plan.Category == "review") { KeepForReview(plan, plan.Error); plan.ArchiveDestination = null; }
-            else if (Directory.Exists(plan.Destination)) KeepForReview(plan, "分类目标已被同名目录占用。");
-            else if (File.Exists(plan.Destination))
-                plan.Status = new FileInfo(source).Length == new FileInfo(plan.Destination).Length ? "exists_same_size"
-                    : options.SkipExisting ? "exists_different_size_skipped" : "exists_different_size_not_copied";
-            plan.IdentifyMilliseconds = timer.Elapsed.TotalMilliseconds;
+            if (response.CachePut && cache != null && metadata != null && content != null)
+            {
+                cache.Store.Put(new OrientationCacheEntry(
+                    source, capturedLength, capturedMtime, cache.ModelPath, cache.ModelLength, cache.ModelMtimeTicks,
+                    OrientationResultCache.PolicyVersion,
+                    plan.Width, plan.Height, plan.Rotation, plan.DisplayWidth, plan.DisplayHeight,
+                    metadata.DurationSeconds, content.Sideways, plan.VisualRotation, plan.VisualScore,
+                    plan.FramesUsed, plan.Category, plan.OrientationSource, plan.Error,
+                    content.ThreeFramesAgree, plan.RequiresRotationFix, plan.TargetRotation));
+            }
             return plan;
         }
 
         private static string Classify(int? width, int? height) => width is null or <= 0 || height is null or <= 0 ? "unknown"
             : width > height ? "horizontal" : height > width ? "vertical" : "square";
 
-        private static bool IsAxis(string category) => category is "horizontal" or "vertical" or "square";
         private static bool IsReview(OrientationSortPlan plan) => plan.Category is "review" or "unknown";
-        private static string CategoryFolderName(string category, OrientationSortOptions options)
-            => category == "horizontal" ? options.HorizontalFolderName
-                : category == "vertical" ? options.VerticalFolderName
-                : Categories.TryGetValue(category, out string? name) ? name : "其他";
-
         private static (long Length, long Nanoseconds) SourceState(string path)
         {
             try
@@ -568,11 +506,21 @@ namespace MediaTools.Modules.Sorter
         private static bool Matches(OrientationSortPlan plan) => plan.SourceLength >= 0
             && SourceState(plan.Source) == (plan.SourceLength, plan.SourceMtimeNanoseconds);
 
-        private static void KeepForReview(OrientationSortPlan plan, string? error = null)
+        private static ActionPlanResponse CopyDecision(OrientationSortPlan plan, OrientationSortOptions options,
+            bool matches, bool samePath, bool targetExists, bool fastAllowed, Func<bool>? isCancelled)
         {
-            plan.Category = "review"; plan.CategoryName = "需人工确认（原位保留）"; plan.Review = true;
-            plan.Status = "manual_review_original_kept"; plan.Destination = plan.Source;
-            plan.Error = error ?? "source changed before or during write; manual review required";
+            ActionPlanResponse response = SortPlanNative.Call<ActionPlanResponse>("sortplan.orientation.copy.plan", new
+            {
+                Plan = SortPlanNative.PlanInput(plan), Options = OptionsPayload(options),
+                Matches = matches, SamePath = samePath, TargetExists = targetExists, FastAllowed = fastAllowed
+            }, isCancelled);
+            SortPlanNative.ApplyPlan(plan, response.Plan!);
+            return response;
+        }
+
+        private static void KeepReviewByPolicy(OrientationSortPlan plan, OrientationSortOptions options, Func<bool>? isCancelled)
+        {
+            _ = CopyDecision(plan, options, false, false, false, false, isCancelled);
         }
 
         private static void CopyPlan(OrientationSortPlan plan, OrientationSortOptions options, SortManifestSession manifest, Func<bool>? isCancelled,
@@ -580,50 +528,63 @@ namespace MediaTools.Modules.Sorter
         {
             CheckCancelled(isCancelled);
             manifest.EnsureWritable();
-            if (IsReview(plan)) { KeepForReview(plan, plan.Error); return; }
-            if (Videos.Contains(Path.GetExtension(plan.Source)) && (!IsAxis(plan.Category)
-                || !OrientationRecognitionPolicy.Accepts(plan.OrientationSource, options.OrientationMode)))
-            { KeepForReview(plan, "视频缺少当前策略的有效识别结论，原位保留待人工确认"); return; }
+            bool fastMode = !options.DeleteOriginalsAfterVerify && options.OrientationMode == OrientationDetectionMode.Fast;
+            ActionPlanResponse decision = CopyDecision(plan, options, Matches(plan),
+                SortManifestStore.SamePath(plan.Source, plan.Destination), Exists(plan.Destination), fastMode, isCancelled);
+            if (decision.Action == "return") return;
             if (AppPaths.IsTestIsolationEnabled)
             {
                 OrientationFileSafety.RequireIndependentFile(SortManifestStore.CheckPath(manifest.Root, plan.Source));
                 OrientationFileSafety.CheckIsolatedTarget(manifest.Root, plan.Destination);
             }
-            if (!Matches(plan)) { KeepForReview(plan); return; }
-            if (SortManifestStore.SamePath(plan.Source, plan.Destination)) return;
             manifest.CheckPaths(plan.Source, plan.Destination);
-            if (!options.DeleteOriginalsAfterVerify && options.OrientationMode == OrientationDetectionMode.Fast)
+            if (decision.Action == "same_path") return;
+            if (decision.Action == "fast_rename")
             {
-                if (Exists(plan.Destination)) { KeepForReview(plan, "分类目标已存在，未覆盖，源文件保留。"); return; }
                 CheckCancelled(isCancelled);
                 Directory.CreateDirectory(Path.GetDirectoryName(plan.Destination)!);
                 SortFileIdentity identity = OrientationFileSafety.RenameIdentity(plan.Source);
                 int move = manifest.BeginRename(plan.Source, plan.Destination, identity);
                 manifest.EnsureWritable(); manifest.CheckPaths(plan.Source, plan.Destination);
                 if (!Matches(plan) || OrientationFileSafety.RenameIdentity(plan.Source) != identity)
-                { manifest.Mark(move, "NotApplied"); KeepForReview(plan); return; }
+                {
+                    manifest.Mark(move, "NotApplied");
+                    KeepReviewByPolicy(plan, options, isCancelled);
+                    return;
+                }
                 int error = SorterService.Rename(plan.Source, plan.Destination);
+                bool sourceExists = Exists(plan.Source);
+                bool identityOk = error == 0 && OrientationFileSafety.RenameIdentity(plan.Destination) == identity && !sourceExists;
+                string win32Message = error == 0 ? string.Empty : new Win32Exception(error).Message;
+                ActionPlanResponse renamed = SortPlanNative.Call<ActionPlanResponse>("sortplan.orientation.copy.renamed", new
+                {
+                    Plan = SortPlanNative.PlanInput(plan), ErrorCode = error, IdentityOk = identityOk,
+                    SourceExists = sourceExists, Win32Message = win32Message
+                }, isCancelled);
+                SortPlanNative.ApplyPlan(plan, renamed.Plan!);
                 if (error == 0)
                 {
-                    if (OrientationFileSafety.RenameIdentity(plan.Destination) != identity || Exists(plan.Source))
-                        throw new IOException("移动后文件身份发生变化，请保留清单核对。");
                     manifest.Mark(move, "Applied");
-                    plan.Status = "moved"; plan.WasCopied = true; plan.ArchiveDestination = null;
                     return;
                 }
                 manifest.Mark(move, "NotApplied");
-                if (error != 17) { KeepForReview(plan, "同盘移动失败，未覆盖目标，原件保留。" + new Win32Exception(error).Message); return; }
+                if (renamed.Action != "retry_copy") return;
+                decision = CopyDecision(plan, options, Matches(plan),
+                    SortManifestStore.SamePath(plan.Source, plan.Destination), Exists(plan.Destination), false, isCancelled);
+                if (decision.Action == "return") return;
+                if (decision.Action == "same_path") return;
             }
-            if (Exists(plan.Destination))
+            if (decision.Action == "existing_copy")
             {
-                if (plan.RequiresRotationFix && !plan.RotationFixed)
-                { KeepForReview(plan, "分类目标已存在，未覆盖；方向修正未执行，原件保留。"); return; }
-                ExistingCopy(plan, options, manifest, isCancelled); return;
+                ExistingCopy(plan, options, manifest, isCancelled);
+                return;
             }
-            if (plan.RequiresRotationFix && !plan.RotationFixed)
+            if (decision.Action == "rotate_then_copy")
             {
                 ApplyPlannedRotation(plan, manifest, isCancelled);
                 if (IsReview(plan)) return;
+                CopyPlan(plan, options, manifest, isCancelled, pools);
+                return;
             }
             OrientationFileSafety.SourcePin? pin;
             SortFileIdentity expected;
@@ -634,7 +595,7 @@ namespace MediaTools.Modules.Sorter
             }
             using (pin)
             {
-                if (!Matches(plan)) { KeepForReview(plan); return; }
+                if (!Matches(plan)) { KeepReviewByPolicy(plan, options, isCancelled); return; }
                 Directory.CreateDirectory(Path.GetDirectoryName(plan.Destination)!);
                 int entry = manifest.Begin("Copy", plan.Source, plan.Destination, expected.Sha256, expected.Length);
                 manifest.EnsureWritable();
@@ -674,14 +635,14 @@ namespace MediaTools.Modules.Sorter
                 File.SetAttributes(plan.Destination, File.GetAttributes(plan.Source));
                 SortFileIdentity copied;
                 using (pools?.Verify.Enter(null) ?? default) copied = SortManifestStore.ReadIdentity(plan.Destination);
-                if (copied != expected)
+                ActionPlanResponse copiedDecision = SortPlanNative.Call<ActionPlanResponse>("sortplan.orientation.copy.copied", new
                 {
-                    plan.Status = "copy_verification_failed"; plan.Error = "分类副本 SHA256 核验失败，保留 Pending，原件不动";
-                    throw new IOException(plan.Error);
-                }
+                    Plan = SortPlanNative.PlanInput(plan), Verified = copied == expected
+                }, isCancelled);
+                SortPlanNative.ApplyPlan(plan, copiedDecision.Plan!);
+                if (copiedDecision.Action == "throw") throw new IOException(plan.Error);
                 manifest.Mark(entry, "Applied");
-                plan.Status = "copied"; plan.WasCopied = true;
-                if (!Matches(plan)) { KeepForReview(plan); return; }
+                if (!Matches(plan)) { KeepReviewByPolicy(plan, options, isCancelled); return; }
                 if (!options.DeleteOriginalsAfterVerify) Archive(plan, manifest, isCancelled, expected, pin, pools);
             }
         }
@@ -689,19 +650,29 @@ namespace MediaTools.Modules.Sorter
         private static void ApplyPlannedRotation(OrientationSortPlan plan, SortManifestSession manifest, Func<bool>? isCancelled)
         {
             CheckCancelled(isCancelled);
-            if (!Matches(plan)) { KeepForReview(plan); return; }
-            if (plan.TargetRotation is not (0 or 90 or 180 or 270)
-                || !IsoBmffRotationWriter.TryPrepare(plan.Source, plan.TargetRotation, out IsoBmffRotationEdit? edit)
-                || edit is null || edit.OriginalRotation != plan.Rotation)
+            bool matches = Matches(plan);
+            bool targetValid = plan.TargetRotation is 0 or 90 or 180 or 270;
+            IsoBmffRotationEdit? edit = null;
+            bool formatable = targetValid
+                && IsoBmffRotationWriter.TryPrepare(plan.Source, plan.TargetRotation, out edit)
+                && edit != null;
+            SortFileIdentity? before = null, after = null;
+            bool contentMatches = false;
+            if (formatable && edit != null)
             {
-                KeepForReview(plan, "旋转标记已变化或格式不支持原位修正，原件保留待人工确认");
-                return;
+                (before, after) = IsoBmffRotationWriter.ComputeIdentities(plan.Source, edit);
+                contentMatches = matches && SortManifestStore.ReadIdentity(plan.Source) == before;
             }
-            (SortFileIdentity before, SortFileIdentity after) = IsoBmffRotationWriter.ComputeIdentities(plan.Source, edit);
-            if (!Matches(plan) || SortManifestStore.ReadIdentity(plan.Source) != before)
-            { KeepForReview(plan, "修正前文件内容发生变化，原件保留"); return; }
-            int entry = manifest.BeginRotation(plan.Source, edit.OriginalRotation, edit.TargetRotation,
-                edit.OriginalMatrix, before, after);
+            ActionPlanResponse prepared = SortPlanNative.Call<ActionPlanResponse>("sortplan.orientation.rotation.prepare", new
+            {
+                Plan = SortPlanNative.PlanInput(plan), Matches = matches, TargetValid = targetValid,
+                Formatable = formatable, OriginalRotation = edit?.OriginalRotation ?? 0,
+                ContentMatches = contentMatches
+            }, isCancelled);
+            SortPlanNative.ApplyPlan(plan, prepared.Plan!);
+            if (prepared.Action != "proceed") return;
+            int entry = manifest.BeginRotation(plan.Source, edit!.OriginalRotation, edit.TargetRotation,
+                edit.OriginalMatrix, before!, after!);
             manifest.EnsureWritable();
             try
             {
@@ -723,23 +694,28 @@ namespace MediaTools.Modules.Sorter
                         && original == edit.OriginalRotation;
                 }
                 catch (Exception) { }
+                ActionPlanResponse failed = SortPlanNative.Call<ActionPlanResponse>("sortplan.orientation.rotation.failed", new
+                {
+                    Plan = SortPlanNative.PlanInput(plan), Restored = restored, Error = error.Message
+                }, isCancelled);
+                SortPlanNative.ApplyPlan(plan, failed.Plan!);
                 if (restored)
                 {
                     manifest.Mark(entry, "NotApplied");
-                    KeepForReview(plan, "旋转修正失败，已恢复原旋转标记：" + error.Message);
                     return;
                 }
-                throw new IOException("旋转修正结果无法确认，保留 Pending 供人工核对：" + error.Message, error);
+                return;
             }
-            plan.Rotation = plan.TargetRotation;
-            if (plan.Rotation is 90 or 270 && plan.Width.HasValue && plan.Height.HasValue)
-                (plan.DisplayWidth, plan.DisplayHeight) = (plan.Height, plan.Width);
-            else
-                (plan.DisplayWidth, plan.DisplayHeight) = (plan.Width, plan.Height);
-            plan.RotationFixed = true;
             (plan.SourceLength, plan.SourceMtimeNanoseconds) = SourceState(plan.Source);
-            if (!Matches(plan))
-            { KeepForReview(plan, "旋转修正后源文件状态无法确认"); return; }
+            (long currentLength, long currentMtime) = SourceState(plan.Source);
+            PlanOnlyResponse applied = SortPlanNative.Call<PlanOnlyResponse>("sortplan.orientation.rotation.applied", new
+            {
+                Plan = SortPlanNative.PlanInput(plan), SourceLength = plan.SourceLength,
+                SourceMtimeNanoseconds = plan.SourceMtimeNanoseconds,
+                CurrentLength = currentLength, CurrentMtimeNanoseconds = currentMtime
+            }, isCancelled);
+            SortPlanNative.ApplyPlan(plan, applied.Plan!);
+            if (IsReview(plan)) return;
             CheckCancelled(isCancelled);
         }
 
@@ -754,12 +730,13 @@ namespace MediaTools.Modules.Sorter
 
         private static void ExistingCopy(OrientationSortPlan plan, OrientationSortOptions options, SortManifestSession manifest, Func<bool>? isCancelled)
         {
-            if (File.Exists(plan.Destination) && new FileInfo(plan.Destination).Length == new FileInfo(plan.Source).Length)
+            bool sameSize = File.Exists(plan.Destination) && new FileInfo(plan.Destination).Length == new FileInfo(plan.Source).Length;
+            ActionPlanResponse response = SortPlanNative.Call<ActionPlanResponse>("sortplan.orientation.existing", new
             {
-                plan.Status = "exists_same_size";
-                if (!options.DeleteOriginalsAfterVerify) Archive(plan, manifest, isCancelled);
-            }
-            else plan.Status = "exists_different_size_not_copied";
+                Plan = SortPlanNative.PlanInput(plan), DeleteOriginals = options.DeleteOriginalsAfterVerify, SameSize = sameSize
+            }, isCancelled);
+            SortPlanNative.ApplyPlan(plan, response.Plan!);
+            if (response.Action == "archive") Archive(plan, manifest, isCancelled);
         }
 
         private static bool Archive(OrientationSortPlan plan, SortManifestSession manifest, Func<bool>? isCancelled,
@@ -770,28 +747,37 @@ namespace MediaTools.Modules.Sorter
             manifest.EnsureWritable();
             manifest.CheckPaths(plan.Source, plan.Destination);
             manifest.CheckPaths(plan.Source, plan.ArchiveDestination);
-            if (!Matches(plan) || !File.Exists(plan.Destination))
-            { plan.Status = "archive_source_or_copy_unverified"; plan.Error = "分类副本或原件状态无法确认，原件保留原位"; return false; }
-            SortFileIdentity expected;
-            if (verifiedExpected != null)
+            bool matches = Matches(plan);
+            bool destinationExists = File.Exists(plan.Destination);
+            bool contentMatches = false;
+            if (verifiedExpected == null && matches && destinationExists)
             {
-                expected = verifiedExpected;
+                SortFileIdentity expected = SortManifestStore.ReadIdentity(plan.Source);
+                contentMatches = SortManifestStore.ReadIdentity(plan.Destination) == expected;
             }
-            else
+            ActionPlanResponse decision = SortPlanNative.Call<ActionPlanResponse>("sortplan.orientation.archive.decide", new
             {
-                expected = SortManifestStore.ReadIdentity(plan.Source);
-                if (SortManifestStore.ReadIdentity(plan.Destination) != expected)
-                { plan.Status = "archive_existing_copy_content_mismatch"; plan.Error = "分类副本 SHA256 不匹配，原件保留原位"; return false; }
-            }
-            if (!Matches(plan)) { KeepForReview(plan); return false; }
+                Plan = SortPlanNative.PlanInput(plan), Matches = matches, DestinationExists = destinationExists,
+                VerifiedExpected = verifiedExpected != null, ContentMatches = contentMatches
+            }, isCancelled);
+            SortPlanNative.ApplyPlan(plan, decision.Plan!);
+            if (decision.Action != "proceed") return false;
+            SortFileIdentity expectedIdentity;
+            if (verifiedExpected != null) expectedIdentity = verifiedExpected;
+            else expectedIdentity = SortManifestStore.ReadIdentity(plan.Source);
             Directory.CreateDirectory(Path.GetDirectoryName(plan.ArchiveDestination)!);
-            int entry = manifest.Begin("Archive", plan.Source, plan.ArchiveDestination, expected.Sha256, expected.Length);
+            int entry = manifest.Begin("Archive", plan.Source, plan.ArchiveDestination, expectedIdentity.Sha256, expectedIdentity.Length);
             manifest.EnsureWritable(); manifest.CheckPaths(plan.Source, plan.ArchiveDestination);
             try { OrientationFileSafety.CreateHardLink(plan.Source, plan.ArchiveDestination); }
             catch (Win32Exception error) when (error.NativeErrorCode is 80 or 183)
             {
-                manifest.Mark(entry, "NotApplied"); plan.Status = "archive_target_exists_source_kept";
-                plan.Error = "原素材归置目标已存在，未覆盖，源文件保留"; return false;
+                manifest.Mark(entry, "NotApplied");
+                PlanOnlyResponse result = SortPlanNative.Call<PlanOnlyResponse>("sortplan.orientation.archive.result", new
+                {
+                    Plan = SortPlanNative.PlanInput(plan), Outcome = "target_exists", Error = error.Message
+                }, isCancelled);
+                SortPlanNative.ApplyPlan(plan, result.Plan!);
+                return false;
             }
             try
             {
@@ -799,17 +785,27 @@ namespace MediaTools.Modules.Sorter
                 manifest.EnsureWritable(); manifest.CheckPaths(plan.Source, plan.Destination);
                 OrientationFileSafety.PreparedRemoval removal;
                 using (pools?.Verify.Enter(null) ?? default)
-                    removal = OrientationFileSafety.PrepareRemoval(manifest.Root, plan.Source, plan.ArchiveDestination, expected, true, pin: pin);
+                    removal = OrientationFileSafety.PrepareRemoval(manifest.Root, plan.Source, plan.ArchiveDestination, expectedIdentity, true, pin: pin);
                 using (removal) manifest.CommitRemoval(entry, removal.Commit);
             }
             catch (Exception error)
             {
-                plan.Status = "archive_failed"; plan.Error = "原素材归置未确认完成，保留 Pending: " + error.Message;
+                PlanOnlyResponse result = SortPlanNative.Call<PlanOnlyResponse>("sortplan.orientation.archive.result", new
+                {
+                    Plan = SortPlanNative.PlanInput(plan), Outcome = "failed", Error = error.Message
+                }, isCancelled);
+                SortPlanNative.ApplyPlan(plan, result.Plan!);
                 throw;
             }
-            plan.Status = "original_archived";
+            PlanOnlyResponse done = SortPlanNative.Call<PlanOnlyResponse>("sortplan.orientation.archive.result", new
+            {
+                Plan = SortPlanNative.PlanInput(plan), Outcome = "success", Error = string.Empty
+            }, isCancelled);
+            SortPlanNative.ApplyPlan(plan, done.Plan!);
             return true;
         }
+
+        private static long? TryLength(string path) => File.Exists(path) ? new FileInfo(path).Length : null;
 
         private static (int Ok, int Bad) Verify(IReadOnlyList<OrientationSortPlan> plans, Reporter reporter, Func<bool>? isCancelled)
         {
@@ -818,17 +814,20 @@ namespace MediaTools.Modules.Sorter
             {
                 CheckCancelled(isCancelled);
                 OrientationSortPlan plan = plans[index];
-                bool sourceOk = plan.Status == "moved"
-                    ? !Exists(plan.Source) && File.Exists(plan.Destination) && new FileInfo(plan.Destination).Length == plan.SourceLength
-                    : plan.Status == "original_archived"
-                    ? plan.ArchiveDestination != null && File.Exists(plan.ArchiveDestination) && !Exists(plan.Source)
-                        && File.Exists(plan.Destination) && new FileInfo(plan.ArchiveDestination).Length == new FileInfo(plan.Destination).Length
-                    : File.Exists(plan.Destination) && File.Exists(plan.Source)
-                        && new FileInfo(plan.Source).Length == new FileInfo(plan.Destination).Length;
-                bool rotationOk = !plan.RotationFixed || (File.Exists(plan.Destination)
-                    && IsoBmffRotationWriter.TryReadRotation(plan.Destination, out int rotation)
-                    && rotation == plan.TargetRotation);
-                if (sourceOk && rotationOk) ok++; else bad++;
+                bool rotationRead = false;
+                int rotation = 0;
+                if (plan.RotationFixed && File.Exists(plan.Destination))
+                    rotationRead = IsoBmffRotationWriter.TryReadRotation(plan.Destination, out rotation);
+                var verified = SortPlanNative.Call<VerifyResponse>("sortplan.orientation.verify", new
+                {
+                    Plan = SortPlanNative.PlanInput(plan), SourceExists = Exists(plan.Source),
+                    DestinationExists = File.Exists(plan.Destination),
+                    ArchiveExists = plan.ArchiveDestination != null && File.Exists(plan.ArchiveDestination),
+                    SourceLength = TryLength(plan.Source), DestinationLength = TryLength(plan.Destination),
+                    ArchiveLength = plan.ArchiveDestination == null ? null : TryLength(plan.ArchiveDestination),
+                    RotationReadOk = rotationRead, Rotation = rotation
+                }, isCancelled);
+                if (verified.Ok) ok++; else bad++;
                 reporter.Advance("verify", "校验分类：" + Path.GetFileName(plan.Source), index + 1, plans.Count);
             }
             return (ok, bad);
@@ -844,29 +843,60 @@ namespace MediaTools.Modules.Sorter
                 OrientationSortPlan plan = plans[index];
                 try
                 {
-                    if (IsReview(plan) || !Videos.Contains(Path.GetExtension(plan.Source)))
-                    { skipped++; if (IsReview(plan)) KeepForReview(plan, plan.Error); else plan.Status = "image_original_kept"; continue; }
-                    if (!OrientationRecognitionPolicy.Accepts(plan.OrientationSource, mode))
-                    { skipped++; KeepForReview(plan, "视频缺少当前策略的有效识别结论，原位保留待人工确认"); continue; }
-                    if (SortManifestStore.SamePath(plan.Source, plan.Destination)) { skipped++; continue; }
+                    bool video = Videos.Contains(Path.GetExtension(plan.Source));
+                    bool simpleSkip = IsReview(plan) || !video || !OrientationRecognitionPolicy.Accepts(plan.OrientationSource, mode);
+                    bool samePath = !simpleSkip && SortManifestStore.SamePath(plan.Source, plan.Destination);
+                    if (!simpleSkip && !samePath)
+                    {
+                        manifest.EnsureWritable(); manifest.CheckPaths(plan.Source, plan.Destination);
+                    }
+                    bool matches = !simpleSkip && Matches(plan);
+                    bool destinationExists = !simpleSkip && File.Exists(plan.Destination);
+                    bool contentMatches = false;
+                    if (!simpleSkip && !samePath && matches && destinationExists)
+                    {
+                        SortFileIdentity expected = SortManifestStore.ReadIdentity(plan.Source);
+                        contentMatches = SortManifestStore.ReadIdentity(plan.Destination) == expected;
+                    }
+                    OrientationSortPlan _ = SortPlanNative.DeleteDecide(plan, (int)mode, samePath, matches,
+                        destinationExists, contentMatches, out string action);
+                    if (action != "delete") { skipped++; continue; }
                     manifest.EnsureWritable(); manifest.CheckPaths(plan.Source, plan.Destination);
-                    if (!Matches(plan) || !File.Exists(plan.Destination)) { skipped++; continue; }
-                    SortFileIdentity expected = SortManifestStore.ReadIdentity(plan.Source);
-                    if (SortManifestStore.ReadIdentity(plan.Destination) != expected)
-                    { plan.Status = "delete_copy_content_mismatch"; plan.Error = "分类副本 SHA256 不匹配，未删除原件"; skipped++; continue; }
-                    int entry = manifest.Begin("Delete", plan.Source, plan.Destination, expected.Sha256, expected.Length);
+                    SortFileIdentity expectedDelete = SortManifestStore.ReadIdentity(plan.Source);
+                    if (SortManifestStore.ReadIdentity(plan.Destination) != expectedDelete)
+                    {
+                        PlanOnlyResponse mismatch = SortPlanNative.Call<PlanOnlyResponse>("sortplan.orientation.delete.result", new
+                        {
+                            Plan = SortPlanNative.PlanInput(plan), Outcome = "verification_changed"
+                        }, isCancelled);
+                        SortPlanNative.ApplyPlan(plan, mismatch.Plan!);
+                        skipped++;
+                        continue;
+                    }
+                    int entry = manifest.Begin("Delete", plan.Source, plan.Destination, expectedDelete.Sha256, expectedDelete.Length);
                     try
                     {
                         if (!Matches(plan)) throw new SortFileVerificationException("删除前原件状态改变");
                         manifest.EnsureWritable(); manifest.CheckPaths(plan.Source, plan.Destination);
-                        manifest.CommitRemoval(entry, () => OrientationFileSafety.VerifiedRemove(manifest.Root, plan.Source, plan.Destination, expected));
+                        manifest.CommitRemoval(entry, () => OrientationFileSafety.VerifiedRemove(manifest.Root, plan.Source, plan.Destination, expectedDelete));
                     }
                     catch (SortFileVerificationException)
                     {
-                        manifest.Mark(entry, "NotApplied"); plan.Status = "delete_verification_changed";
-                        plan.Error = "删除前文件发生变化，未删除原件"; skipped++; continue;
+                        manifest.Mark(entry, "NotApplied");
+                        PlanOnlyResponse changed = SortPlanNative.Call<PlanOnlyResponse>("sortplan.orientation.delete.result", new
+                        {
+                            Plan = SortPlanNative.PlanInput(plan), Outcome = "verification_changed"
+                        }, isCancelled);
+                        SortPlanNative.ApplyPlan(plan, changed.Plan!);
+                        skipped++;
+                        continue;
                     }
-                    plan.Status = "original_deleted_after_verify"; deleted++;
+                    PlanOnlyResponse removed = SortPlanNative.Call<PlanOnlyResponse>("sortplan.orientation.delete.result", new
+                    {
+                        Plan = SortPlanNative.PlanInput(plan), Outcome = "deleted"
+                    }, isCancelled);
+                    SortPlanNative.ApplyPlan(plan, removed.Plan!);
+                    deleted++;
                 }
                 finally { reporter.Advance("delete", "删除原位置素材：" + Path.GetFileName(plan.Source), index + 1, plans.Count); }
             }
@@ -878,130 +908,59 @@ namespace MediaTools.Modules.Sorter
             "horizontal" => 0, "vertical" => 1, "square" => 2, "image" => 3, _ => 4
         };
 
+        private static ReportResponse RenderReport(string root, OrientationSortOptions options,
+            IReadOnlyList<OrientationSortPlan> plans, OrientationSortResult result, bool dryRun, bool success, string reportPath)
+            => SortPlanNative.Call<ReportResponse>("sortplan.report.orientation", new
+            {
+                Root = root, Options = OptionsPayload(options),
+                Plans = plans.Select(SortPlanNative.PlanInput).ToArray(),
+                ResultVerified = result.Verified, ResultMissingOrBad = result.MissingOrBad,
+                ResultDeleted = result.Deleted, ResultDeleteSkipped = result.DeleteSkipped,
+                ResultMessage = result.Message, ManifestPath = result.ManifestPath,
+                ReportPath = reportPath, DryRun = dryRun, Success = success,
+                GeneratedAt = DateTimeOffset.Now.ToString("O"),
+                MarkdownTime = DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture)
+            });
+
         private static string WriteReport(string root, OrientationSortOptions options, IReadOnlyList<OrientationSortPlan> plans,
             OrientationSortResult result, bool dryRun, bool success)
         {
             string directory = SorterReportPaths.EnsureToday();
             string path = SorterReportPaths.NewPath(directory, "orientation", ".json");
-            var payload = new
-            {
-                Schema = "mediatools.sorter.report.v1",
-                Kind = "orientation",
-                GeneratedAt = DateTimeOffset.Now,
-                Root = root,
-                Mode = options.OrientationMode.ToString().ToLowerInvariant(),
-                Workers = Math.Clamp(options.Workers, 1, 32),
-                DirectMlRequested = options.EnableDirectMl,
-                DryRun = dryRun,
-                Success = success,
-                ExitCode = success ? 0 : 1,
-                Message = result.Message,
-                UndoSupported = !dryRun && result.ManifestPath.Length > 0,
-                ManifestPath = result.ManifestPath,
-                Summary = new
-                {
-                    Total = plans.Count,
-                    Copied = plans.Count(plan => plan.WasCopied),
-                    Skipped = plans.Count(plan => !plan.WasCopied && plan.Category != "review"),
-                    Review = plans.Count(plan => plan.Category == "review"),
-                    Verified = result.Verified,
-                    MissingOrBad = result.MissingOrBad,
-                    Deleted = result.Deleted,
-                    DeleteSkipped = result.DeleteSkipped,
-                    FramesUsed = plans.Sum(plan => plan.FramesUsed),
-                    RotationFixed = plans.Count(plan => plan.RotationFixed),
-                    VisualMilliseconds = Math.Round(plans.Sum(plan => plan.VisualMilliseconds), 2)
-                },
-                Plans = plans.Select(plan => new
-                {
-                    plan.GroupName,
-                    plan.GroupFolder,
-                    plan.Category,
-                    plan.CategoryName,
-                    plan.Status,
-                    plan.Width,
-                    plan.Height,
-                    plan.Rotation,
-                    plan.DisplayWidth,
-                    plan.DisplayHeight,
-                    plan.OrientationSource,
-                    plan.VisualRotation,
-                    plan.VisualScore,
-                    plan.RequiresRotationFix,
-                    plan.TargetRotation,
-                    plan.RotationFixed,
-                    plan.Source,
-                    plan.Destination,
-                    ArchiveDestination = plan.Status == "original_archived" ? plan.ArchiveDestination ?? string.Empty : string.Empty,
-                    plan.Error,
-                    plan.FramesUsed,
-                    plan.WasCopied,
-                    plan.Review,
-                    plan.SourceLength,
-                    plan.SourceMtimeNanoseconds,
-                    plan.IdentifyMilliseconds,
-                    plan.VisualMilliseconds,
-                    plan.FfprobeProcesses
-                }).ToArray()
-            };
+            ReportResponse rendered = RenderReport(root, options, plans, result, dryRun, success, path);
             using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
-            JsonSerializer.Serialize(stream, payload, ReportJsonOptions);
+            using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+            writer.Write(rendered.Json);
             return path;
         }
 
-        private static string WriteMarkdownReport(string root, IReadOnlyList<OrientationSortPlan> plans, string jsonPath,
-            OrientationSortResult result, bool dryRun)
+        private static string WriteMarkdownReport(string root, OrientationSortOptions options,
+            IReadOnlyList<OrientationSortPlan> plans, string jsonPath, OrientationSortResult result, bool dryRun, bool success)
         {
             if (string.IsNullOrWhiteSpace(jsonPath)) throw new IOException("JSON 清单路径尚未生成。");
             string path = SorterReportPaths.Check(Path.ChangeExtension(jsonPath, ".md"));
-            using var writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
-            writer.WriteLine("# 方向整理报告");
-            writer.WriteLine();
-            writer.WriteLine("- 时间：" + DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture));
-            writer.WriteLine("- 目录：" + MarkdownCell(root));
-            writer.WriteLine("- 状态：" + (dryRun ? "预览，未移动文件" : result.MissingOrBad == 0 ? "完成" : "未全部完成"));
-            writer.WriteLine("- 总计：" + plans.Count + "；待确认：" + plans.Count(plan => IsReview(plan)));
-            writer.WriteLine("- 实际抽帧：" + plans.Sum(plan => plan.FramesUsed) + " 帧");
-            if (!dryRun)
-                writer.WriteLine("- 已删除原件：" + result.Deleted + "；跳过删除：" + result.DeleteSkipped);
-            if (plans.Any(plan => plan.Status == "moved"))
-                writer.WriteLine("- 快速同卷移动只按文件标识、时间和长度核对。撤销只恢复位置，不校验文件内容。");
-            writer.WriteLine("- 机器清单（JSON）：" + MarkdownCell(jsonPath));
-            if (!dryRun && result.ManifestPath.Length > 0)
-                writer.WriteLine("- 撤销清单（JSON）：" + MarkdownCell(result.ManifestPath));
-            writer.WriteLine();
-            writer.WriteLine("| 分类 | 数量 | 文件 | 识别来源 | 抽帧数 | 说明 |");
-            writer.WriteLine("| --- | ---: | --- | --- | ---: | --- |");
-            foreach (IGrouping<string, OrientationSortPlan> group in plans.GroupBy(plan => plan.CategoryName))
-            {
-                writer.WriteLine("| " + MarkdownCell(group.Key) + " | " + group.Count() + " |  |  |  |  |");
-                foreach (OrientationSortPlan plan in group)
-                    writer.WriteLine("|  |  | " + MarkdownCell(plan.Source) + " | " + MarkdownCell(plan.OrientationSource)
-                        + " | " + plan.FramesUsed + " | " + MarkdownCell(plan.Error) + " |");
-            }
+            ReportResponse rendered = RenderReport(root, options, plans, result, dryRun, success, jsonPath);
+            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+            using var writer = new StreamWriter(stream, new UTF8Encoding(true));
+            writer.Write(rendered.Markdown);
             return path;
         }
 
-        private static string MarkdownCell(string value) => (value ?? string.Empty).Replace("|", "\\|")
-            .Replace("\r", " ").Replace("\n", " ").Replace("`", "\\`");
-
-        private static readonly JsonSerializerOptions ReportJsonOptions = new JsonSerializerOptions
-        {
-            WriteIndented = true,
-            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-        };
-
         private static void Complete(OrientationSortResult result)
         {
-            result.Copied = result.Plans.Count(plan => plan.WasCopied);
-            result.Skipped = result.Plans.Count(plan => !plan.WasCopied && plan.Category != "review");
-            result.Review = result.Plans.Count(plan => plan.Category == "review");
-            result.StatusCounts = result.Plans.GroupBy(plan => plan.Status).ToDictionary(group => group.Key, group => group.Count());
-            result.Summary = result.Plans.GroupBy(plan => plan.GroupName).ToDictionary(group => group.Key,
-                group => (IReadOnlyDictionary<string, int>)group.GroupBy(plan => plan.CategoryName).ToDictionary(category => category.Key, category => category.Count()));
-            result.Success = result.ExitCode == 0;
-            if (result.Message.Length == 0) result.Message = $"方向整理{(result.Success ? "完成" : "未全部完成")}：已分类 {result.Copied}，跳过 {result.Skipped}，待确认 {result.Review}。";
+            CompleteResponse completed = SortPlanNative.Call<CompleteResponse>("sortplan.orientation.complete", new
+            {
+                Plans = result.Plans.Select(SortPlanNative.PlanInput).ToArray(),
+                ExitCode = result.ExitCode, Message = result.Message
+            });
+            result.Copied = completed.Copied;
+            result.Skipped = completed.Skipped;
+            result.Review = completed.Review;
+            result.Success = completed.Success;
+            result.Message = completed.Message;
+            result.StatusCounts = completed.StatusCounts;
+            result.Summary = completed.Summary.ToDictionary(item => item.Key,
+                item => (IReadOnlyDictionary<string, int>)item.Value);
         }
 
         private static void CheckCancelled(Func<bool>? isCancelled)
