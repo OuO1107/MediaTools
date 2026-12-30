@@ -31,6 +31,8 @@
 
 C# 使用 NativeBackendHost.ExecuteWithProgress<TRequest,TResponse,TProgress>(operation, payload, report, getCancellationStatus)。Rust 处理器通过 Cancellation::report(&value) 发送可序列化的进度。取消仅到发布前最后一次检查为止，已成功原子提交的任务由结果中的实际成品状态确认。
 
+2026-12-30 19:13 UTC+8，继续沿用上述可选入口。report 类型为 Action<TProgress>，getCancellationStatus 类型为 Func<int>?，默认 null。ingest.copy.file 和 ingest.verify.file 的进度含 bytes、total，单位为字节，复制按已写入量、核验按源与副本的累计读取量报告。使用普通 Execute 时不产生进度回调。Rust 单测可用 Cancellation::default() 表示无回调。模块内业务命名空间继续使用小写 ASCII 点分名，扩展到 format、resolve、sortplan、sortstate、orient、lutcube、photo、parser、common、tools、automation。预留命名空间只约束注册名，已交付项以实际注册表为准。
+
 同步调用。只读 UTF-8 JSON，无 BOM、尾零。可选二进制输入为连续字节，空段传 null,0。非空指针必须有效，长度不超过 isize::MAX。业务明确每段编码、形状、偏移与长度，校验越界、溢出、浮点有限性。小端，允许非对齐。禁止 JSON 传指针。大输出通过调用方拥有的暂存路径传递，响应只带状态与元数据。Rust 不保留输入、回调或上下文，返回前收齐线程和子进程。调用端在 finally 中将非空响应指针和原长度交回本 DLL 释放一次。
 
 execute 返回 0 表示有响应。-1 输出槽无效，-2 请求指针或长度无效，-3 二进制指针或长度无效，-4 响应序列化失败。处理失败、未知操作、版本错误和捕获的 panic 走 JSON 失败信封。异常不得跨 ABI。
