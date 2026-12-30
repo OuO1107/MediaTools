@@ -19,6 +19,7 @@ pub(crate) const OPERATIONS: &[(&str, Handler)] = &[
     ("sorter.frames.batch", execute_frames_batch),
     ("sorter.onnx.open", onnx::open),
     ("sorter.onnx.batch", execute_onnx_batch),
+    ("sorter.onnx.softmax", onnx::softmax),
     ("sorter.onnx.close", onnx::close),
 ];
 

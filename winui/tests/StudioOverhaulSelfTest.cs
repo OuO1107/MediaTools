@@ -681,6 +681,13 @@ internal static class StudioOverhaulSelfTest
         var third = new OrientationPrediction(OrientationDecision.Vertical, 0.02f, 0.98f, new[] { 0.02f, 0.98f, 0f, 0f }, true, 0.98);
         OrientationPrediction skipped = OnnxOrientationClassifier.Vote(first, second, third, forceVote: false);
         OrientationPrediction forced = OnnxOrientationClassifier.Vote(first, second, third, forceVote: true);
+        Check(ReferenceEquals(skipped, first) && OnnxOrientationClassifier.Vote(first, second, null, forceVote: true).Decision == OrientationDecision.Review,
+            "首帧直通保留原对象，强制投票缺帧时保留人工确认");
+        float[] probabilities = OnnxOrientationClassifier.Softmax(new[] { 4f, 3f, 2f, 1f }, 4f);
+        Check(probabilities.Length == 4 && Math.Abs(probabilities[0] - 0.6439143f) < 1e-6f
+            && Math.Abs(probabilities.Sum() - 1f) < 1e-6f && OnnxOrientationClassifier.Softmax(Array.Empty<float>(), 0).Length == 0
+            && float.IsNaN(OnnxOrientationClassifier.Softmax(new[] { float.NaN }, 0)[0]),
+            "公开方向概率接口兼容空输入和非有限浮点数");
         Check(skipped.Decision == OrientationDecision.Horizontal && skipped.Confidence == 0.94, "无冲突且首帧高置信度保留单帧结论");
         Check(forced.Decision == OrientationDecision.Review && forced.Confidence < 0.70, "forceVote=true 强制三帧加权投票并检出冲突");
 

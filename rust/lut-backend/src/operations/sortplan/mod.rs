@@ -15,6 +15,9 @@ pub(crate) const OPERATIONS: &[(&str, Handler)] = &[
     ("sortplan.extension.preview", extension_preview),
     ("sortplan.extension.finish", extension_finish),
     ("sortplan.orientation.group", orientation_group),
+    ("sortplan.orientation.accepts", orientation_accepts),
+    ("sortplan.orientation.inherited", orientation_inherited),
+    ("sortplan.orientation.visual", orientation_visual),
     ("sortplan.orientation.cache.valid", orientation_cache_valid),
     ("sortplan.orientation.plan", orientation_plan),
     ("sortplan.orientation.copy.plan", orientation_copy_plan),
@@ -724,6 +727,52 @@ fn decide_visual(metadata_category: &str, metadata_rotation: i32, content: &Cont
         ("review".to_owned(), "visual_conflict_review".to_owned(), false, 0,
          format!("accurate mode conflict: metadata {metadata_category}, visual {visual_category}; 需要三帧一致高置信且格式可只改旋转标记，否则原位待人工确认"))
     }
+}
+
+fn orientation_accepts(payload: Value, _: &[u8], _: &Cancellation) -> Result<Value, ProcessingError> {
+    #[derive(Deserialize)]
+    struct Request {
+        mode: i32,
+        source: String,
+    }
+    let request: Request = serde_json::from_value(payload).map_err(|e| failure(e.to_string()))?;
+    Ok(serde_json::json!({ "accepted": accepts(&request.source, request.mode) }))
+}
+
+fn orientation_inherited(payload: Value, _: &[u8], _: &Cancellation) -> Result<Value, ProcessingError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Request {
+        mode: i32,
+        category: String,
+        source: String,
+        frames_used: i32,
+        requires_rotation_fix: bool,
+    }
+    let request: Request = serde_json::from_value(payload).map_err(|e| failure(e.to_string()))?;
+    value(inherited_rejection(request.mode, &request.category, &request.source,
+        request.frames_used, request.requires_rotation_fix))
+}
+
+fn orientation_visual(payload: Value, _: &[u8], _: &Cancellation) -> Result<Value, ProcessingError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Request {
+        metadata_category: String,
+        metadata_rotation: i32,
+        content: Content,
+        format_supports_rotation_fix: bool,
+    }
+    let request: Request = serde_json::from_value(payload).map_err(|e| failure(e.to_string()))?;
+    let (category, source, fix, rotation, error) = decide_visual(&request.metadata_category,
+        request.metadata_rotation, &request.content, request.format_supports_rotation_fix);
+    Ok(serde_json::json!({
+        "category": category,
+        "orientationSource": source,
+        "requiresRotationFix": fix,
+        "targetRotation": rotation,
+        "error": error,
+    }))
 }
 
 fn valid_cache_entry(entry: &CacheEntry, mode: i32) -> bool {

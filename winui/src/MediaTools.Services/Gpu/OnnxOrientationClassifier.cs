@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using MediaTools.Core.Logging;
+using MediaTools.Modules.Sorter;
 using MediaTools.Services.Native;
 using Vortice.DXGI;
 
@@ -291,24 +292,48 @@ public sealed class OnnxOrientationClassifier : IDisposable
 
     public static float[] Softmax(float[] logits, float maximum)
     {
-        double total = logits.Sum(value => Math.Exp(value - maximum));
-        return logits.Select(value => (float)(Math.Exp(value - maximum) / total)).ToArray();
+        ArgumentNullException.ThrowIfNull(logits);
+        var response = NativeBackendHost.ExecuteFloat32<object, uint[]>("sorter.onnx.softmax",
+            new { maximumBits = BitConverter.SingleToUInt32Bits(maximum) }, logits);
+        if (!response.Success || response.Payload?.Length != logits.Length)
+            throw new InvalidDataException(response.Error ?? "方向概率数量与输入不一致。");
+        return Array.ConvertAll(response.Payload, BitConverter.UInt32BitsToSingle);
     }
+
+    private sealed record VoteResult(bool UseFirst, NativePrediction Prediction);
+    private sealed record NativePrediction(string Decision, float HorizontalScore, float VerticalScore,
+        float[] Probabilities, bool UsedDirectMl, double Confidence);
+
+    internal static object? PredictionPayload(OrientationPrediction? prediction) => prediction is null ? null : new
+    {
+        decision = prediction.Decision.ToString(),
+        prediction.HorizontalScore,
+        prediction.VerticalScore,
+        prediction.Probabilities,
+        prediction.UsedDirectMl,
+        prediction.Confidence
+    };
 
     public static OrientationPrediction Vote(OrientationPrediction first, OrientationPrediction? second = null,
         OrientationPrediction? third = null, bool forceVote = false)
     {
-        if (!forceVote && first.Confidence >= 0.92) return first;
-        if (second is null || third is null) return first with { Decision = OrientationDecision.Review };
-        double horizontal = first.HorizontalScore * 0.5 + second.HorizontalScore * 0.25 + third.HorizontalScore * 0.25;
-        double vertical = first.VerticalScore * 0.5 + second.VerticalScore * 0.25 + third.VerticalScore * 0.25;
-        double confidence = Math.Max(horizontal, vertical);
-        OrientationDecision decision = confidence < 0.70 ? OrientationDecision.Review
-            : horizontal > vertical ? OrientationDecision.Horizontal : OrientationDecision.Vertical;
-        float[] probabilities = first.Probabilities.Select((value, index) =>
-            value * .5f + second.Probabilities[index] * .25f + third.Probabilities[index] * .25f).ToArray();
-        return new OrientationPrediction(decision, (float)horizontal, (float)vertical,
-            probabilities, first.UsedDirectMl && second.UsedDirectMl && third.UsedDirectMl, confidence);
+        var result = OrientNative.Call<VoteResult>("orient.decide.vote", new
+        {
+            first = PredictionPayload(first),
+            second = PredictionPayload(second),
+            third = PredictionPayload(third),
+            forceVote
+        });
+        if (result.UseFirst) return first;
+        var prediction = result.Prediction;
+        var decision = Enum.Parse<OrientationDecision>(prediction.Decision);
+        if (second is null || third is null) return first with { Decision = decision };
+        if (second.Probabilities.Length < first.Probabilities.Length || third.Probabilities.Length < first.Probabilities.Length)
+            throw new IndexOutOfRangeException();
+        float[] probabilities = prediction.Probabilities;
+        if (probabilities.Length != first.Probabilities.Length) Array.Resize(ref probabilities, first.Probabilities.Length);
+        return new OrientationPrediction(decision, prediction.HorizontalScore, prediction.VerticalScore,
+            probabilities, prediction.UsedDirectMl, prediction.Confidence);
     }
 
     ~OnnxOrientationClassifier()

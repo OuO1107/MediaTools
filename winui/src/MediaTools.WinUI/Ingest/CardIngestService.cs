@@ -184,12 +184,11 @@ namespace MediaTools.WinUI.Ingest
         // 0=按目标盘自动选择：机械盘 1 路、固态盘 4 路、未知盘保守 2 路；非 0 为显式路数（1..8，自测与基准使用）。
         internal int LargeFileParallelism { get; set; }
 
+        private sealed record CopyParallelism(int Large);
+
         internal static int SelectLargeFileParallelism(int configured, bool? incursSeekPenalty)
-        {
-            if (configured > 0) return Math.Clamp(configured, 1, 8);
-            if (incursSeekPenalty == true) return 1;
-            return incursSeekPenalty == false ? 4 : 2;
-        }
+            => IngestNativeBridge.Execute<object, CopyParallelism>("ingest.copy.parallelism",
+                new { configured, incursSeekPenalty }).Large;
 
         private readonly record struct DestinationDriveVerdict(string Root, string Kind, bool? IncursSeekPenalty, string Detail);
 

@@ -9,6 +9,7 @@ using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Services.Gpu;
+using static MediaTools.Services.Gpu.OnnxOrientationClassifier;
 
 namespace MediaTools.Modules.Sorter
 {
@@ -172,16 +173,6 @@ namespace MediaTools.Modules.Sorter
         private sealed record NativeVoteDecision(OrientationContentResult Result, bool ThreeFramesAgree);
         private sealed record NativeUnavailableResult(OrientationContentResult Result);
         private sealed record NativeDecoderThreads(int Threads);
-
-        private static object PredictionPayload(OrientationPrediction prediction) => new
-        {
-            decision = prediction.Decision.ToString(),
-            horizontalScore = prediction.HorizontalScore,
-            verticalScore = prediction.VerticalScore,
-            probabilities = prediction.Probabilities,
-            usedDirectMl = prediction.UsedDirectMl,
-            confidence = prediction.Confidence
-        };
 
         private static NativeFirstDecision DecideFirst(OrientationPrediction first, bool? expectedRawSideways, int framesUsed)
             => OrientNative.Call<NativeFirstDecision>("orient.decide.first", new

@@ -397,8 +397,12 @@ struct VoteRequest {
     frames_used: i32,
 }
 
+fn use_first(first: &Prediction, force_vote: bool) -> bool {
+    !force_vote && first.confidence >= 0.92
+}
+
 fn vote(first: &Prediction, second: Option<&Prediction>, third: Option<&Prediction>, force_vote: bool) -> Prediction {
-    if !force_vote && first.confidence >= 0.92 {
+    if use_first(first, force_vote) {
         return first.clone();
     }
     let (Some(second), Some(third)) = (second, third) else {
@@ -450,7 +454,12 @@ pub(crate) fn decide_vote(payload: Value, _binary: &[u8], cancel: &Cancellation)
         && third.is_some_and(|value| value.decision == prediction.decision)
         && request.frames_used >= 3;
     let result = result_from_prediction(&prediction, request.frames_used, three_frames_agree);
-    Ok(json!({ "result": result, "threeFramesAgree": three_frames_agree }))
+    Ok(json!({
+        "result": result,
+        "threeFramesAgree": three_frames_agree,
+        "useFirst": use_first(&request.first, request.force_vote),
+        "prediction": prediction,
+    }))
 }
 
 #[derive(Debug, Deserialize)]

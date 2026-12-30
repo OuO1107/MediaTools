@@ -490,7 +490,7 @@ public sealed class ParserThumbnailCache : IDisposable
         CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        string? referer = ResolveReferer(uri, originalLink);
+        string? referer = ParserNative.ResolveReferer(uri.AbsoluteUri, originalLink);
         if (!string.IsNullOrWhiteSpace(referer) && Uri.TryCreate(referer, UriKind.Absolute, out Uri? refUri))
             request.Headers.Referrer = refUri;
 
@@ -518,50 +518,7 @@ public sealed class ParserThumbnailCache : IDisposable
         return (buffer.ToArray(), mediaType);
     }
 
-    private static string ResolveExtensionFromContentTypeOrUrl(string? contentType, Uri uri)
-    {
-        string normalized = (contentType ?? string.Empty).Trim().ToLowerInvariant();
-        string fromMime = normalized switch
-        {
-            "image/jpeg" or "image/jpg" => ".jpg",
-            "image/png" => ".png",
-            "image/webp" => ".webp",
-            "image/gif" => ".gif",
-            "image/bmp" => ".bmp",
-            _ => string.Empty
-        };
-        if (!string.IsNullOrEmpty(fromMime)) return fromMime;
-
-        string fromPath = Path.GetExtension(uri.AbsolutePath).ToLowerInvariant();
-        return AllowedImageExtensions.Contains(fromPath, StringComparer.OrdinalIgnoreCase) ? fromPath : string.Empty;
-    }
-
-    private static string? ResolveReferer(Uri uri, string? originalLink)
-    {
-        string host = uri.Host.ToLowerInvariant();
-        if (host.Contains("sinaimg", StringComparison.Ordinal) || host.Contains("weibo", StringComparison.Ordinal))
-            return "https://weibo.com/";
-        if (host.Contains("hdslb", StringComparison.Ordinal) || host.Contains("bilivideo", StringComparison.Ordinal) || host.Contains("bilibili", StringComparison.Ordinal))
-            return "https://www.bilibili.com/";
-        if (host.Contains("douyin", StringComparison.Ordinal) || host.Contains("douyinpic", StringComparison.Ordinal))
-            return "https://www.douyin.com/";
-        if (host.Contains("kuaishou", StringComparison.Ordinal) || host.Contains("yximgs", StringComparison.Ordinal))
-            return "https://www.kuaishou.com/";
-        if (host.Contains("xhscdn", StringComparison.Ordinal) || host.Contains("xiaohongshu", StringComparison.Ordinal))
-            return "https://www.xiaohongshu.com/";
-        if (!string.IsNullOrWhiteSpace(originalLink) && Uri.TryCreate(originalLink, UriKind.Absolute, out Uri? orig)
-            && orig.Scheme is "http" or "https")
-            return orig.GetLeftPart(UriPartial.Authority) + "/";
-        return null;
-    }
-
     private static string ComputeUrlHash(string url) => ParserNative.CacheKey(url, null).Hash;
-
-    private static int ReadInt32BE(ReadOnlySpan<byte> data, int offset)
-        => (data[offset] << 24) | (data[offset + 1] << 16) | (data[offset + 2] << 8) | data[offset + 3];
-
-    private static int ReadInt32LE(ReadOnlySpan<byte> data, int offset)
-        => data[offset] | (data[offset + 1] << 8) | (data[offset + 2] << 16) | (data[offset + 3] << 24);
 
     public void Dispose()
     {

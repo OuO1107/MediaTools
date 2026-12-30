@@ -294,12 +294,42 @@ struct Scores {
     confidence: f64,
 }
 
-fn classify(logits: [f32; CLASS_COUNT]) -> Scores {
+fn normalize(weights: &mut [f64], maximum: f32) {
     // 对齐 OnnxOrientationClassifier：单精度作差，双精度 exp/求和，概率再转为单精度。
-    let max = logits.into_iter().fold(f32::NEG_INFINITY, f32::max);
-    let weights = logits.map(|value| f64::from(value - max).exp());
+    for weight in weights.iter_mut() {
+        *weight = f64::from(*weight as f32 - maximum).exp();
+    }
     let total: f64 = weights.iter().sum();
-    let probabilities = weights.map(|value| (value / total) as f32);
+    for weight in weights {
+        *weight /= total;
+    }
+}
+
+pub(crate) fn softmax(payload: Value, binary: &[u8], cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Request {
+        maximum_bits: u32,
+    }
+    cancel.check()?;
+    let request: Request = super::parse(payload, "sorter.onnx.softmax")?;
+    if binary.len() % size_of::<f32>() != 0 {
+        return Err(ProcessingError::Failure("Softmax 输入长度无效。".into()));
+    }
+    let mut weights: Vec<f64> = binary.chunks_exact(4)
+        .map(|bytes| f64::from(f32::from_le_bytes(bytes.try_into().unwrap())))
+        .collect();
+    normalize(&mut weights, f32::from_bits(request.maximum_bits));
+    // 浮点位模式保留任意公开 API 输入产生的 NaN，避免 JSON 数值将它改成 null。
+    let bits: Vec<u32> = weights.into_iter().map(|value| (value as f32).to_bits()).collect();
+    Ok(json!(bits))
+}
+
+fn classify(logits: [f32; CLASS_COUNT]) -> Scores {
+    let max = logits.into_iter().fold(f32::NEG_INFINITY, f32::max);
+    let mut weights = logits.map(f64::from);
+    normalize(&mut weights, max);
+    let probabilities = weights.map(|value| value as f32);
     let horizontal_score = probabilities[0] + probabilities[2];
     let vertical_score = probabilities[1] + probabilities[3];
     let confidence = f64::from(horizontal_score.max(vertical_score));

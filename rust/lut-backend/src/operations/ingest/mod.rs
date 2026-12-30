@@ -20,6 +20,7 @@ pub(crate) const OPERATIONS: &[(&str, Handler)] = &[
     ("ingest.copy.file", copy_file),
     ("ingest.scan", scan),
     ("ingest.locations.refresh", locations_refresh),
+    ("ingest.copy.parallelism", copy_parallelism),
     ("ingest.copy.plan", copy_plan),
     ("ingest.retry.check", retry_check),
     ("ingest.retry.corrupt", retry_corrupt),
@@ -879,6 +880,23 @@ fn locations_refresh_inner(request: &LocationsRefreshRequest) -> Result<Vec<Loca
 
 
 // ---------- copy scheduling / retry gates / durable manifest write ----------
+
+fn copy_parallelism(payload: Value, _: &[u8], _: &Cancellation) -> Result<Value, ProcessingError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Request {
+        configured: i32,
+        incurs_seek_penalty: Option<bool>,
+    }
+    let request: Request = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
+    let large = match (request.configured, request.incurs_seek_penalty) {
+        (n, _) if n > 0 => n.min(8),
+        (_, Some(true)) => 1,
+        (_, Some(false)) => 4,
+        (_, None) => 2,
+    };
+    Ok(serde_json::json!({ "large": large }))
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
