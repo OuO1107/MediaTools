@@ -95,46 +95,9 @@ public sealed class ParseVideoCliClient
         return ParseVideoJsonAdapter.Parse(jsonPayload);
     }
 
-    private static string ExtractJsonObject(string stdout)
-    {
-        if (string.IsNullOrWhiteSpace(stdout)) return string.Empty;
-        string trimmed = stdout.Trim();
-        int firstBrace = trimmed.IndexOf('{');
-        int lastBrace = trimmed.LastIndexOf('}');
-        if (firstBrace >= 0 && lastBrace > firstBrace)
-            return trimmed[firstBrace..(lastBrace + 1)];
-        return trimmed;
-    }
+    private static string ExtractJsonObject(string stdout) => ParserNative.ExtractCliJson(stdout);
 
-    private static string FormatCliError(string stderr, string stdout, int exitCode)
-    {
-        string combined = string.Join("\n", new[] { stderr, stdout }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        if (combined.Contains("does not match a supported platform", StringComparison.OrdinalIgnoreCase))
-            return "parse-video 暂不支持该平台链接，可尝试切换解析源为 flyparse。";
-        if (combined.Contains("PARSE_VIDEO_DOUYIN_COOKIE", StringComparison.OrdinalIgnoreCase)
-            || combined.Contains("cookie", StringComparison.OrdinalIgnoreCase))
-            return "该链接需要平台登录态校验，parse-video 匿名解析受限，可换用 App 分享短链或切换解析源为 flyparse。";
-        if (combined.Contains("context deadline exceeded", StringComparison.OrdinalIgnoreCase)
-            || combined.Contains("timeout", StringComparison.OrdinalIgnoreCase))
-            return "parse-video 请求目标平台超时，请稍后重试。";
-
-        string firstLine = combined
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .FirstOrDefault(line => !line.StartsWith("Usage:", StringComparison.OrdinalIgnoreCase)
-                && !line.StartsWith("Flags:", StringComparison.OrdinalIgnoreCase)
-                && !line.StartsWith("Global Flags:", StringComparison.OrdinalIgnoreCase)
-                && !line.StartsWith("-", StringComparison.Ordinal))
-            ?? string.Empty;
-
-        if (firstLine.StartsWith("Error:", StringComparison.OrdinalIgnoreCase))
-            firstLine = firstLine["Error:".Length..].Trim();
-        if (firstLine.StartsWith("解析失败:", StringComparison.Ordinal) || firstLine.StartsWith("解析失败：", StringComparison.Ordinal))
-            return firstLine;
-
-        return string.IsNullOrWhiteSpace(firstLine)
-            ? $"parse-video 解析失败（退出码 {exitCode}）。"
-            : "parse-video 解析失败：" + (firstLine.Length > 180 ? firstLine[..180] : firstLine);
-    }
+    private static string FormatCliError(string stderr, string stdout, int exitCode) => ParserNative.FormatCliError(stderr, stdout, exitCode);
 
     private static void TryKillProcessTree(Process process)
     {

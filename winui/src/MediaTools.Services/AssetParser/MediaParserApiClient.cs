@@ -290,83 +290,32 @@ public sealed class MediaParserApiClient : IDisposable
         => !callerToken.IsCancellationRequested && (ex is HttpRequestException or TaskCanceledException or TimeoutException or System.IO.IOException);
 
     private static bool IsTransientEnvelope(ApiEnvelope envelope)
-    {
-        if (envelope.HttpStatus is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
-            or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout)
-            return true;
-        string msg = envelope.Message ?? string.Empty;
-        return msg.Contains("timed out", StringComparison.OrdinalIgnoreCase)
-            || msg.Contains("timeout", StringComparison.OrdinalIgnoreCase)
-            || msg.Contains("0 bytes received", StringComparison.OrdinalIgnoreCase)
-            || msg.Contains("连接失败", StringComparison.OrdinalIgnoreCase)
-            || msg.Contains("连接超时", StringComparison.OrdinalIgnoreCase)
-            || msg.Contains("网络", StringComparison.OrdinalIgnoreCase)
-            || msg.Contains("繁忙", StringComparison.OrdinalIgnoreCase)
-            || msg.Contains("稍后再试", StringComparison.OrdinalIgnoreCase)
-            || msg.Contains("稍后重试", StringComparison.OrdinalIgnoreCase);
-    }
+        => ParserNative.IsTransientEnvelope((int)envelope.HttpStatus, envelope.Message);
 
     private static string FormatHumanReadableError(string? rawMessage, HttpStatusCode status)
-    {
-        string msg = (rawMessage ?? string.Empty).Trim();
-        if (msg.Contains("timed out", StringComparison.OrdinalIgnoreCase)
-            || msg.Contains("0 bytes received", StringComparison.OrdinalIgnoreCase)
-            || msg.Contains("连接超时", StringComparison.OrdinalIgnoreCase))
-            return "解析服务连接超时（已自动重试），请稍后再试或确认链接是否有效。";
-        if (msg.Contains("连接失败", StringComparison.OrdinalIgnoreCase))
-            return "解析服务暂时连不上目标平台，已自动重试，请稍后再试。";
-        if (status is HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout)
-            return $"解析服务暂时不可用（HTTP {(int)status}），请稍后重试。";
-        if (status == HttpStatusCode.TooManyRequests)
-            return "请求过于频繁，请稍等几秒再解析。";
-        if (string.IsNullOrWhiteSpace(msg))
-            return status == 0 || status == HttpStatusCode.OK
-                ? "解析失败，服务未返回具体原因。"
-                : $"解析请求失败（HTTP {(int)status}）。";
-        return msg.StartsWith("解析失败", StringComparison.Ordinal) ? msg : "解析失败：" + msg;
-    }
+        => ParserNative.FormatApiError(rawMessage, (int)status);
 
     private static async Task<ApiEnvelope> ReadEnvelopeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        JsonDocument document;
-        try { document = JsonDocument.Parse(body); }
-        catch (JsonException)
+        NativeEnvelope native = ParserNative.ReadEnvelope((int)response.StatusCode, response.IsSuccessStatusCode, body);
+        JsonElement? data = null;
+        if (!string.IsNullOrWhiteSpace(native.DataJson))
         {
-            return new ApiEnvelope
-            {
-                Success = false,
-                Message = response.IsSuccessStatusCode ? "网站返回的数据格式无效。" : $"网站请求失败（HTTP {(int)response.StatusCode}）。",
-                HttpStatus = response.StatusCode
-            };
+            using JsonDocument document = JsonDocument.Parse(native.DataJson);
+            data = document.RootElement.Clone();
         }
-
-        using (document)
+        return new ApiEnvelope
         {
-            JsonElement root = document.RootElement;
-            int? code = ParserResponseAdapter.ReadInt(root, "code");
-            string message = ParserResponseAdapter.ReadString(root, "message") ?? string.Empty;
-            JsonElement? data = ParserResponseAdapter.TryGetProperty(root, "data", out JsonElement value) ? value.Clone() : null;
-            return new ApiEnvelope
-            {
-                Success = response.IsSuccessStatusCode && code is 0 or 200,
-                Message = message,
-                Data = data,
-                HttpStatus = response.StatusCode,
-                InvalidSession = response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden || code is 401 or 403
-            };
-        }
+            Success = native.Success,
+            Message = native.Message ?? string.Empty,
+            Data = data,
+            HttpStatus = response.StatusCode,
+            InvalidSession = native.InvalidSession
+        };
     }
 
-    private static bool IsInvalidSession(ApiEnvelope response)
-    {
-        if (response.InvalidSession) return true;
-        return response.Message.Contains("登录", StringComparison.OrdinalIgnoreCase)
-            || response.Message.Contains("登入", StringComparison.OrdinalIgnoreCase)
-            || response.Message.Contains("设备", StringComparison.OrdinalIgnoreCase)
-            || response.Message.Contains("login", StringComparison.OrdinalIgnoreCase)
-            || response.Message.Contains("device", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsInvalidSession(ApiEnvelope response) => response.InvalidSession;
 
     public void Dispose()
     {

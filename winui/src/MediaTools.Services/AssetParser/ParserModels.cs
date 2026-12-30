@@ -30,14 +30,7 @@ public sealed class ParserAppOptions
     public bool HasAnyAutoDownloadTarget => AutoDownloadAudio || AutoDownloadVideo || AutoDownloadImage || AutoDownloadText;
 
     public string FormatAutoTargetsSummary()
-    {
-        var names = new List<string>(4);
-        if (AutoDownloadAudio) names.Add("音频");
-        if (AutoDownloadVideo) names.Add("视频");
-        if (AutoDownloadImage) names.Add("图片");
-        if (AutoDownloadText) names.Add("文案");
-        return names.Count == 0 ? "未勾选" : string.Join(" · ", names);
-    }
+        => ParserNative.AutoTargetsSummary(AutoDownloadAudio, AutoDownloadVideo, AutoDownloadImage, AutoDownloadText);
 }
 
 public enum ParserHistoryOrientation
@@ -80,61 +73,17 @@ public static class ParserHistoryThumbnailLayout
 
     public static ParserHistoryLayoutMetrics Compute(int pixelWidth, int pixelHeight, bool hasThumbnail)
     {
-        if (!hasThumbnail || pixelWidth <= 0 || pixelHeight <= 0)
+        NativeLayout layout = ParserNative.ComputeLayout(pixelWidth, pixelHeight, hasThumbnail);
+        ParserHistoryOrientation orientation = layout.Orientation switch
         {
-            // 无缩略图：紧凑 48x48 图标徽章，不空出一大片空白占位块，同时保持整卡统一高度与底部按钮对齐
-            return new ParserHistoryLayoutMetrics(
-                ParserHistoryOrientation.None,
-                InlineCardWidth: 340d,
-                InlineThumbWidth: CompactPlaceholderSize,
-                InlineThumbHeight: CompactPlaceholderSize,
-                InlineTitleMaxLines: 2,
-                DrawerThumbOnTop: false,
-                DrawerThumbWidth: CompactPlaceholderSize,
-                DrawerThumbHeight: CompactPlaceholderSize);
-        }
-
-        double ratio = (double)pixelWidth / pixelHeight;
-        if (ratio >= LandscapeThreshold)
-        {
-            // 横版：固定 96px 高宽幅缩略图区（128x96），配合 Stretch=Uniform 完整展示横版主体不裁切
-            return new ParserHistoryLayoutMetrics(
-                ParserHistoryOrientation.Landscape,
-                InlineCardWidth: 340d,
-                InlineThumbWidth: LandscapeThumbWidth,
-                InlineThumbHeight: ThumbnailStageHeight,
-                InlineTitleMaxLines: 2,
-                DrawerThumbOnTop: false,
-                DrawerThumbWidth: LandscapeThumbWidth,
-                DrawerThumbHeight: ThumbnailStageHeight);
-        }
-
-        if (ratio <= PortraitThreshold)
-        {
-            // 竖版：固定 96px 高立式缩略图区（64x96），完整展示竖版构图不压扁裁切，右侧留足标题与按钮空间
-            return new ParserHistoryLayoutMetrics(
-                ParserHistoryOrientation.Portrait,
-                InlineCardWidth: 340d,
-                InlineThumbWidth: PortraitThumbWidth,
-                InlineThumbHeight: ThumbnailStageHeight,
-                InlineTitleMaxLines: 2,
-                DrawerThumbOnTop: false,
-                DrawerThumbWidth: PortraitThumbWidth,
-                DrawerThumbHeight: ThumbnailStageHeight);
-        }
-
-        // 方版（1:1 附近）：96x96 固定区，完整展示不裁切
-        return new ParserHistoryLayoutMetrics(
-            ParserHistoryOrientation.Square,
-            InlineCardWidth: 340d,
-            InlineThumbWidth: SquareThumbWidth,
-            InlineThumbHeight: ThumbnailStageHeight,
-            InlineTitleMaxLines: 2,
-            DrawerThumbOnTop: false,
-            DrawerThumbWidth: SquareThumbWidth,
-            DrawerThumbHeight: ThumbnailStageHeight);
-    }
-}
+            "landscape" => ParserHistoryOrientation.Landscape,
+            "portrait" => ParserHistoryOrientation.Portrait,
+            "square" => ParserHistoryOrientation.Square,
+            _ => ParserHistoryOrientation.None
+        };
+        return new ParserHistoryLayoutMetrics(orientation, layout.CardWidth, layout.ThumbWidth, layout.ThumbHeight,
+            layout.TitleLines, layout.DrawerTop, layout.DrawerWidth, layout.DrawerHeight);
+    }}
 
 public sealed class ParserLocalData
 {
@@ -276,17 +225,11 @@ public sealed class ParserHistoryEntry : INotifyPropertyChanged
     [JsonIgnore]
     public string OrientationLabel => ThumbnailLayout.OrientationLabel;
 
+    private NativeHistoryDisplay DisplayData() => ParserNative.HistoryDisplay(CreatedAtDisplay, CreatedAt.ToLocalTime().ToString("MM-dd HH:mm"),
+        Source, Status, Summary, DownloadStatus, Text, CountType("视频"), CountType("图片"), CountType("音频"), CountType("其他"));
+
     [JsonIgnore]
-    public string PrimaryTypeGlyph
-    {
-        get
-        {
-            if (MediaItems.Any(item => string.Equals(item.Type, "视频", StringComparison.Ordinal))) return "\uE714";
-            if (MediaItems.Any(item => string.Equals(item.Type, "图片", StringComparison.Ordinal))) return "\uEB9F";
-            if (MediaItems.Any(item => string.Equals(item.Type, "音频", StringComparison.Ordinal))) return "\uE8D6";
-            return !string.IsNullOrWhiteSpace(Text) ? "\uE8A5" : "\uE81C";
-        }
-    }
+    public string PrimaryTypeGlyph => DisplayData().PrimaryGlyph ?? "";
 
     public void UpdateThumbnailMetadata(string? coverUrl, string? cacheFile, int pixelWidth, int pixelHeight, bool hasDisplayThumbnail)
     {
@@ -337,40 +280,19 @@ public sealed class ParserHistoryEntry : INotifyPropertyChanged
     public string CreatedAtDisplay => CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
     [JsonIgnore]
-    public string MediaCountDisplay => $"视频 {CountType("视频")} · 图片 {CountType("图片")} · 音频 {CountType("音频")} · 其他 {CountType("其他")}";
+    public string MediaCountDisplay => DisplayData().MediaCount ?? string.Empty;
 
     [JsonIgnore]
-    public string HistorySummaryDisplay => $"{CreatedAtDisplay} · {Source} · {Status} · {Summary} · {MediaCountDisplay} · {DownloadStatus}";
+    public string HistorySummaryDisplay => DisplayData().Summary ?? string.Empty;
 
     [JsonIgnore]
-    public string HistoryStatusDisplay => $"{CreatedAtDisplay} · {Source} · {Status}";
+    public string HistoryStatusDisplay => DisplayData().Status ?? string.Empty;
 
     [JsonIgnore]
-    public string HistoryDownloadSummaryDisplay => $"{MediaCountDisplay} · {DownloadStatus}";
+    public string HistoryDownloadSummaryDisplay => DisplayData().DownloadSummary ?? string.Empty;
 
     [JsonIgnore]
-    public string HistoryCompactMetaDisplay
-    {
-        get
-        {
-            var parts = new List<string>(4) { CreatedAt.ToLocalTime().ToString("MM-dd HH:mm") };
-            int v = CountType("视频"), img = CountType("图片"), aud = CountType("音频"), oth = CountType("其他");
-            var counts = new List<string>(4);
-            if (v > 0) counts.Add($"视频 {v}");
-            if (img > 0) counts.Add($"图片 {img}");
-            if (aud > 0) counts.Add($"音频 {aud}");
-            if (oth > 0) counts.Add($"其他 {oth}");
-            if (counts.Count > 0) parts.Add(string.Join(" ", counts));
-            else if (!string.IsNullOrWhiteSpace(Text)) parts.Add("文案");
-            else if (!string.IsNullOrWhiteSpace(Source)) parts.Add(Source);
-
-            string state = !string.IsNullOrWhiteSpace(DownloadStatus) && !string.Equals(DownloadStatus, "待下载", StringComparison.Ordinal)
-                ? DownloadStatus
-                : (!string.IsNullOrWhiteSpace(Status) ? Status : DownloadStatus);
-            if (!string.IsNullOrWhiteSpace(state)) parts.Add(state);
-            return string.Join(" · ", parts);
-        }
-    }
+    public string HistoryCompactMetaDisplay => DisplayData().CompactMeta ?? string.Empty;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -495,17 +417,10 @@ public sealed class ParserMediaItem : INotifyPropertyChanged
     [JsonIgnore]
     public bool HasErrorMessage => !string.IsNullOrWhiteSpace(_errorMessage);
 
+    private NativeMediaDisplay DisplayData() => ParserNative.MediaDisplay(DownloadStatus, Progress, Quality, Bitrate, Format, Size);
+
     [JsonIgnore]
-    public string DownloadStatusDisplay => DownloadStatus switch
-    {
-        ParserDownloadStatus.Queued => "排队中",
-        ParserDownloadStatus.Downloading => $"下载中 {Progress:0}%",
-        ParserDownloadStatus.Paused => "已暂停",
-        ParserDownloadStatus.Completed => "已完成",
-        ParserDownloadStatus.Failed => "下载失败",
-        ParserDownloadStatus.Cancelled => "已取消",
-        _ => "待下载"
-    };
+    public string DownloadStatusDisplay => DisplayData().StatusDisplay ?? string.Empty;
 
     [JsonIgnore]
     public bool IsDownloading => DownloadStatus == ParserDownloadStatus.Downloading;
@@ -520,25 +435,13 @@ public sealed class ParserMediaItem : INotifyPropertyChanged
     public bool CanCancel => DownloadStatus is ParserDownloadStatus.Queued or ParserDownloadStatus.Downloading or ParserDownloadStatus.Paused;
 
     [JsonIgnore]
-    public string MetadataDisplay => string.Join(" · ", new[] { Quality, Bitrate, Format, Size }.Where(value => !string.IsNullOrWhiteSpace(value)));
+    public string MetadataDisplay => DisplayData().Metadata ?? string.Empty;
 
     [JsonIgnore]
-    public string QualityOptionDisplay => string.Join(" · ", new[]
-    {
-        string.IsNullOrWhiteSpace(Quality) ? "清晰度未提供" : Quality,
-        string.IsNullOrWhiteSpace(Bitrate) ? "码率未提供" : Bitrate,
-        string.IsNullOrWhiteSpace(Size) ? "大小未提供" : Size
-    });
+    public string QualityOptionDisplay => DisplayData().QualityOption ?? string.Empty;
 
     [JsonIgnore]
-    public string DownloadActionLabel => DownloadStatus switch
-    {
-        ParserDownloadStatus.Downloading => "暂停",
-        ParserDownloadStatus.Paused => "继续",
-        ParserDownloadStatus.Queued => "排队中",
-        ParserDownloadStatus.Completed => "重新下载",
-        _ => "下载此项"
-    };
+    public string DownloadActionLabel => DisplayData().ActionLabel ?? string.Empty;
 
     [JsonIgnore]
     public bool CanStartDownload => DownloadStatus is ParserDownloadStatus.None or ParserDownloadStatus.Failed or ParserDownloadStatus.Cancelled or ParserDownloadStatus.Completed;

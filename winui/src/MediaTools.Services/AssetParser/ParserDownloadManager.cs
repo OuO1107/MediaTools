@@ -412,47 +412,12 @@ public sealed class ParserDownloadManager : IDisposable
     }
 
     private static string? ResolveReferer(Uri uri, string? originalLink)
-    {
-        string host = uri.Host.ToLowerInvariant();
-        if (host.Contains("sinaimg", StringComparison.Ordinal) || host.Contains("weibo", StringComparison.Ordinal))
-            return "https://weibo.com/";
-        if (host.Contains("hdslb", StringComparison.Ordinal) || host.Contains("bilivideo", StringComparison.Ordinal) || host.Contains("bilibili", StringComparison.Ordinal))
-            return "https://www.bilibili.com/";
-        if (host.Contains("douyin", StringComparison.Ordinal))
-            return "https://www.douyin.com/";
-        if (host.Contains("kuaishou", StringComparison.Ordinal) || host.Contains("yximgs", StringComparison.Ordinal))
-            return "https://www.kuaishou.com/";
-        if (host.Contains("xhscdn", StringComparison.Ordinal) || host.Contains("xiaohongshu", StringComparison.Ordinal))
-            return "https://www.xiaohongshu.com/";
-        if (!string.IsNullOrWhiteSpace(originalLink) && Uri.TryCreate(originalLink, UriKind.Absolute, out Uri? orig)
-            && orig.Scheme is "http" or "https")
-            return orig.GetLeftPart(UriPartial.Authority) + "/";
-        return null;
-    }
+        => ParserNative.ResolveReferer(uri.AbsoluteUri, originalLink);
 
     private static Uri BuildProxyUri(Uri rawUri, ParserDownloadRequest request)
-    {
-        string referer = ResolveReferer(rawUri, request.OriginalLink) ?? string.Empty;
-        string raw = rawUri.AbsoluteUri;
-        bool isM3u8 = raw.Contains(".m3u8", StringComparison.OrdinalIgnoreCase);
-        string mediaType = request.Type switch
-        {
-            "视频" => "video",
-            "图片" => "image",
-            "音频" => "audio",
-            _ => "file"
-        };
-        string fileName = SanitizeFileName(string.IsNullOrWhiteSpace(request.Title) ? request.ItemName : request.Title);
-        if (string.IsNullOrWhiteSpace(fileName)) fileName = "media";
-        string endpoint = isM3u8 ? "m3u8_download.php" : "media_proxy.php";
-        string query = isM3u8
-            ? $"url={Uri.EscapeDataString(raw)}&referer={Uri.EscapeDataString(referer)}&filename={Uri.EscapeDataString(fileName)}"
-            : $"url={Uri.EscapeDataString(raw)}&referer={Uri.EscapeDataString(referer)}&type={mediaType}&download=1&filename={Uri.EscapeDataString(fileName)}";
-        return new Uri(MediaParserApiClient.DefaultBaseAddress, endpoint + "?" + query);
-    }
+        => new(ParserNative.BuildProxyUri(rawUri.AbsoluteUri, request.OriginalLink, request.Title, request.ItemName, request.Type));
 
-    private static string SafeHost(string? url)
-        => Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ? uri.Host : "无效地址";
+    private static string SafeHost(string? url) => ParserNative.SafeHost(url);
 
     private static string FormatDownloadError(Exception ex, string directory, bool allowFlyparseProxy)
     {
@@ -460,23 +425,10 @@ public sealed class ParserDownloadManager : IDisposable
         if (leaf is UnauthorizedAccessException || leaf.HResult == unchecked((int)0x80070005))
             return global::MediaTools.Core.AppPaths.FormatStorageError("保存下载文件", directory, leaf);
         if (leaf is HttpRequestException http && http.StatusCode is HttpStatusCode status)
-            return status switch
-            {
-                HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized => allowFlyparseProxy
-                    ? $"服务器拒绝访问（HTTP {(int)status}），已尝试代理仍失败。"
-                    : $"服务器拒绝访问（HTTP {(int)status}），可重新解析或切换解析源后重试。",
-                HttpStatusCode.NotFound or HttpStatusCode.Gone => $"链接已失效（HTTP {(int)status}），请重新解析。",
-                _ => allowFlyparseProxy
-                    ? $"下载失败（HTTP {(int)status}），已重试与切换代理。"
-                    : $"下载失败（HTTP {(int)status}），已自动重试。"
-            };
+            return ParserNative.FormatDownloadError("http", (int)status, allowFlyparseProxy, http.Message);
         if (leaf is TimeoutException or TaskCanceledException)
-            return allowFlyparseProxy
-                ? "下载超时，已自动重试与切换代理，请稍后重试。"
-                : "下载超时，已自动重试，请稍后重试。";
-        return allowFlyparseProxy
-            ? "下载失败，已自动重试并尝试代理。任务已保留，可稍后重新下载。"
-            : "下载失败，已自动重试。任务已保留，可稍后重新下载。";
+            return ParserNative.FormatDownloadError("timeout", 0, allowFlyparseProxy, leaf.Message);
+        return ParserNative.FormatDownloadError("other", 0, allowFlyparseProxy, leaf.Message);
     }
 
     private static void EnsureSuccess(HttpResponseMessage response)
@@ -487,12 +439,7 @@ public sealed class ParserDownloadManager : IDisposable
     private string ReserveDestination(ParserDownloadRequest request, string extension)
     {
         Directory.CreateDirectory(request.DownloadDirectory);
-        string title = SanitizeFileName(string.IsNullOrWhiteSpace(request.Title) ? request.ItemName : request.Title);
-        string itemName = Path.GetFileNameWithoutExtension(SanitizeFileName(request.ItemName));
-        string baseName = string.IsNullOrWhiteSpace(itemName) || itemName.Equals(title, StringComparison.OrdinalIgnoreCase)
-            ? title
-            : title + " - " + itemName;
-        if (string.IsNullOrWhiteSpace(baseName)) baseName = "素材";
+        string baseName = ParserNative.BaseName(request.Title, request.ItemName);
         if (extension.Length == 0 || extension[0] != '.') extension = "." + extension;
         lock (_pathSync)
         {
@@ -511,32 +458,7 @@ public sealed class ParserDownloadManager : IDisposable
     }
 
     private static string GetFinalExtension(ParserDownloadRequest request, TransferResult transfer)
-    {
-        string fileName = transfer.ContentDispositionName.Trim('"');
-        string fromDisposition = Path.GetExtension(fileName);
-        if (IsSafeExtension(fromDisposition)) return fromDisposition.ToLowerInvariant();
-        string format = request.Format.Trim().TrimStart('.');
-        if (format.Contains('/')) format = format[(format.LastIndexOf('/') + 1)..];
-        if (IsSafeExtension("." + format)) return "." + format.ToLowerInvariant();
-        if (Uri.TryCreate(request.Url, UriKind.Absolute, out Uri? uri))
-        {
-            string fromUrl = Path.GetExtension(uri.AbsolutePath);
-            if (IsSafeExtension(fromUrl)) return fromUrl.ToLowerInvariant();
-        }
-        string contentType = transfer.ContentType.ToLowerInvariant();
-        return contentType switch
-        {
-            "video/mp4" => ".mp4",
-            "video/webm" => ".webm",
-            "image/jpeg" => ".jpg",
-            "image/png" => ".png",
-            "image/webp" => ".webp",
-            "image/gif" => ".gif",
-            "image/avif" => ".avif",
-            "image/bmp" => ".bmp",
-            _ => ".download"
-        };
-    }
+        => ParserNative.FinalExtension(request.Format, request.Url, transfer.ContentDispositionName, transfer.ContentType);
 
     private static bool IsSafeExtension(string value)
         => value.Length is > 1 and <= 10 && value[0] == '.' && value.Skip(1).All(char.IsLetterOrDigit);
@@ -554,26 +476,9 @@ public sealed class ParserDownloadManager : IDisposable
     }
 
     private static string SafeKey(string value)
-    {
-        string safe = string.Concat((value ?? string.Empty).Where(char.IsLetterOrDigit));
-        return safe.Length == 0 ? Guid.NewGuid().ToString("N") : safe;
-    }
+        => ParserNative.SafeKey(value, Guid.NewGuid().ToString("N"));
 
-    private static string SanitizeFileName(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
-        var invalid = Path.GetInvalidFileNameChars().ToHashSet();
-        foreach (char character in "<>:\"/\\|?*") invalid.Add(character);
-        var builder = new StringBuilder(value.Length);
-        foreach (char character in value)
-            builder.Append(invalid.Contains(character) || char.IsControl(character) ? '_' : character);
-        string cleaned = builder.ToString().Trim().TrimEnd('.', ' ');
-        if (cleaned.Length > 140) cleaned = cleaned[..140].TrimEnd('.', ' ');
-        string root = Path.GetFileNameWithoutExtension(cleaned);
-        if (new[] { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" }.Contains(root, StringComparer.OrdinalIgnoreCase))
-            cleaned = "_" + cleaned;
-        return cleaned;
-    }
+    private static string SanitizeFileName(string value) => ParserNative.SanitizeFileName(value);
 
     private static string JobKey(string entryId, string itemId) => entryId + ":" + itemId;
 

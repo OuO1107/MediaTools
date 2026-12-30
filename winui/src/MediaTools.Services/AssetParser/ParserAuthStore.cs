@@ -125,8 +125,8 @@ public sealed class DpapiParserAuthStore : IParserAuthStore
     public void Save(ParserAuthData state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (state.Email.Length > 320 || state.Password.Length > 4096 || state.SessionId.Length > 8192)
-            throw new ArgumentException("素材解析账号信息无效，请检查邮箱与密码长度。");
+        string? validationError = ParserNative.AuthSaveError(state.Email, state.Password, state.SessionId);
+        if (validationError is not null) throw new ArgumentException(validationError);
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(state);
         byte[]? encrypted = null;
         try
@@ -134,11 +134,7 @@ public sealed class DpapiParserAuthStore : IParserAuthStore
             encrypted = ProtectedData.Protect(plaintext, Entropy, DataProtectionScope.CurrentUser);
             lock (_sync)
             {
-                var ordered = new List<string>();
-                ordered.Add(_path);
-                foreach (string candidate in _candidatePaths)
-                    if (!ordered.Any(p => string.Equals(p, candidate, StringComparison.OrdinalIgnoreCase)))
-                        ordered.Add(candidate);
+                List<string> ordered = ParserNative.OrderPaths(_path, _candidatePaths).ToList();
 
                 var failures = new List<(string Path, Exception Error)>();
                 foreach (string target in ordered)
@@ -148,21 +144,11 @@ public sealed class DpapiParserAuthStore : IParserAuthStore
                         WriteEncrypted(target, encrypted);
                         bool fellBack = !string.Equals(target, _candidatePaths[0], StringComparison.OrdinalIgnoreCase);
                         _path = target;
-                        if (fellBack && failures.Count > 0)
-                        {
-                            FallbackError = failures[0].Error;
-                            FallbackNotice = AppPaths.FormatStorageError("写入默认账号目录", failures[0].Path, failures[0].Error)
-                                + $" 已自动保存至备用目录：{target}";
-                        }
-                        else if (fellBack)
-                        {
-                            FallbackNotice = $"账号已加密保存至备用目录：{target}";
-                        }
-                        else
-                        {
-                            FallbackError = null;
-                            FallbackNotice = null;
-                        }
+                        string prefix = fellBack && failures.Count > 0
+                            ? AppPaths.FormatStorageError("写入默认账号目录", failures[0].Path, failures[0].Error)
+                            : string.Empty;
+                        FallbackError = fellBack && failures.Count > 0 ? failures[0].Error : null;
+                        FallbackNotice = ParserNative.FallbackNotice(prefix, target, "auth", fellBack, failures.Count > 0);
                         return;
                     }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -206,8 +192,8 @@ public sealed class DpapiParserAuthStore : IParserAuthStore
 
     public void SaveCredentials(string email, string password)
     {
-        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password))
-            throw new ArgumentException("请填写邮箱和密码。");
+        string? validationError = ParserNative.CredentialsError(email, password);
+        if (validationError is not null) throw new ArgumentException(validationError);
         ParserAuthData state;
         try { state = Load(); }
         catch (Exception) { state = new ParserAuthData(); }

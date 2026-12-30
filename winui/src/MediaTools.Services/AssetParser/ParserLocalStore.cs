@@ -126,10 +126,7 @@ public sealed class ParserLocalStore
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var ordered = new List<string> { _path };
-            foreach (string candidate in _candidatePaths)
-                if (!ordered.Any(p => string.Equals(p, candidate, StringComparison.OrdinalIgnoreCase)))
-                    ordered.Add(candidate);
+            List<string> ordered = ParserNative.OrderPaths(_path, _candidatePaths).ToList();
 
             var failures = new List<(string Path, Exception Error)>();
             foreach (string target in ordered)
@@ -139,21 +136,11 @@ public sealed class ParserLocalStore
                     await WriteAsync(target, data, cancellationToken).ConfigureAwait(false);
                     bool fellBack = !string.Equals(target, _candidatePaths[0], StringComparison.OrdinalIgnoreCase);
                     _path = target;
-                    if (fellBack && failures.Count > 0)
-                    {
-                        FallbackError = failures[0].Error;
-                        FallbackNotice = AppPaths.FormatStorageError("写入默认解析数据目录", failures[0].Path, failures[0].Error)
-                            + $" 已自动切换至备用目录：{target}";
-                    }
-                    else if (fellBack)
-                    {
-                        FallbackNotice = $"解析历史已保存至备用目录：{target}";
-                    }
-                    else
-                    {
-                        FallbackError = null;
-                        FallbackNotice = null;
-                    }
+                    string prefix = fellBack && failures.Count > 0
+                        ? AppPaths.FormatStorageError("写入默认解析数据目录", failures[0].Path, failures[0].Error)
+                        : string.Empty;
+                    FallbackError = fellBack && failures.Count > 0 ? failures[0].Error : null;
+                    FallbackNotice = ParserNative.FallbackNotice(prefix, target, "local", fellBack, failures.Count > 0);
                     return;
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
