@@ -1487,7 +1487,7 @@ mod tests {
     use super::*;
 
     fn call(name: &str, payload: Value) -> Result<Value, ProcessingError> {
-        let cancel = Cancellation { callback: None, context: 0 };
+        let cancel = Cancellation::default();
         let op = OPERATIONS.iter().find(|(n, _)| *n == name).unwrap();
         (op.1)(payload, &[], &cancel)
     }
