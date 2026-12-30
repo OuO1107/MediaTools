@@ -103,3 +103,9 @@ GPU 组相较上次 CPU 组增加约 30–40 MiB 本地显存（D3D11 输入/输
 - GPU 等价性只做首帧 230400 像素前缀对照（diff=0），未做全片每帧全像素逐字节比对；未测 device loss/recovery、驱动更新、其他 GPU/feature level、其他 LUT 尺寸/域/强度/非预乘输出。
 - 窗口 timer 活锁与官方 0.3.0 重绘停滞只在本机合成嵌套泵场景复现，真实用户拖动/系统移动循环是否触发未测；gpui-component 默认光标闪烁 + 嵌套泵的组件重入 panic 仅初步观测，未修复、未纳入本轮引擎结论。
 - 本轮未改 PLAN、DESIGN、后端公开契约或 DLL 二进制；未做 release、未合并 main。
+
+## 五、2026-12-31 06:40 引擎复测与定版补充（MT-GPUI-FRONTEND-20261231）
+
+- 经复测确认，上述 Fast `timer` 活锁与组件库默认光标闪烁（`blink_cursor.rs:185`）崩溃均为 `gpui-fast-windows 0.1.25` 中 `SIZE_MOVE_LOOP_TIMER_ID` 未检查 `gpui::app_is_borrowed()` 所致，上游 [longbridge/gpui-fast#321](https://github.com/longbridge/gpui-fast/pull/321) 已给出 10 行修复（`run_tasks_in_move_loop`）。
+- 接入该上游补丁（`desktop/patches/gpui-fast-windows`，经 `[patch.crates-io]` 生效，产品代码仍只依赖 `gpui-kit = "=1.2.0"` + `gpui-fast` feature）后，在保留默认 500ms 闪烁光标与 50ms 前台定时器下重跑：`basic` + `all×3` + `timer×3` + `task×2` **9/9 全部零崩溃、零活锁、零重绘停滞并自退出 `0x0`**；同条件下官方 `gpui 0.3.0` 在 `all/timer/task` 全部触发 `RefCell already borrowed` 崩溃（`0xc0000409`）。GPU LUT 播放复测 `baseline-gpu` 交付 `116/120`、`fhd-split-gpu` 交付 `3595/3600`（无回退）。
+- **定版结论：全程唯一引擎锁定为 `gpui-fast 0.1.25` + PR #321 补丁（`gpui-kit = "=1.2.0"`，`gpui-fast` feature）。** 完整复测数据与截图见 [../gpui-frontend-20261231/PHASE0-ENGINE-DECISION.md](../gpui-frontend-20261231/PHASE0-ENGINE-DECISION.md)。

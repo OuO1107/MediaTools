@@ -1,0 +1,867 @@
+=== fast-patched-all_1 ===
+cursor_blink=CursorBlink { interval: 500ms, idle_timeout: None } is_steady=false
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ready GPUI Fast 0.1.25+PR321 scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ticks=30 beats=7
+nested-pump begin all ticks=38 beats=9
+nested-pump end all ticks=38 beats=9
+beats=10
+ticks=60 beats=15
+beats=20
+ticks=90 beats=23
+stopping cleanly ticks=104 beats=27
+CTRL: {"t": 3.156, "event": "exit", "code": "0x0"}
+=== fast-patched-all_2 ===
+cursor_blink=CursorBlink { interval: 500ms, idle_timeout: None } is_steady=false
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ready GPUI Fast 0.1.25+PR321 scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ticks=30 beats=7
+nested-pump begin all ticks=35 beats=8
+nested-pump end all ticks=35 beats=8
+beats=10
+ticks=60 beats=15
+beats=20
+ticks=90 beats=23
+stopping cleanly ticks=101 beats=26
+CTRL: {"t": 3.031, "event": "exit", "code": "0x0"}
+=== fast-patched-all_3 ===
+cursor_blink=CursorBlink { interval: 500ms, idle_timeout: None } is_steady=false
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ready GPUI Fast 0.1.25+PR321 scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ticks=30 beats=7
+nested-pump begin all ticks=37 beats=9
+nested-pump end all ticks=37 beats=9
+beats=10
+ticks=60 beats=15
+beats=20
+ticks=90 beats=23
+stopping cleanly ticks=103 beats=27
+CTRL: {"t": 3.094, "event": "exit", "code": "0x0"}
+=== fast-patched-basic ===
+cursor_blink=CursorBlink { interval: 500ms, idle_timeout: None } is_steady=false
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ready GPUI Fast 0.1.25+PR321 scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ticks=30 beats=6
+beats=10
+ticks=60 beats=17
+text="中文测试"
+beats=20
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+ticks=90 beats=25
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+beats=30
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ticks=120 beats=33
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+beats=40
+ticks=150 beats=40
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 174px, y: 163.33333px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 174px, y: 163.33333px }, size: Size { 585.3333px × 322.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 206px, y: 175.33333px }, size: Size { 585.3333px × 322.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 206px, y: 175.33333px }, size: Size { 609.3333px × 330.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 238px, y: 187.33333px }, size: Size { 609.3333px × 330.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 238px, y: 187.33333px }, size: Size { 633.3333px × 338.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 270px, y: 199.33333px }, size: Size { 633.3333px × 338.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 270px, y: 199.33333px }, size: Size { 657.3333px × 346.66666px } } scale=1.5
+ticks=180 beats=46
+bounds Bounds { origin: Point { x: 302px, y: 211.33333px }, size: Size { 657.3333px × 346.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 302px, y: 211.33333px }, size: Size { 681.3333px × 354.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 334px, y: 223.33333px }, size: Size { 681.3333px × 354.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 334px, y: 223.33333px }, size: Size { 705.3333px × 362.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 366px, y: 235.33333px }, size: Size { 705.3333px × 362.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 366px, y: 235.33333px }, size: Size { 729.3333px × 370.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 398px, y: 247.33333px }, size: Size { 729.3333px × 370.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 398px, y: 247.33333px }, size: Size { 753.3333px × 378.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 430px, y: 259.33334px }, size: Size { 753.3333px × 378.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 430px, y: 259.33334px }, size: Size { 777.3333px × 386.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 462px, y: 271.33334px }, size: Size { 777.3333px × 386.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 462px, y: 271.33334px }, size: Size { 801.3333px × 394.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 494px, y: 283.33334px }, size: Size { 801.3333px × 394.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 494px, y: 283.33334px }, size: Size { 825.3333px × 402.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 526px, y: 295.33334px }, size: Size { 825.3333px × 402.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 526px, y: 295.33334px }, size: Size { 849.3333px × 410.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 558px, y: 307.33334px }, size: Size { 849.3333px × 410.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 558px, y: 307.33334px }, size: Size { 873.3333px × 418.66666px } } scale=1.5
+ticks=210 beats=49
+bounds Bounds { origin: Point { x: 590px, y: 319.33334px }, size: Size { 873.3333px × 418.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 590px, y: 319.33334px }, size: Size { 897.3333px × 426.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 622px, y: 331.33334px }, size: Size { 897.3333px × 426.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 622px, y: 331.33334px }, size: Size { 921.3333px × 434.66666px } } scale=1.5
+beats=50
+bounds Bounds { origin: Point { x: 654px, y: 343.33334px }, size: Size { 921.3333px × 434.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 654px, y: 343.33334px }, size: Size { 945.3333px × 442.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 686px, y: 355.33334px }, size: Size { 945.3333px × 442.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 686px, y: 355.33334px }, size: Size { 969.3333px × 450.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 718px, y: 367.33334px }, size: Size { 969.3333px × 450.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 718px, y: 367.33334px }, size: Size { 993.3333px × 458.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 750px, y: 379.33334px }, size: Size { 993.3333px × 458.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 750px, y: 379.33334px }, size: Size { 1017.3333px × 466.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 782px, y: 391.33334px }, size: Size { 1017.3333px × 466.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 782px, y: 391.33334px }, size: Size { 1041.3334px × 474.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 174px, y: 163.33333px }, size: Size { 1041.3334px × 474.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 174px, y: 163.33333px }, size: Size { 585.3333px × 322.66666px } } scale=1.5
+ticks=240 beats=52
+bounds Bounds { origin: Point { x: 206px, y: 175.33333px }, size: Size { 585.3333px × 322.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 206px, y: 175.33333px }, size: Size { 609.3333px × 330.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 238px, y: 187.33333px }, size: Size { 609.3333px × 330.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 238px, y: 187.33333px }, size: Size { 633.3333px × 338.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 270px, y: 199.33333px }, size: Size { 633.3333px × 338.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 270px, y: 199.33333px }, size: Size { 657.3333px × 346.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 302px, y: 211.33333px }, size: Size { 657.3333px × 346.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 302px, y: 211.33333px }, size: Size { 681.3333px × 354.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 334px, y: 223.33333px }, size: Size { 681.3333px × 354.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 334px, y: 223.33333px }, size: Size { 705.3333px × 362.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 366px, y: 235.33333px }, size: Size { 705.3333px × 362.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 366px, y: 235.33333px }, size: Size { 729.3333px × 370.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 398px, y: 247.33333px }, size: Size { 729.3333px × 370.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 398px, y: 247.33333px }, size: Size { 753.3333px × 378.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 430px, y: 259.33334px }, size: Size { 753.3333px × 378.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 430px, y: 259.33334px }, size: Size { 777.3333px × 386.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 462px, y: 271.33334px }, size: Size { 777.3333px × 386.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 462px, y: 271.33334px }, size: Size { 801.3333px × 394.66666px } } scale=1.5
+ticks=270 beats=55
+bounds Bounds { origin: Point { x: 494px, y: 283.33334px }, size: Size { 801.3333px × 394.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 494px, y: 283.33334px }, size: Size { 825.3333px × 402.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 526px, y: 295.33334px }, size: Size { 825.3333px × 402.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 526px, y: 295.33334px }, size: Size { 849.3333px × 410.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 558px, y: 307.33334px }, size: Size { 849.3333px × 410.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 558px, y: 307.33334px }, size: Size { 873.3333px × 418.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 590px, y: 319.33334px }, size: Size { 873.3333px × 418.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 590px, y: 319.33334px }, size: Size { 897.3333px × 426.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 622px, y: 331.33334px }, size: Size { 897.3333px × 426.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 622px, y: 331.33334px }, size: Size { 921.3333px × 434.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 654px, y: 343.33334px }, size: Size { 921.3333px × 434.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 654px, y: 343.33334px }, size: Size { 945.3333px × 442.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 686px, y: 355.33334px }, size: Size { 945.3333px × 442.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 686px, y: 355.33334px }, size: Size { 969.3333px × 450.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 718px, y: 367.33334px }, size: Size { 969.3333px × 450.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 718px, y: 367.33334px }, size: Size { 993.3333px × 458.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 750px, y: 379.33334px }, size: Size { 993.3333px × 458.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 750px, y: 379.33334px }, size: Size { 1017.3333px × 466.66666px } } scale=1.5
+ticks=300 beats=58
+bounds Bounds { origin: Point { x: 782px, y: 391.33334px }, size: Size { 1017.3333px × 466.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 782px, y: 391.33334px }, size: Size { 1041.3334px × 474.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 174px, y: 163.33333px }, size: Size { 1041.3334px × 474.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 174px, y: 163.33333px }, size: Size { 585.3333px × 322.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 206px, y: 175.33333px }, size: Size { 585.3333px × 322.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 206px, y: 175.33333px }, size: Size { 609.3333px × 330.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 238px, y: 187.33333px }, size: Size { 609.3333px × 330.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 238px, y: 187.33333px }, size: Size { 633.3333px × 338.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 270px, y: 199.33333px }, size: Size { 633.3333px × 338.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 270px, y: 199.33333px }, size: Size { 657.3333px × 346.66666px } } scale=1.5
+beats=60
+bounds Bounds { origin: Point { x: 302px, y: 211.33333px }, size: Size { 657.3333px × 346.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 302px, y: 211.33333px }, size: Size { 681.3333px × 354.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 334px, y: 223.33333px }, size: Size { 681.3333px × 354.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 334px, y: 223.33333px }, size: Size { 705.3333px × 362.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 366px, y: 235.33333px }, size: Size { 705.3333px × 362.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 366px, y: 235.33333px }, size: Size { 729.3333px × 370.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 398px, y: 247.33333px }, size: Size { 729.3333px × 370.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 398px, y: 247.33333px }, size: Size { 753.3333px × 378.66666px } } scale=1.5
+ticks=330 beats=61
+bounds Bounds { origin: Point { x: 430px, y: 259.33334px }, size: Size { 753.3333px × 378.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 430px, y: 259.33334px }, size: Size { 777.3333px × 386.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 462px, y: 271.33334px }, size: Size { 777.3333px × 386.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 462px, y: 271.33334px }, size: Size { 801.3333px × 394.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 494px, y: 283.33334px }, size: Size { 801.3333px × 394.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 494px, y: 283.33334px }, size: Size { 825.3333px × 402.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 526px, y: 295.33334px }, size: Size { 825.3333px × 402.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 526px, y: 295.33334px }, size: Size { 849.3333px × 410.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 558px, y: 307.33334px }, size: Size { 849.3333px × 410.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 558px, y: 307.33334px }, size: Size { 873.3333px × 418.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 590px, y: 319.33334px }, size: Size { 873.3333px × 418.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 590px, y: 319.33334px }, size: Size { 897.3333px × 426.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 622px, y: 331.33334px }, size: Size { 897.3333px × 426.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 622px, y: 331.33334px }, size: Size { 921.3333px × 434.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 654px, y: 343.33334px }, size: Size { 921.3333px × 434.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 654px, y: 343.33334px }, size: Size { 945.3333px × 442.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 686px, y: 355.33334px }, size: Size { 945.3333px × 442.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 686px, y: 355.33334px }, size: Size { 969.3333px × 450.66666px } } scale=1.5
+ticks=360 beats=64
+bounds Bounds { origin: Point { x: 718px, y: 367.33334px }, size: Size { 969.3333px × 450.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 718px, y: 367.33334px }, size: Size { 993.3333px × 458.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 750px, y: 379.33334px }, size: Size { 993.3333px × 458.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 750px, y: 379.33334px }, size: Size { 1017.3333px × 466.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 782px, y: 391.33334px }, size: Size { 1017.3333px × 466.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 782px, y: 391.33334px }, size: Size { 1041.3334px × 474.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 211px, y: 245px }, size: Size { 1041.3334px × 474.66666px } } scale=1
+bounds Bounds { origin: Point { x: 211px, y: 245px }, size: Size { 718px × 324px } } scale=1
+bounds Bounds { origin: Point { x: 211px, y: 245px }, size: Size { 718px × 324px } } scale=1
+bounds Bounds { origin: Point { x: 211px, y: 245px }, size: Size { 725.3333px × 342.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 211px, y: 245px }, size: Size { 725.3333px × 342.66666px } } scale=1.5
+stopping cleanly ticks=380 beats=66
+CTRL: {"t": 4.766, "event": "dpi_96", "ok": 1}
+CTRL: {"t": 4.766, "event": "dpi_144", "ok": 1}
+CTRL: {"t": 4.781, "event": "display_change", "ok": 1}
+CTRL: {"t": 5.156, "event": "exit", "code": "0x0"}
+=== fast-patched-task_1 ===
+cursor_blink=CursorBlink { interval: 500ms, idle_timeout: None } is_steady=false
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ready GPUI Fast 0.1.25+PR321 scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+nested-pump begin task ticks=24 beats=6
+nested-pump end task ticks=24 beats=6
+ticks=30 beats=6
+beats=10
+ticks=60 beats=10
+ticks=90 beats=14
+ticks=120 beats=18
+beats=20
+ticks=150 beats=24
+stopping cleanly ticks=171 beats=29
+CTRL: {"t": 2.172, "event": "exit_size_move", "ok": 1}
+CTRL: {"t": 3.125, "event": "exit", "code": "0x0"}
+=== fast-patched-task_2 ===
+cursor_blink=CursorBlink { interval: 500ms, idle_timeout: None } is_steady=false
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ready GPUI Fast 0.1.25+PR321 scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+nested-pump begin task ticks=25 beats=6
+nested-pump end task ticks=25 beats=6
+ticks=30 beats=6
+beats=10
+ticks=60 beats=10
+ticks=90 beats=14
+ticks=120 beats=18
+beats=20
+ticks=150 beats=24
+stopping cleanly ticks=170 beats=29
+CTRL: {"t": 2.156, "event": "exit_size_move", "ok": 1}
+CTRL: {"t": 3.109, "event": "exit", "code": "0x0"}
+=== fast-patched-timer_1 ===
+cursor_blink=CursorBlink { interval: 500ms, idle_timeout: None } is_steady=false
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ready GPUI Fast 0.1.25+PR321 scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ticks=30 beats=7
+nested-pump begin timer ticks=37 beats=9
+nested-pump end timer ticks=37 beats=9
+beats=10
+ticks=60 beats=12
+ticks=90 beats=16
+beats=20
+ticks=120 beats=23
+stopping cleanly ticks=131 beats=26
+CTRL: {"t": 2.031, "event": "exit_size_move", "ok": 1}
+CTRL: {"t": 2.985, "event": "exit", "code": "0x0"}
+=== fast-patched-timer_2 ===
+cursor_blink=CursorBlink { interval: 500ms, idle_timeout: None } is_steady=false
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ready GPUI Fast 0.1.25+PR321 scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ticks=30 beats=7
+nested-pump begin timer ticks=38 beats=9
+nested-pump end timer ticks=38 beats=9
+beats=10
+ticks=60 beats=12
+ticks=90 beats=16
+beats=20
+ticks=120 beats=23
+stopping cleanly ticks=133 beats=27
+CTRL: {"t": 1.984, "event": "exit_size_move", "ok": 1}
+CTRL: {"t": 2.937, "event": "exit", "code": "0x0"}
+=== fast-patched-timer_3 ===
+cursor_blink=CursorBlink { interval: 500ms, idle_timeout: None } is_steady=false
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ready GPUI Fast 0.1.25+PR321 scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 510px }, size: Size { 740px × 380px } } scale=1.5
+ticks=30 beats=7
+nested-pump begin timer ticks=35 beats=8
+nested-pump end timer ticks=35 beats=8
+beats=10
+ticks=60 beats=12
+ticks=90 beats=15
+beats=20
+ticks=120 beats=23
+stopping cleanly ticks=129 beats=26
+CTRL: {"t": 1.922, "event": "exit_size_move", "ok": 1}
+CTRL: {"t": 2.875, "event": "exit", "code": "0x0"}
+=== official-ctrl-all ===
+cursor_blink=CursorBlink { interval: 500ms, idle_timeout: None } is_steady=false
+bounds Bounds { origin: Point { x: 910px, y: 521.3333px }, size: Size { 740px × 380px } } scale=1.5
+ready GPUI 0.3.0 scale=1.5
+ticks=30 beats=7
+nested-pump begin all ticks=36 beats=9
+
+thread 'main' (56548) panicked at src\bin\window_verify.rs:67:31:
+called `Result::unwrap()` on an `Err` value: RefCell already borrowed: attempted mutable App borrow at src\bin\window_verify.rs:67:31; existing mutable borrow group began at C:\Users\Administrator\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\gpui-0.3.0\src\window.rs:2586:22
+
+Stack backtrace:
+   0: <unknown>
+   1: <unknown>
+   2: <unknown>
+   3: <unknown>
+   4: <unknown>
+   5: <unknown>
+   6: <unknown>
+   7: CallWindowProcW
+   8: DispatchMessageW
+   9: <unknown>
+  10: <unknown>
+  11: <unknown>
+  12: <unknown>
+  13: <unknown>
+  14: <unknown>
+  15: <unknown>
+  16: <unknown>
+  17: <unknown>
+  18: <unknown>
+  19: <unknown>
+  20: CallWindowProcW
+  21: DispatchMessageW
+  22: <unknown>
+  23: <unknown>
+  24: <unknown>
+  25: <unknown>
+  26: <unknown>
+  27: <unknown>
+  28: <unknown>
+  29: BaseThreadInitThunk
+  30: RtlUserThreadStart
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+thread 'main' (56548) panicked at /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core\src\panicking.rs:225:5:
+panic in a function that cannot unwind
+stack backtrace:
+   0:     0x7ff735611329 - <unknown>
+   1:     0x7ff7356233ee - <unknown>
+   2:     0x7ff735615444 - <unknown>
+   3:     0x7ff7355f7c65 - <unknown>
+   4:     0x7ff735608c18 - <unknown>
+   5:     0x7ff735608ff3 - <unknown>
+   6:     0x7ff7355f7d74 - <unknown>
+   7:     0x7ff7355f4edf - <unknown>
+   8:     0x7ff7355f84ee - <unknown>
+   9:     0x7ff735674847 - <unknown>
+  10:     0x7ff735674781 - <unknown>
+  11:     0x7ff73567497a - <unknown>
+  12:     0x7ff734a79096 - <unknown>
+  13:     0x7ffd5aacbb00 - _CxxFrameHandler3
+  14:     0x7ffd5aab3a9d - is_exception_typeof
+  15:     0x7ffd5aacae8d - _C_specific_handler
+  16:     0x7ffd5aab2ce2 - is_exception_typeof
+  17:     0x7ffd5aacb8f8 - _CxxFrameHandler3
+  18:     0x7ffd829f29ef - _chkstk
+  19:     0x7ffd82980939 - RtlUnwindEx
+  20:     0x7ffd5aacb3d6 - _C_specific_handler
+  21:     0x7ffd5aab1c20 - is_exception_typeof
+  22:     0x7ffd5aab2dd8 - is_exception_typeof
+  23:     0x7ffd5aacb8f8 - _CxxFrameHandler3
+  24:     0x7ffd829f296f - _chkstk
+  25:     0x7ffd829a2554 - RtlRaiseException
+  26:     0x7ffd829a22a7 - RtlRaiseException
+  27:     0x7ffd804f5369 - RaiseException
+  28:     0x7ffd5aab55a9 - CxxThrowException
+  29:     0x7ff7356155bd - <unknown>
+  30:     0x7ff735615515 - <unknown>
+  31:     0x7ff7355f82ef - <unknown>
+  32:     0x7ff73560906e - <unknown>
+  33:     0x7ff7355f7d3e - <unknown>
+  34:     0x7ff7355f4edf - <unknown>
+  35:     0x7ff7355f84ee - <unknown>
+  36:     0x7ff735674a0d - <unknown>
+  37:     0x7ff735674cc7 - <unknown>
+  38:     0x7ff7356466bb - <unknown>
+  39:     0x7ff734fe41c5 - <unknown>
+  40:     0x7ff73463ae48 - <unknown>
+  41:     0x7ff73464febc - <unknown>
+  42:     0x7ff734a756b2 - <unknown>
+  43:     0x7ffd80a1ef5c - CallWindowProcW
+  44:     0x7ffd80a1e684 - DispatchMessageW
+  45:     0x7ff73463b706 - <unknown>
+  46:     0x7ff73465eab4 - <unknown>
+  47:     0x7ff734f6fdc1 - <unknown>
+  48:     0x7ff734f9c819 - <unknown>
+  49:     0x7ff734f94337 - <unknown>
+  50:     0x7ff734fd6d62 - <unknown>
+  51:     0x7ff734ff4312 - <unknown>
+  52:     0x7ff734fd530b - <unknown>
+  53:     0x7ff734f7abcd - <unknown>
+  54:     0x7ff734a56ce4 - <unknown>
+  55:     0x7ff734a5d911 - <unknown>
+  56:     0x7ffd80a1ef5c - CallWindowProcW
+  57:     0x7ffd80a1e684 - DispatchMessageW
+  58:     0x7ff734a7f23c - <unknown>
+  59:     0x7ff734641ad6 - <unknown>
+  60:     0x7ff73465fb86 - <unknown>
+  61:     0x7ff73465eb1c - <unknown>
+  62:     0x7ff735607f37 - <unknown>
+  63:     0x7ff73463d2ac - <unknown>
+  64:     0x7ff73562d9dc - <unknown>
+  65:     0x7ffd814c7374 - BaseThreadInitThunk
+  66:     0x7ffd8299cc91 - RtlUserThreadStart
+thread caused non-unwinding panic. aborting.
+CTRL: {"t": 1.609, "event": "exit", "code": "0xc0000409"}
+=== official-ctrl-basic ===
+cursor_blink=CursorBlink { interval: 500ms, idle_timeout: None } is_steady=false
+bounds Bounds { origin: Point { x: 910px, y: 521.3333px }, size: Size { 740px × 380px } } scale=1.5
+ready GPUI 0.3.0 scale=1.5
+ticks=30 beats=8
+beats=10
+ticks=60 beats=18
+text="中文测试"
+beats=20
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+ticks=90 beats=27
+bounds Bounds { origin: Point { x: 910px, y: 521.3333px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 521.3333px }, size: Size { 740px × 380px } } scale=1.5
+beats=30
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 521.3333px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 521.3333px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+ticks=120 beats=35
+bounds Bounds { origin: Point { x: 910px, y: 521.3333px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 521.3333px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 0px, y: 22.666666px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+beats=40
+bounds Bounds { origin: Point { x: 910px, y: 521.3333px }, size: Size { 2560px × 1377.3334px } } scale=1.5
+bounds Bounds { origin: Point { x: 910px, y: 521.3333px }, size: Size { 740px × 380px } } scale=1.5
+ticks=150 beats=42
+bounds Bounds { origin: Point { x: 174px, y: 163.33333px }, size: Size { 740px × 380px } } scale=1.5
+bounds Bounds { origin: Point { x: 174px, y: 163.33333px }, size: Size { 585.3333px × 322.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 206px, y: 175.33333px }, size: Size { 585.3333px × 322.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 206px, y: 175.33333px }, size: Size { 609.3333px × 330.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 238px, y: 187.33333px }, size: Size { 609.3333px × 330.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 238px, y: 187.33333px }, size: Size { 633.3333px × 338.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 270px, y: 199.33333px }, size: Size { 633.3333px × 338.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 270px, y: 199.33333px }, size: Size { 657.3333px × 346.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 302px, y: 211.33333px }, size: Size { 657.3333px × 346.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 302px, y: 211.33333px }, size: Size { 681.3333px × 354.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 334px, y: 223.33333px }, size: Size { 681.3333px × 354.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 334px, y: 223.33333px }, size: Size { 705.3333px × 362.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 366px, y: 235.33333px }, size: Size { 705.3333px × 362.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 366px, y: 235.33333px }, size: Size { 729.3333px × 370.66666px } } scale=1.5
+ticks=180 beats=46
+bounds Bounds { origin: Point { x: 398px, y: 247.33333px }, size: Size { 729.3333px × 370.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 398px, y: 247.33333px }, size: Size { 753.3333px × 378.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 430px, y: 259.33334px }, size: Size { 753.3333px × 378.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 430px, y: 259.33334px }, size: Size { 777.3333px × 386.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 462px, y: 271.33334px }, size: Size { 777.3333px × 386.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 462px, y: 271.33334px }, size: Size { 801.3333px × 394.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 494px, y: 283.33334px }, size: Size { 801.3333px × 394.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 494px, y: 283.33334px }, size: Size { 825.3333px × 402.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 526px, y: 295.33334px }, size: Size { 825.3333px × 402.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 526px, y: 295.33334px }, size: Size { 849.3333px × 410.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 558px, y: 307.33334px }, size: Size { 849.3333px × 410.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 558px, y: 307.33334px }, size: Size { 873.3333px × 418.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 590px, y: 319.33334px }, size: Size { 873.3333px × 418.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 590px, y: 319.33334px }, size: Size { 897.3333px × 426.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 622px, y: 331.33334px }, size: Size { 897.3333px × 426.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 622px, y: 331.33334px }, size: Size { 921.3333px × 434.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 654px, y: 343.33334px }, size: Size { 921.3333px × 434.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 654px, y: 343.33334px }, size: Size { 945.3333px × 442.66666px } } scale=1.5
+beats=50
+ticks=210 beats=50
+bounds Bounds { origin: Point { x: 686px, y: 355.33334px }, size: Size { 945.3333px × 442.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 686px, y: 355.33334px }, size: Size { 969.3333px × 450.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 718px, y: 367.33334px }, size: Size { 969.3333px × 450.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 718px, y: 367.33334px }, size: Size { 993.3333px × 458.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 750px, y: 379.33334px }, size: Size { 993.3333px × 458.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 750px, y: 379.33334px }, size: Size { 1017.3333px × 466.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 782px, y: 391.33334px }, size: Size { 1017.3333px × 466.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 782px, y: 391.33334px }, size: Size { 1041.3334px × 474.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 174px, y: 163.33333px }, size: Size { 1041.3334px × 474.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 174px, y: 163.33333px }, size: Size { 585.3333px × 322.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 206px, y: 175.33333px }, size: Size { 585.3333px × 322.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 206px, y: 175.33333px }, size: Size { 609.3333px × 330.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 238px, y: 187.33333px }, size: Size { 609.3333px × 330.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 238px, y: 187.33333px }, size: Size { 633.3333px × 338.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 270px, y: 199.33333px }, size: Size { 633.3333px × 338.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 270px, y: 199.33333px }, size: Size { 657.3333px × 346.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 302px, y: 211.33333px }, size: Size { 657.3333px × 346.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 302px, y: 211.33333px }, size: Size { 681.3333px × 354.66666px } } scale=1.5
+ticks=240 beats=52
+bounds Bounds { origin: Point { x: 334px, y: 223.33333px }, size: Size { 681.3333px × 354.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 334px, y: 223.33333px }, size: Size { 705.3333px × 362.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 366px, y: 235.33333px }, size: Size { 705.3333px × 362.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 366px, y: 235.33333px }, size: Size { 729.3333px × 370.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 398px, y: 247.33333px }, size: Size { 729.3333px × 370.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 398px, y: 247.33333px }, size: Size { 753.3333px × 378.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 430px, y: 259.33334px }, size: Size { 753.3333px × 378.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 430px, y: 259.33334px }, size: Size { 777.3333px × 386.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 462px, y: 271.33334px }, size: Size { 777.3333px × 386.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 462px, y: 271.33334px }, size: Size { 801.3333px × 394.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 494px, y: 283.33334px }, size: Size { 801.3333px × 394.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 494px, y: 283.33334px }, size: Size { 825.3333px × 402.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 526px, y: 295.33334px }, size: Size { 825.3333px × 402.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 526px, y: 295.33334px }, size: Size { 849.3333px × 410.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 558px, y: 307.33334px }, size: Size { 849.3333px × 410.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 558px, y: 307.33334px }, size: Size { 873.3333px × 418.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 590px, y: 319.33334px }, size: Size { 873.3333px × 418.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 590px, y: 319.33334px }, size: Size { 897.3333px × 426.66666px } } scale=1.5
+ticks=270 beats=55
+bounds Bounds { origin: Point { x: 622px, y: 331.33334px }, size: Size { 897.3333px × 426.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 622px, y: 331.33334px }, size: Size { 921.3333px × 434.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 654px, y: 343.33334px }, size: Size { 921.3333px × 434.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 654px, y: 343.33334px }, size: Size { 945.3333px × 442.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 686px, y: 355.33334px }, size: Size { 945.3333px × 442.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 686px, y: 355.33334px }, size: Size { 969.3333px × 450.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 718px, y: 367.33334px }, size: Size { 969.3333px × 450.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 718px, y: 367.33334px }, size: Size { 993.3333px × 458.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 750px, y: 379.33334px }, size: Size { 993.3333px × 458.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 750px, y: 379.33334px }, size: Size { 1017.3333px × 466.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 782px, y: 391.33334px }, size: Size { 1017.3333px × 466.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 782px, y: 391.33334px }, size: Size { 1041.3334px × 474.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 174px, y: 163.33333px }, size: Size { 1041.3334px × 474.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 174px, y: 163.33333px }, size: Size { 585.3333px × 322.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 206px, y: 175.33333px }, size: Size { 585.3333px × 322.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 206px, y: 175.33333px }, size: Size { 609.3333px × 330.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 238px, y: 187.33333px }, size: Size { 609.3333px × 330.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 238px, y: 187.33333px }, size: Size { 633.3333px × 338.66666px } } scale=1.5
+ticks=300 beats=58
+bounds Bounds { origin: Point { x: 270px, y: 199.33333px }, size: Size { 633.3333px × 338.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 270px, y: 199.33333px }, size: Size { 657.3333px × 346.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 302px, y: 211.33333px }, size: Size { 657.3333px × 346.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 302px, y: 211.33333px }, size: Size { 681.3333px × 354.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 334px, y: 223.33333px }, size: Size { 681.3333px × 354.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 334px, y: 223.33333px }, size: Size { 705.3333px × 362.66666px } } scale=1.5
+beats=60
+bounds Bounds { origin: Point { x: 366px, y: 235.33333px }, size: Size { 705.3333px × 362.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 366px, y: 235.33333px }, size: Size { 729.3333px × 370.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 398px, y: 247.33333px }, size: Size { 729.3333px × 370.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 398px, y: 247.33333px }, size: Size { 753.3333px × 378.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 430px, y: 259.33334px }, size: Size { 753.3333px × 378.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 430px, y: 259.33334px }, size: Size { 777.3333px × 386.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 462px, y: 271.33334px }, size: Size { 777.3333px × 386.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 462px, y: 271.33334px }, size: Size { 801.3333px × 394.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 494px, y: 283.33334px }, size: Size { 801.3333px × 394.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 494px, y: 283.33334px }, size: Size { 825.3333px × 402.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 526px, y: 295.33334px }, size: Size { 825.3333px × 402.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 526px, y: 295.33334px }, size: Size { 849.3333px × 410.66666px } } scale=1.5
+ticks=330 beats=62
+bounds Bounds { origin: Point { x: 558px, y: 307.33334px }, size: Size { 849.3333px × 410.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 558px, y: 307.33334px }, size: Size { 873.3333px × 418.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 590px, y: 319.33334px }, size: Size { 873.3333px × 418.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 590px, y: 319.33334px }, size: Size { 897.3333px × 426.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 622px, y: 331.33334px }, size: Size { 897.3333px × 426.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 622px, y: 331.33334px }, size: Size { 921.3333px × 434.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 654px, y: 343.33334px }, size: Size { 921.3333px × 434.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 654px, y: 343.33334px }, size: Size { 945.3333px × 442.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 686px, y: 355.33334px }, size: Size { 945.3333px × 442.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 686px, y: 355.33334px }, size: Size { 969.3333px × 450.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 718px, y: 367.33334px }, size: Size { 969.3333px × 450.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 718px, y: 367.33334px }, size: Size { 993.3333px × 458.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 750px, y: 379.33334px }, size: Size { 993.3333px × 458.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 750px, y: 379.33334px }, size: Size { 1017.3333px × 466.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 782px, y: 391.33334px }, size: Size { 1017.3333px × 466.66666px } } scale=1.5
+bounds Bounds { origin: Point { x: 782px, y: 391.33334px }, size: Size { 1041.3334px × 474.66666px } } scale=1.5
+ticks=360 beats=64
+bounds Bounds { origin: Point { x: 211px, y: 245px }, size: Size { 1041.3334px × 474.66666px } } scale=1
+bounds Bounds { origin: Point { x: 211px, y: 245px }, size: Size { 718px × 324px } } scale=1
+bounds Bounds { origin: Point { x: 211px, y: 245px }, size: Size { 725.3333px × 342.66666px } } scale=1.5
+stopping cleanly ticks=365 beats=65
+CTRL: {"t": 4.5, "event": "dpi_96", "ok": 1}
+CTRL: {"t": 4.516, "event": "dpi_144", "ok": 1}
+CTRL: {"t": 4.516, "event": "display_change", "ok": 1}
+CTRL: {"t": 4.891, "event": "exit", "code": "0x0"}
+=== official-ctrl-task ===
+cursor_blink=CursorBlink { interval: 500ms, idle_timeout: None } is_steady=false
+bounds Bounds { origin: Point { x: 910px, y: 521.3333px }, size: Size { 740px × 380px } } scale=1.5
+ready GPUI 0.3.0 scale=1.5
+nested-pump begin task ticks=23 beats=6
+
+thread 'main' (48852) panicked at C:\Users\Administrator\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\gpui-base-1.2.0\src\input\base\blink_cursor.rs:185:22:
+called `Result::unwrap()` on an `Err` value: RefCell already borrowed: attempted mutable App borrow at C:\Users\Administrator\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\gpui-base-1.2.0\src\input\base\blink_cursor.rs:185:22; existing mutable borrow group began at src\bin\window_verify.rs:67:31
+
+Stack backtrace:
+   0: <unknown>
+   1: <unknown>
+   2: <unknown>
+   3: <unknown>
+   4: <unknown>
+   5: <unknown>
+   6: <unknown>
+   7: <unknown>
+   8: CallWindowProcW
+   9: DispatchMessageW
+  10: <unknown>
+  11: <unknown>
+  12: <unknown>
+  13: <unknown>
+  14: <unknown>
+  15: <unknown>
+  16: CallWindowProcW
+  17: DispatchMessageW
+  18: <unknown>
+  19: <unknown>
+  20: <unknown>
+  21: <unknown>
+  22: <unknown>
+  23: <unknown>
+  24: <unknown>
+  25: BaseThreadInitThunk
+  26: RtlUserThreadStart
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+thread 'main' (48852) panicked at /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core\src\panicking.rs:225:5:
+panic in a function that cannot unwind
+stack backtrace:
+   0:     0x7ff735611329 - <unknown>
+   1:     0x7ff7356233ee - <unknown>
+   2:     0x7ff735615444 - <unknown>
+   3:     0x7ff7355f7c65 - <unknown>
+   4:     0x7ff735608c18 - <unknown>
+   5:     0x7ff735608ff3 - <unknown>
+   6:     0x7ff7355f7d74 - <unknown>
+   7:     0x7ff7355f4edf - <unknown>
+   8:     0x7ff7355f84ee - <unknown>
+   9:     0x7ff735674847 - <unknown>
+  10:     0x7ff735674781 - <unknown>
+  11:     0x7ff73567497a - <unknown>
+  12:     0x7ff734a5f8f6 - <unknown>
+  13:     0x7ffd5aacbb00 - _CxxFrameHandler3
+  14:     0x7ffd5aab3a9d - is_exception_typeof
+  15:     0x7ffd5aacae8d - _C_specific_handler
+  16:     0x7ffd5aab2ce2 - is_exception_typeof
+  17:     0x7ffd5aacb8f8 - _CxxFrameHandler3
+  18:     0x7ffd829f29ef - _chkstk
+  19:     0x7ffd82980939 - RtlUnwindEx
+  20:     0x7ffd5aacb3d6 - _C_specific_handler
+  21:     0x7ffd5aab1c20 - is_exception_typeof
+  22:     0x7ffd5aab2dd8 - is_exception_typeof
+  23:     0x7ffd5aacb8f8 - _CxxFrameHandler3
+  24:     0x7ffd829f296f - _chkstk
+  25:     0x7ffd829a2554 - RtlRaiseException
+  26:     0x7ffd829a22a7 - RtlRaiseException
+  27:     0x7ffd804f5369 - RaiseException
+  28:     0x7ffd5aab55a9 - CxxThrowException
+  29:     0x7ff7356155bd - <unknown>
+  30:     0x7ff735615515 - <unknown>
+  31:     0x7ff7355f82ef - <unknown>
+  32:     0x7ff73560906e - <unknown>
+  33:     0x7ff7355f7d3e - <unknown>
+  34:     0x7ff7355f4edf - <unknown>
+  35:     0x7ff7355f84ee - <unknown>
+  36:     0x7ff735674a0d - <unknown>
+  37:     0x7ff735674cc7 - <unknown>
+  38:     0x7ff7356466bb - <unknown>
+  39:     0x7ff734fe41c5 - <unknown>
+  40:     0x7ff734d510ae - <unknown>
+  41:     0x7ff734d2f8ce - <unknown>
+  42:     0x7ff734a54cd1 - <unknown>
+  43:     0x7ff734a5dbf3 - <unknown>
+  44:     0x7ffd80a1ef5c - CallWindowProcW
+  45:     0x7ffd80a1e684 - DispatchMessageW
+  46:     0x7ff73463b706 - <unknown>
+  47:     0x7ff73463b508 - <unknown>
+  48:     0x7ff734ff4064 - <unknown>
+  49:     0x7ff73463ae9d - <unknown>
+  50:     0x7ff73464febc - <unknown>
+  51:     0x7ff734a756b2 - <unknown>
+  52:     0x7ffd80a1ef5c - CallWindowProcW
+  53:     0x7ffd80a1e684 - DispatchMessageW
+  54:     0x7ff734a7f23c - <unknown>
+  55:     0x7ff734641ad6 - <unknown>
+  56:     0x7ff73465fb86 - <unknown>
+  57:     0x7ff73465eb1c - <unknown>
+  58:     0x7ff735607f37 - <unknown>
+  59:     0x7ff73463d2ac - <unknown>
+  60:     0x7ff73562d9dc - <unknown>
+  61:     0x7ffd814c7374 - BaseThreadInitThunk
+  62:     0x7ffd8299cc91 - RtlUserThreadStart
+thread caused non-unwinding panic. aborting.
+CTRL: {"t": 2.313, "event": "exit_size_move", "ok": 0}
+CTRL: {"t": 3.266, "event": "exit", "code": "0xc0000409"}
+=== official-ctrl-timer ===
+cursor_blink=CursorBlink { interval: 500ms, idle_timeout: None } is_steady=false
+bounds Bounds { origin: Point { x: 910px, y: 521.3333px }, size: Size { 740px × 380px } } scale=1.5
+ready GPUI 0.3.0 scale=1.5
+ticks=30 beats=8
+nested-pump begin timer ticks=36 beats=9
+
+thread 'main' (52344) panicked at src\bin\window_verify.rs:67:31:
+called `Result::unwrap()` on an `Err` value: RefCell already borrowed: attempted mutable App borrow at src\bin\window_verify.rs:67:31; existing mutable borrow group began at C:\Users\Administrator\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\gpui-0.3.0\src\window.rs:2586:22
+
+Stack backtrace:
+   0: <unknown>
+   1: <unknown>
+   2: <unknown>
+   3: <unknown>
+   4: <unknown>
+   5: <unknown>
+   6: <unknown>
+   7: <unknown>
+   8: CallWindowProcW
+   9: DispatchMessageW
+  10: <unknown>
+  11: <unknown>
+  12: <unknown>
+  13: <unknown>
+  14: <unknown>
+  15: <unknown>
+  16: <unknown>
+  17: <unknown>
+  18: <unknown>
+  19: <unknown>
+  20: <unknown>
+  21: CallWindowProcW
+  22: DispatchMessageW
+  23: <unknown>
+  24: <unknown>
+  25: <unknown>
+  26: <unknown>
+  27: <unknown>
+  28: <unknown>
+  29: <unknown>
+  30: BaseThreadInitThunk
+  31: RtlUserThreadStart
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+thread 'main' (52344) panicked at /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core\src\panicking.rs:225:5:
+panic in a function that cannot unwind
+stack backtrace:
+   0:     0x7ff735611329 - <unknown>
+   1:     0x7ff7356233ee - <unknown>
+   2:     0x7ff735615444 - <unknown>
+   3:     0x7ff7355f7c65 - <unknown>
+   4:     0x7ff735608c18 - <unknown>
+   5:     0x7ff735608ff3 - <unknown>
+   6:     0x7ff7355f7d74 - <unknown>
+   7:     0x7ff7355f4edf - <unknown>
+   8:     0x7ff7355f84ee - <unknown>
+   9:     0x7ff735674847 - <unknown>
+  10:     0x7ff735674781 - <unknown>
+  11:     0x7ff73567497a - <unknown>
+  12:     0x7ff734a5f8f6 - <unknown>
+  13:     0x7ffd5aacbb00 - _CxxFrameHandler3
+  14:     0x7ffd5aab3a9d - is_exception_typeof
+  15:     0x7ffd5aacae8d - _C_specific_handler
+  16:     0x7ffd5aab2ce2 - is_exception_typeof
+  17:     0x7ffd5aacb8f8 - _CxxFrameHandler3
+  18:     0x7ffd829f29ef - _chkstk
+  19:     0x7ffd82980939 - RtlUnwindEx
+  20:     0x7ffd5aacb3d6 - _C_specific_handler
+  21:     0x7ffd5aab1c20 - is_exception_typeof
+  22:     0x7ffd5aab2dd8 - is_exception_typeof
+  23:     0x7ffd5aacb8f8 - _CxxFrameHandler3
+  24:     0x7ffd829f296f - _chkstk
+  25:     0x7ffd829a2554 - RtlRaiseException
+  26:     0x7ffd829a22a7 - RtlRaiseException
+  27:     0x7ffd804f5369 - RaiseException
+  28:     0x7ffd5aab55a9 - CxxThrowException
+  29:     0x7ff7356155bd - <unknown>
+  30:     0x7ff735615515 - <unknown>
+  31:     0x7ff7355f82ef - <unknown>
+  32:     0x7ff73560906e - <unknown>
+  33:     0x7ff7355f7d3e - <unknown>
+  34:     0x7ff7355f4edf - <unknown>
+  35:     0x7ff7355f84ee - <unknown>
+  36:     0x7ff735674a0d - <unknown>
+  37:     0x7ff735674cc7 - <unknown>
+  38:     0x7ff7356466bb - <unknown>
+  39:     0x7ff734fe41c5 - <unknown>
+  40:     0x7ff73463ae48 - <unknown>
+  41:     0x7ff73464febc - <unknown>
+  42:     0x7ff734a54cd1 - <unknown>
+  43:     0x7ff734a5dbf3 - <unknown>
+  44:     0x7ffd80a1ef5c - CallWindowProcW
+  45:     0x7ffd80a1e684 - DispatchMessageW
+  46:     0x7ff73463b706 - <unknown>
+  47:     0x7ff73465eab4 - <unknown>
+  48:     0x7ff734f6fdc1 - <unknown>
+  49:     0x7ff734f9c819 - <unknown>
+  50:     0x7ff734f94337 - <unknown>
+  51:     0x7ff734fd6d62 - <unknown>
+  52:     0x7ff734ff4312 - <unknown>
+  53:     0x7ff734fd530b - <unknown>
+  54:     0x7ff734f7abcd - <unknown>
+  55:     0x7ff734a56ce4 - <unknown>
+  56:     0x7ff734a5d911 - <unknown>
+  57:     0x7ffd80a1ef5c - CallWindowProcW
+  58:     0x7ffd80a1e684 - DispatchMessageW
+  59:     0x7ff734a7f23c - <unknown>
+  60:     0x7ff734641ad6 - <unknown>
+  61:     0x7ff73465fb86 - <unknown>
+  62:     0x7ff73465eb1c - <unknown>
+  63:     0x7ff735607f37 - <unknown>
+  64:     0x7ff73463d2ac - <unknown>
+  65:     0x7ff73562d9dc - <unknown>
+  66:     0x7ffd814c7374 - BaseThreadInitThunk
+  67:     0x7ffd8299cc91 - RtlUserThreadStart
+thread caused non-unwinding panic. aborting.
+CTRL: {"t": 1.531, "event": "exit", "code": "0xc0000409"}
+=== play-baseline-gpu ===
+fast=true
+ABI=2 LUT=D:/muse/perf-test-lib/_perf/rust-svc-20261230/player-retest/input/warm-grade.cube file=D:/muse/perf-test-lib/_perf/rust-tail-20261230/av/silent-audio.mkv size=3840x2160 mpv=C:/Users/Administrator/AppData/Local/MediaTools/Dependencies/mpv/2026-12-21-af4a2cd749/libmpv-2.dll
+gpu_lut adapter=NVIDIA GeForce RTX 3060 vendor=0x10de device=0x2504 dedicated_mib=12115 feature_level=0xb000 shader=cs_5_0
+lut_mode=gpu gpu_ready=true gpu_adapter="NVIDIA GeForce RTX 3060" gpu_feature_level=0xb000
+hwdec-current=d3d11va-copy
+current-ao=wasapi
+audio-codec-name=pcm_s16le
+width=3840
+height=2160
+container-fps=30.000000
+duration=4.000000
+adapter=NVIDIA GeForce RTX 3060
+gpu_vs_cpu pixels=230400 diff_bytes=0 max_diff=0 cpu_first=[248, 26, 139, 255] gpu_first=[248, 26, 139, 255]
+first pixel rgba=[130, 24, 255, 255] graded_bgra=[248, 26, 139, 255]
+same_sample video-pts=unknown after seq=1
+canvas=Bounds { origin: Point { x: 0px, y: 0px }, size: Size { 1066.6666px × 600px } } scale=1.5
+same_sample video-pts=unknown after seq=116
+eof-reached=yes
+frame-drop-count=5
+decoder-frame-drop-count=0
+time-pos=3.999999
+audio-pts=unknown
+produced=116 eof_ms=4947
+painted=116 finish_ms=5521
+CTRL: {"t": 5.844, "event": "exit", "code": "0x0"}
+=== play-fhd-split-gpu ===
+ABI=2 LUT=D:/muse/perf-test-lib/_perf/rust-svc-20261230/player-retest/input/warm-grade.cube file=D:/muse/gpui-gate-probe/fhd60s.mkv size=1600x900 mpv=C:/Users/Administrator/AppData/Local/MediaTools/Dependencies/mpv/2026-12-21-af4a2cd749/libmpv-2.dll
+fast=true
+gpu_lut adapter=NVIDIA GeForce RTX 3060 vendor=0x10de device=0x2504 dedicated_mib=12115 feature_level=0xb000 shader=cs_5_0
+lut_mode=gpu gpu_ready=true gpu_adapter="NVIDIA GeForce RTX 3060" gpu_feature_level=0xb000
+hwdec-current=d3d11va-copy
+current-ao=wasapi
+audio-codec-name=pcm_s16le
+width=1920
+height=1080
+container-fps=60.000004
+duration=60.000000
+adapter=NVIDIA GeForce RTX 3060
+gpu_vs_cpu pixels=230400 diff_bytes=0 max_diff=0 cpu_first=[248, 29, 148, 255] gpu_first=[248, 29, 148, 255]
+first pixel rgba=[139, 27, 255, 255] graded_bgra=[248, 29, 148, 255]
+same_sample video-pts=unknown after seq=1
+canvas=Bounds { origin: Point { x: 0px, y: 0px }, size: Size { 1066.6666px × 600px } } scale=1.5
+same_sample video-pts=unknown after seq=3600
+eof-reached=yes
+frame-drop-count=1
+decoder-frame-drop-count=0
+time-pos=59.983000
+audio-pts=unknown
+produced=3600 eof_ms=60366
+painted=3595 finish_ms=60923
+CTRL: {"t": 61.219, "event": "exit", "code": "0x0"}

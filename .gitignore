@@ -84,3 +84,6 @@ evidence/
 .t/
 backups/
 baseline/
+
+# GPUI 前端构建产物
+desktop/target/
