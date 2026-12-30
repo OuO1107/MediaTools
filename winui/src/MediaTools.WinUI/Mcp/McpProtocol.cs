@@ -1,9 +1,7 @@
 #nullable enable
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -12,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Core;
 using MediaTools.Core.Logging;
+using MediaTools.Services.Native;
 using MediaTools.WinUI.Settings;
 
 namespace MediaTools.WinUI.Mcp;
@@ -23,6 +22,17 @@ internal sealed record McpConnectionState(
     int? ActivePid,
     string ClientName,
     DateTimeOffset? LastActivityUtc);
+
+internal static class AutomationNative
+{
+    public static JsonObject Call(string operation, JsonObject payload)
+    {
+        NativeResponse<JsonObject> response = NativeBackendHost.Execute<JsonObject, JsonObject>(operation, payload);
+        if (!response.Success || response.Payload is null)
+            throw new InvalidOperationException(response.Error ?? ("原生自动化操作失败：" + operation));
+        return response.Payload;
+    }
+}
 
 /// <summary>MCP stdio 协议状态追踪（轻量文件信标，让设置页实时显示「已开启 · 等待连接 / 已连接」）。</summary>
 internal static class McpPresenceTracker
@@ -104,18 +114,9 @@ internal static class McpPresenceTracker
 /// <summary>MediaTools MCP 服务器（stdio JSON-RPC 2.0，严格不写 stdout 杂音，实时读取配置家开关与预设）。</summary>
 internal sealed class McpServerSession
 {
-    private const string DefaultProtocolVersion = "2025-06-18";
-    private static readonly string[] SupportedProtocols = { "2025-06-18", "2025-03-26", "2024-11-05" };
-
     private static readonly JsonSerializerOptions WireJson = new()
     {
         WriteIndented = false,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
-
-    private static readonly JsonSerializerOptions TextPayloadJson = new()
-    {
-        WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
@@ -165,160 +166,75 @@ internal sealed class McpServerSession
 
     public async Task<JsonNode?> HandleMessageAsync(string rawLine, CancellationToken cancellationToken = default)
     {
-        JsonObject? request;
+        bool notification = false;
+        JsonNode? idNode = null;
         try
         {
-            request = JsonNode.Parse(rawLine) as JsonObject;
-        }
-        catch (JsonException ex)
-        {
-            return BuildErrorResponse(null, -32700, "JSON 解析失败：" + ex.Message);
-        }
-
-        if (request is null)
-            return BuildErrorResponse(null, -32600, "无效的 JSON-RPC 请求对象。");
-
-        JsonNode? id = request["id"]?.DeepClone();
-        string? method = request["method"]?.GetValue<string>();
-        JsonObject? @params = request["params"] as JsonObject;
-
-        // JSON-RPC 通知没有 id，绝不回包
-        bool isNotification = id is null;
-        if (string.IsNullOrWhiteSpace(method))
-            return isNotification ? null : BuildErrorResponse(id, -32600, "缺少 method 字段。");
-
-        try
-        {
-            switch (method)
+            JsonObject prepared = AutomationNative.Call("automation.protocol.prepare", new JsonObject
             {
-                case "initialize":
-                {
-                    string requestedProto = @params?["protocolVersion"]?.GetValue<string>() ?? DefaultProtocolVersion;
-                    string negotiated = SupportedProtocols.Contains(requestedProto, StringComparer.Ordinal)
-                        ? requestedProto : DefaultProtocolVersion;
-                    string? client = @params?["clientInfo"]?["name"]?.GetValue<string>();
-                    if (!string.IsNullOrWhiteSpace(client))
-                    {
-                        _clientName = client;
-                        McpPresenceTracker.WriteHeartbeat(_configDirectory, _clientName);
-                    }
+                ["line"] = rawLine,
+                ["clientName"] = _clientName,
+                ["appVersion"] = _appVersion,
+                ["tools"] = McpToolCatalog.SerializeDefinitions()
+            });
+            string updatedClient = prepared["clientName"]?.GetValue<string>() ?? _clientName;
+            _clientName = updatedClient;
+            if (prepared["heartbeat"]?.GetValue<bool>() == true)
+                McpPresenceTracker.WriteHeartbeat(_configDirectory, _clientName);
+            if (prepared["response"] is JsonNode response)
+                return response.DeepClone();
 
-                    var result = new JsonObject
-                    {
-                        ["protocolVersion"] = negotiated,
-                        ["capabilities"] = new JsonObject
-                        {
-                            ["tools"] = new JsonObject { ["listChanged"] = false }
-                        },
-                        ["serverInfo"] = new JsonObject
-                        {
-                            ["name"] = "mediatools",
-                            ["title"] = "MediaTools",
-                            ["version"] = _appVersion
-                        },
-                        ["instructions"] = "MediaTools MCP 提供素材整理与撤销、格式转换（无损优先）、媒体解析、批量水印、照片拼版、分离 LUT、时间线转换与收卡台状态查询 9 项工具。共用本机配置家；素材整理必须先 dryRun=true 向用户报告规划，用户确认后才能 dryRun=false，AI 调用绝不删除原件。外部工具未下载时返回 missingTools 而不崩溃。"
-                    };
-                    return isNotification ? null : BuildResultResponse(id, result);
-                }
+            if (prepared["call"] is not JsonObject call)
+                return null;
+            notification = call["notification"]?.GetValue<bool>() ?? true;
+            idNode = call["id"]?.DeepClone();
+            string toolName = call["toolName"]?.GetValue<string>() ?? string.Empty;
 
-                case "notifications/initialized":
-                case "notifications/cancelled":
-                    return null;
-
-                case "ping":
-                    McpPresenceTracker.WriteHeartbeat(_configDirectory, _clientName);
-                    return isNotification ? null : BuildResultResponse(id, new JsonObject());
-
-                case "tools/list":
-                {
-                    McpPresenceTracker.WriteHeartbeat(_configDirectory, _clientName);
-                    var toolsArr = new JsonArray();
-                    foreach (McpToolDefinition def in McpToolCatalog.All)
-                    {
-                        toolsArr.Add(new JsonObject
-                        {
-                            ["name"] = def.Name,
-                            ["title"] = def.Title,
-                            ["description"] = def.Description,
-                            ["inputSchema"] = def.InputSchema.DeepClone(),
-                            ["outputSchema"] = def.OutputSchema.DeepClone(),
-                            ["annotations"] = new JsonObject
-                            {
-                                ["title"] = def.Title,
-                                ["readOnlyHint"] = def.ReadOnlyHint,
-                                ["destructiveHint"] = def.DestructiveHint,
-                                ["idempotentHint"] = def.IdempotentHint,
-                                ["openWorldHint"] = def.OpenWorldHint
-                            }
-                        });
-                    }
-                    return isNotification ? null : BuildResultResponse(id, new JsonObject { ["tools"] = toolsArr });
-                }
-
-                case "tools/call":
-                {
-                    McpPresenceTracker.WriteHeartbeat(_configDirectory, _clientName);
-                    string toolName = @params?["name"]?.GetValue<string>() ?? string.Empty;
-                    if (string.IsNullOrWhiteSpace(toolName))
-                        return isNotification ? null : BuildErrorResponse(id, -32602, "tools/call 缺少工具名称 name。");
-
-                    if (!McpToolCatalog.All.Any(t => string.Equals(t.Name, toolName, StringComparison.Ordinal)))
-                        return isNotification ? null : BuildErrorResponse(id, -32602, $"未知工具：{toolName}");
-
-                    WinUiSettings settings = LoadSettingsSafe(out string? loadError);
-                    if (loadError is not null)
-                    {
-                        var failPayload = new JsonObject
-                        {
-                            ["ok"] = false,
-                            ["errorCode"] = McpErrorCodes.SettingsUnreadable,
-                            ["message"] = "读取 MediaTools 设置失败，已拒绝执行：" + loadError
-                        };
-                        return isNotification ? null : BuildResultResponse(id, WrapToolResult(new McpToolCallResult(false, failPayload)));
-                    }
-
-                    if (!settings.AiAccess.Enabled)
-                    {
-                        AppLog.Warn("MCP", $"已拒绝 AI 客户端调用 {toolName}：AI 访问开关已关闭。");
-                        var denied = new JsonObject
-                        {
-                            ["ok"] = false,
-                            ["errorCode"] = McpErrorCodes.AiAccessDisabled,
-                            ["tool"] = toolName,
-                            ["message"] = "AI 客户端访问当前已关闭。请在 MediaTools「设置 → AI 访问」中开启“允许 AI 客户端访问”后重试。"
-                        };
-                        return isNotification ? null : BuildResultResponse(id, WrapToolResult(new McpToolCallResult(false, denied)));
-                    }
-
-                    JsonNode? rawArguments = @params?["arguments"];
-                    if (rawArguments is not null && rawArguments is not JsonObject)
-                    {
-                        var invalidArguments = new JsonObject
-                        {
-                            ["ok"] = false,
-                            ["errorCode"] = McpErrorCodes.InvalidArgument,
-                            ["parameter"] = "arguments",
-                            ["message"] = "参数 arguments 类型错误：需要 JSON 对象。"
-                        };
-                        return isNotification ? null : BuildResultResponse(id, WrapToolResult(new McpToolCallResult(false, invalidArguments)));
-                    }
-
-                    JsonObject args = rawArguments as JsonObject ?? new JsonObject();
-                    if (McpToolCatalog.ValidateArguments(toolName, args) is McpToolCallResult invalid)
-                        return isNotification ? null : BuildResultResponse(id, WrapToolResult(invalid));
-
-                    McpToolCallResult callResult = await _toolHandler(toolName, args, settings, cancellationToken).ConfigureAwait(false);
-                    return isNotification ? null : BuildResultResponse(id, WrapToolResult(callResult));
-                }
-
-                default:
-                    return isNotification ? null : BuildErrorResponse(id, -32601, $"不支持的 MCP 方法：{method}");
+            WinUiSettings settings = LoadSettingsSafe(out string? loadError);
+            McpToolCallResult callResult;
+            if (loadError is not null)
+            {
+                callResult = new McpToolCallResult(false, HostErrorPayload("settings_unreadable", toolName, loadError));
             }
+            else if (!settings.AiAccess.Enabled)
+            {
+                AppLog.Warn("MCP", $"已拒绝 AI 客户端调用 {toolName}：AI 访问开关已关闭。");
+                callResult = new McpToolCallResult(false, HostErrorPayload("ai_access_disabled", toolName, string.Empty));
+            }
+            else
+            {
+                JsonObject validation = AutomationNative.Call("automation.protocol.validate_call", new JsonObject
+                {
+                    ["line"] = rawLine,
+                    ["toolName"] = toolName,
+                    ["tools"] = McpToolCatalog.SerializeDefinitions(),
+                    ["errorCodes"] = McpToolExecutor.ErrorCodesJson()
+                });
+                if (validation["valid"]?.GetValue<bool>() != true)
+                {
+                    JsonObject invalidPayload = validation["payload"]?.DeepClone() as JsonObject ?? new JsonObject();
+                    callResult = new McpToolCallResult(false, invalidPayload);
+                }
+                else
+                {
+                    JsonObject args = validation["arguments"]?.DeepClone() as JsonObject ?? new JsonObject();
+                    try
+                    {
+                        callResult = await _toolHandler(toolName, args, settings, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn("MCP", $"处理方法 tools/call 异常：{ex.Message}", ex);
+                        return CompleteToolCall(idNode, notification, false, new JsonObject(), ex.Message);
+                    }
+                }
+            }
+            return CompleteToolCall(idNode, notification, callResult.Ok, callResult.Payload, null);
         }
         catch (Exception ex)
         {
-            AppLog.Warn("MCP", $"处理方法 {method} 异常：{ex.Message}", ex);
-            return isNotification ? null : BuildErrorResponse(id, -32603, "服务器内部错误：" + ex.Message);
+            AppLog.Warn("MCP", $"处理 MCP 消息异常：{ex.Message}", ex);
+            return CompleteToolCall(idNode, notification, false, new JsonObject(), ex.Message);
         }
     }
 
@@ -339,39 +255,29 @@ internal sealed class McpServerSession
         }
     }
 
-    private static JsonObject WrapToolResult(McpToolCallResult result)
+    private static JsonObject HostErrorPayload(string kind, string toolName, string detail)
     {
-        string text = result.Payload.ToJsonString(TextPayloadJson);
-        return new JsonObject
+        JsonObject response = AutomationNative.Call("automation.protocol.host_error", new JsonObject
         {
-            ["content"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["type"] = "text",
-                    ["text"] = text
-                }
-            },
-            ["structuredContent"] = result.Payload.DeepClone(),
-            ["isError"] = !result.Ok
-        };
+            ["kind"] = kind,
+            ["toolName"] = toolName,
+            ["detail"] = detail,
+            ["errorCodes"] = McpToolExecutor.ErrorCodesJson()
+        });
+        return response["payload"]?.DeepClone() as JsonObject ?? new JsonObject();
     }
 
-    private static JsonObject BuildResultResponse(JsonNode? id, JsonObject result) => new()
+    private static JsonNode? CompleteToolCall(JsonNode? id, bool notification, bool ok, JsonObject payload, string? errorMessage)
     {
-        ["jsonrpc"] = "2.0",
-        ["id"] = id,
-        ["result"] = result
-    };
-
-    private static JsonObject BuildErrorResponse(JsonNode? id, int code, string message) => new()
-    {
-        ["jsonrpc"] = "2.0",
-        ["id"] = id,
-        ["error"] = new JsonObject
+        var request = new JsonObject
         {
-            ["code"] = code,
-            ["message"] = message
-        }
-    };
+            ["id"] = id?.DeepClone(),
+            ["notification"] = notification,
+            ["ok"] = ok,
+            ["payload"] = payload.DeepClone()
+        };
+        if (errorMessage is not null) request["errorMessage"] = errorMessage;
+        JsonObject response = AutomationNative.Call("automation.protocol.complete", request);
+        return response["response"]?.DeepClone();
+    }
 }

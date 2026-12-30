@@ -278,156 +278,38 @@ internal static class McpToolCatalog
 
     public static McpToolCallResult? ValidateArguments(string toolName, JsonObject args)
     {
-        McpToolDefinition? definition = All.FirstOrDefault(item =>
-            string.Equals(item.Name, toolName, StringComparison.Ordinal));
-        if (definition?.InputSchema["properties"] is not JsonObject properties) return null;
-
-        foreach (KeyValuePair<string, JsonNode?> pair in args)
+        JsonObject response = AutomationNative.Call("automation.validate_arguments", new JsonObject
         {
-            if (!properties.ContainsKey(pair.Key))
-                return InvalidArgument(pair.Key, $"未知参数：{pair.Key}（工具 {toolName} 不接受该参数）。");
-        }
-
-        if (definition.InputSchema["required"] is JsonArray required)
-        {
-            foreach (JsonNode? item in required)
-            {
-                if (!TryReadString(item, out string name)) continue;
-                if (!args.ContainsKey(name))
-                    return InvalidArgument(name, $"缺少必填参数：{name}。");
-            }
-        }
-
-        foreach (KeyValuePair<string, JsonNode?> property in properties)
-        {
-            if (!args.TryGetPropertyValue(property.Key, out JsonNode? value)) continue;
-            if (property.Value is not JsonObject schema) continue;
-            string? error = ValidateValue(property.Key, value, schema);
-            if (error is not null) return InvalidArgument(property.Key, error);
-        }
-
+            ["toolName"] = toolName,
+            ["arguments"] = args.DeepClone(),
+            ["tools"] = SerializeDefinitions(),
+            ["errorCodes"] = McpToolExecutor.ErrorCodesJson()
+        });
+        if (response["invalid"] is JsonObject invalid)
+            return new McpToolCallResult(false, (JsonObject)invalid.DeepClone());
         return null;
     }
 
-    private static string? ValidateValue(string parameter, JsonNode? node, JsonObject schema)
+    internal static JsonArray SerializeDefinitions()
     {
-        string type = schema["type"]?.GetValue<string>() ?? string.Empty;
-        if (node is null) return $"参数 {parameter} 不能为 null。";
-
-        double numeric = 0;
-        string actual = string.Empty;
-        switch (type)
+        var tools = new JsonArray();
+        foreach (McpToolDefinition def in All)
         {
-            case "string":
-                if (!TryReadString(node, out actual))
-                    return TypeError(parameter, type);
-                break;
-            case "boolean":
-                if (!TryReadBool(node, out _))
-                    return TypeError(parameter, type);
-                break;
-            case "integer":
-                if (!TryReadInt(node, out int integer))
-                    return TypeError(parameter, type);
-                numeric = integer;
-                actual = integer.ToString(CultureInfo.InvariantCulture);
-                break;
-            case "number":
-                if (!TryReadDouble(node, out double number))
-                    return TypeError(parameter, type);
-                numeric = number;
-                actual = number.ToString("0.########", CultureInfo.InvariantCulture);
-                break;
-            case "array":
-                if (node is not JsonArray array)
-                    return TypeError(parameter, type);
-                if (schema["minItems"] is JsonNode minItemsNode && TryReadInt(minItemsNode, out int minItems)
-                    && array.Count < minItems)
-                    return $"参数 {parameter} 至少需要 {minItems} 项，实际 {array.Count} 项。";
-                if (schema["maxItems"] is JsonNode maxItemsNode && TryReadInt(maxItemsNode, out int maxItems)
-                    && array.Count > maxItems)
-                    return $"参数 {parameter} 最多允许 {maxItems} 项，实际 {array.Count} 项。";
-                if (schema["items"] is JsonObject itemSchema)
-                {
-                    for (int index = 0; index < array.Count; index++)
-                    {
-                        string? itemError = ValidateValue($"{parameter}[{index}]", array[index], itemSchema);
-                        if (itemError is not null) return itemError;
-                    }
-                }
-                return null;
-            default:
-                return null;
-        }
-
-        if (schema["enum"] is JsonArray allowed)
-        {
-            bool matched = false;
-            var labels = new List<string>();
-            foreach (JsonNode? option in allowed)
+            tools.Add(new JsonObject
             {
-                string label;
-                if (type == "integer")
-                {
-                    if (!TryReadInt(option, out int optionInt)) continue;
-                    label = optionInt.ToString(CultureInfo.InvariantCulture);
-                    if (numeric == optionInt) matched = true;
-                }
-                else if (type == "number")
-                {
-                    if (!TryReadDouble(option, out double optionNumber)) continue;
-                    label = optionNumber.ToString("0.########", CultureInfo.InvariantCulture);
-                    if (numeric == optionNumber) matched = true;
-                }
-                else
-                {
-                    if (!TryReadString(option, out label)) continue;
-                    if (string.Equals(label, actual, StringComparison.Ordinal)) matched = true;
-                }
-                labels.Add(label);
-            }
-            if (!matched)
-                return $"参数 {parameter} 值无效：{actual}（可用：{string.Join(" / ", labels)}）。";
+                ["name"] = def.Name,
+                ["title"] = def.Title,
+                ["description"] = def.Description,
+                ["inputSchema"] = def.InputSchema.DeepClone(),
+                ["outputSchema"] = def.OutputSchema.DeepClone(),
+                ["readOnlyHint"] = def.ReadOnlyHint,
+                ["destructiveHint"] = def.DestructiveHint,
+                ["idempotentHint"] = def.IdempotentHint,
+                ["openWorldHint"] = def.OpenWorldHint
+            });
         }
-
-        double minimum = 0;
-        double maximum = 0;
-        bool hasMinimum = schema["minimum"] is JsonNode minimumNode && TryReadDouble(minimumNode, out minimum);
-        bool hasMaximum = schema["maximum"] is JsonNode maximumNode && TryReadDouble(maximumNode, out maximum);
-        if ((hasMinimum && numeric < minimum) || (hasMaximum && numeric > maximum))
-        {
-            string range = hasMinimum && hasMaximum
-                ? $"{minimum.ToString("0.########", CultureInfo.InvariantCulture)} 到 {maximum.ToString("0.########", CultureInfo.InvariantCulture)}"
-                : hasMinimum
-                    ? $"不小于 {minimum.ToString("0.########", CultureInfo.InvariantCulture)}"
-                    : $"不大于 {maximum.ToString("0.########", CultureInfo.InvariantCulture)}";
-            return $"参数 {parameter} 超出范围：{actual}（允许 {range}）。";
-        }
-
-        return null;
+        return tools;
     }
-
-    private static string TypeError(string parameter, string type)
-    {
-        string label = type switch
-        {
-            "string" => "字符串（string）",
-            "boolean" => "布尔值（boolean）",
-            "integer" => "整数（integer）",
-            "number" => "数值（number）",
-            "array" => "数组（array）",
-            _ => type
-        };
-        return $"参数 {parameter} 类型错误：需要{label}。";
-    }
-
-    private static McpToolCallResult InvalidArgument(string parameter, string message) => new(false, new JsonObject
-    {
-        ["ok"] = false,
-        ["errorCode"] = McpErrorCodes.InvalidArgument,
-        ["parameter"] = parameter,
-        ["message"] = message
-    });
 
     private static JsonObject Schema(Dictionary<string, JsonObject> props, string[] required)
     {
@@ -551,57 +433,4 @@ internal static class McpToolCatalog
         return schema;
     }
 
-    private static bool TryReadString(JsonNode? node, out string value)
-    {
-        value = string.Empty;
-        if (node is not JsonValue jsonValue) return false;
-        if (jsonValue.TryGetValue(out string? parsed) && parsed is not null)
-        {
-            value = parsed;
-            return true;
-        }
-        return false;
-    }
-
-    private static bool TryReadBool(JsonNode? node, out bool value)
-    {
-        value = false;
-        return node is JsonValue jsonValue && jsonValue.TryGetValue(out value);
-    }
-
-    private static bool TryReadInt(JsonNode? node, out int value)
-    {
-        value = 0;
-        if (node is not JsonValue jsonValue) return false;
-        if (jsonValue.TryGetValue(out value)) return true;
-        if (jsonValue.TryGetValue(out long longValue) && longValue >= int.MinValue && longValue <= int.MaxValue)
-        {
-            value = (int)longValue;
-            return true;
-        }
-        if (jsonValue.TryGetValue(out double doubleValue) && double.IsFinite(doubleValue)
-            && doubleValue == Math.Truncate(doubleValue) && doubleValue >= int.MinValue && doubleValue <= int.MaxValue)
-        {
-            value = (int)doubleValue;
-            return true;
-        }
-        if (jsonValue.TryGetValue(out decimal decimalValue) && decimalValue == decimal.Truncate(decimalValue)
-            && decimalValue >= int.MinValue && decimalValue <= int.MaxValue)
-        {
-            value = (int)decimalValue;
-            return true;
-        }
-        return false;
-    }
-
-    private static bool TryReadDouble(JsonNode? node, out double value)
-    {
-        value = 0;
-        if (node is not JsonValue jsonValue) return false;
-        if (jsonValue.TryGetValue(out value) && double.IsFinite(value)) return true;
-        if (jsonValue.TryGetValue(out int intValue)) { value = intValue; return true; }
-        if (jsonValue.TryGetValue(out long longValue)) { value = longValue; return double.IsFinite(value); }
-        if (jsonValue.TryGetValue(out decimal decimalValue)) { value = (double)decimalValue; return double.IsFinite(value); }
-        return false;
-    }
 }

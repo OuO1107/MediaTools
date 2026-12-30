@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -45,6 +44,40 @@ internal sealed class McpToolExecutor
         _resolveToolPath = resolveToolPath ?? DefaultResolveToolPath;
     }
 
+    internal static JsonObject ErrorCodesJson() => new()
+    {
+        ["settingsUnreadable"] = McpErrorCodes.SettingsUnreadable,
+        ["aiAccessDisabled"] = McpErrorCodes.AiAccessDisabled,
+        ["unknownTool"] = McpErrorCodes.UnknownTool,
+        ["invalidArgument"] = McpErrorCodes.InvalidArgument,
+        ["cancelled"] = McpErrorCodes.Cancelled,
+        ["toolException"] = McpErrorCodes.ToolException,
+        ["noSupportedFiles"] = McpErrorCodes.NoSupportedFiles,
+        ["missingTools"] = McpErrorCodes.MissingTools,
+        ["directoryNotFound"] = McpErrorCodes.DirectoryNotFound,
+        ["fileNotFound"] = McpErrorCodes.FileNotFound,
+        ["draftRootNotFound"] = McpErrorCodes.DraftRootNotFound,
+        ["invalidUrl"] = McpErrorCodes.InvalidUrl,
+        ["authRequired"] = McpErrorCodes.AuthRequired,
+        ["parseFailed"] = McpErrorCodes.ParseFailed,
+        ["presetNotFound"] = McpErrorCodes.PresetNotFound,
+        ["presetSlotMissing"] = McpErrorCodes.PresetSlotMissing,
+        ["pngSizeLimitExceeded"] = McpErrorCodes.PngSizeLimitExceeded,
+        ["exportFailed"] = McpErrorCodes.ExportFailed,
+        ["noSortRecord"] = McpErrorCodes.NoSortRecord,
+        ["undoNotAvailable"] = McpErrorCodes.UndoNotAvailable,
+        ["undoFailed"] = McpErrorCodes.UndoFailed
+    };
+
+    private static JsonObject Rust(string operation, JsonObject payload)
+        => AutomationNative.Call(operation, payload);
+
+    private static McpToolCallResult Blocked(JsonObject response)
+    {
+        JsonObject payload = response["payload"]?.DeepClone() as JsonObject ?? new JsonObject();
+        return new McpToolCallResult(false, payload);
+    }
+
     public async Task<McpToolCallResult> ExecuteAsync(
         string toolName,
         JsonObject? args,
@@ -68,25 +101,54 @@ internal sealed class McpToolExecutor
                 McpToolCatalog.ToolCreatePhotoLayout => await ExecuteCreatePhotoLayoutAsync(args, cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.ToolSplitLut => await Task.Run(() => ExecuteSplitLut(args, cancellationToken), cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.ToolConvertTimeline => await Task.Run(() => ExecuteConvertTimeline(args, settings, cancellationToken), cancellationToken).ConfigureAwait(false),
-                _ => Error(McpErrorCodes.UnknownTool, $"未知工具：{toolName}")
+                _ => UnknownTool(toolName)
             };
         }
         catch (OperationCanceledException)
         {
-            return Error(McpErrorCodes.Cancelled, $"工具 {toolName} 已取消执行。");
+            return Caught(toolName, "cancelled", string.Empty);
         }
         catch (Exception ex)
         {
             AppLog.Warn("MCP", $"工具 {toolName} 执行异常：{ex.Message}", ex);
-            return Error(McpErrorCodes.ToolException, $"{toolName} 执行失败：{ex.Message}");
+            return Caught(toolName, "exception", ex.Message);
         }
+    }
+
+    private static McpToolCallResult UnknownTool(string toolName)
+    {
+        JsonObject response = Rust("automation.executor.unknown", new JsonObject
+        {
+            ["toolName"] = toolName,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        return new McpToolCallResult(false, response["payload"]?.DeepClone() as JsonObject ?? new JsonObject());
+    }
+
+    private static McpToolCallResult Caught(string toolName, string kind, string message)
+    {
+        JsonObject response = Rust("automation.executor.caught", new JsonObject
+        {
+            ["toolName"] = toolName,
+            ["kind"] = kind,
+            ["message"] = message,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        return new McpToolCallResult(false, response["payload"]?.DeepClone() as JsonObject ?? new JsonObject());
     }
 
     // ─────────────────────────── 1. get_ingest_status ───────────────────────────
 
     private McpToolCallResult ExecuteGetIngestStatus(JsonObject args, WinUiSettings settings)
     {
-        bool includeTools = GetBool(args, "includeToolsStatus") ?? true;
+        JsonObject plan = Rust("automation.get_ingest_status.plan", new JsonObject
+        {
+            ["args"] = args.DeepClone(),
+            ["ingestDestinationRoot"] = settings.Workspace.IngestDestinationRoot ?? string.Empty,
+            ["defaultDestinationRoot"] = CardIngestService.DefaultDestinationRoot
+        });
+        bool includeTools = plan["includeTools"]?.GetValue<bool>() ?? true;
+        string destRoot = plan["destinationRoot"]?.GetValue<string>() ?? string.Empty;
         IReadOnlyList<RemovableCard> drives = _getRemovableDrives();
 
         var cardsArray = new JsonArray();
@@ -99,42 +161,28 @@ internal sealed class McpToolExecutor
                 ["title"] = card.Title,
                 ["capacityBytes"] = card.Capacity,
                 ["availableBytes"] = card.Available,
-                ["usedBytes"] = Math.Max(0, card.Capacity - card.Available),
                 ["spaceText"] = card.SpaceText
             });
         }
 
-        string destRoot = !string.IsNullOrWhiteSpace(settings.Workspace.IngestDestinationRoot)
-            ? settings.Workspace.IngestDestinationRoot
-            : CardIngestService.DefaultDestinationRoot;
-
         JsonObject destInfo = BuildDestinationDriveInfo(destRoot);
+        JsonArray missing = includeTools ? SerializeMissingTools(GetMissingToolsSafe(settings)) : new JsonArray();
 
-        var payload = new JsonObject
+        JsonObject payload = Rust("automation.get_ingest_status.finish", new JsonObject
         {
-            ["ok"] = true,
-            ["tool"] = McpToolCatalog.ToolGetIngestStatus,
+            ["plan"] = plan.DeepClone(),
+            ["settings"] = new JsonObject
+            {
+                ["ingestCopyXml"] = settings.IngestCopyXml,
+                ["ingestCopyAndSort"] = settings.IngestCopyAndSort,
+                ["ingestOpenOutputFolder"] = settings.IngestOpenOutputFolder
+            },
+            ["cards"] = cardsArray,
+            ["destination"] = destInfo,
             ["appVersion"] = McpSkillGuide.ResolveAppVersion(),
             ["configDirectory"] = _configDirectory,
-            ["cardCount"] = drives.Count,
-            ["cards"] = cardsArray,
-            ["destinationRoot"] = destRoot,
-            ["destination"] = destInfo,
-            ["ingestPreferences"] = new JsonObject
-            {
-                ["copyXml"] = settings.IngestCopyXml,
-                ["copyAndSort"] = settings.IngestCopyAndSort,
-                ["openOutputFolder"] = settings.IngestOpenOutputFolder
-            }
-        };
-
-        if (includeTools)
-        {
-            IReadOnlyList<MissingToolInfo> missing = GetMissingToolsSafe(settings);
-            payload["toolsReady"] = missing.Count == 0;
-            payload["missingTools"] = SerializeMissingTools(missing);
-        }
-
+            ["missingTools"] = missing
+        });
         return new McpToolCallResult(true, payload);
     }
 
@@ -180,24 +228,39 @@ internal sealed class McpToolExecutor
         WinUiSettings settings,
         CancellationToken cancellationToken)
     {
-        List<string> rawInputs = GetStringList(args, "inputs");
-        if (rawInputs.Count == 0)
-            return ArgumentError("inputs", "请提供至少一个待转换的文件或文件夹路径。");
-
-        string requestedTarget = GetString(args, "target");
-        string explicitOutputDir = GetString(args, "outputDirectory");
+        JsonObject prepared = Rust("automation.convert_format.plan_args", new JsonObject
+        {
+            ["args"] = args.DeepClone(),
+            ["formatConvert"] = new JsonObject
+            {
+                ["outputDirectory"] = settings.FormatConvert.OutputDirectory ?? string.Empty,
+                ["preferredAudioTarget"] = settings.FormatConvert.PreferredAudioTarget ?? string.Empty,
+                ["preferredVideoTarget"] = settings.FormatConvert.PreferredVideoTarget ?? string.Empty,
+                ["preferredImageTarget"] = settings.FormatConvert.PreferredImageTarget ?? string.Empty,
+                ["preferredEncryptedTarget"] = settings.FormatConvert.PreferredEncryptedTarget ?? string.Empty
+            },
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        if (prepared["blocked"]?.GetValue<bool>() == true)
+            return Blocked(prepared);
+        JsonObject plan = prepared["plan"] as JsonObject ?? new JsonObject();
+        List<string> rawInputs = ReadStringArray(plan["rawInputs"]);
+        string requestedTarget = plan["requestedTarget"]?.GetValue<string>() ?? string.Empty;
+        string explicitOutputDir = plan["explicitOutputDir"]?.GetValue<string>() ?? string.Empty;
+        JsonObject fmtSettings = plan["formatConvert"] as JsonObject ?? new JsonObject();
+        string settingsOutputDir = fmtSettings["outputDirectory"]?.GetValue<string>() ?? string.Empty;
 
         string? effectiveOutputDir = !string.IsNullOrWhiteSpace(explicitOutputDir)
             ? Path.GetFullPath(explicitOutputDir)
-            : !string.IsNullOrWhiteSpace(settings.FormatConvert.OutputDirectory)
-                ? settings.FormatConvert.OutputDirectory
+            : !string.IsNullOrWhiteSpace(settingsOutputDir)
+                ? settingsOutputDir
                 : null;
 
         var prefs = new FormatConvertPreferences(
-            AudioTargetId: settings.FormatConvert.PreferredAudioTarget,
-            VideoTargetId: settings.FormatConvert.PreferredVideoTarget,
-            ImageTargetId: settings.FormatConvert.PreferredImageTarget,
-            EncryptedTargetId: settings.FormatConvert.PreferredEncryptedTarget);
+            AudioTargetId: fmtSettings["preferredAudioTarget"]?.GetValue<string>() ?? string.Empty,
+            VideoTargetId: fmtSettings["preferredVideoTarget"]?.GetValue<string>() ?? string.Empty,
+            ImageTargetId: fmtSettings["preferredImageTarget"]?.GetValue<string>() ?? string.Empty,
+            EncryptedTargetId: fmtSettings["preferredEncryptedTarget"]?.GetValue<string>() ?? string.Empty);
 
         List<string> missingInputs = new();
         List<string> existingInputs = new();
@@ -209,29 +272,22 @@ internal sealed class McpToolExecutor
         }
 
         List<string> expanded = FormatConvertCatalog.ExpandSupportedPaths(existingInputs);
-        if (expanded.Count == 0)
-        {
-            var payload = new JsonObject
-            {
-                ["ok"] = false,
-                ["errorCode"] = McpErrorCodes.NoSupportedFiles,
-                ["message"] = missingInputs.Count > 0
-                    ? $"未找到可转换的支持文件（有 {missingInputs.Count} 个输入路径不存在）。"
-                    : "输入中未发现受支持的音频/视频/图片/加密音乐文件。",
-                ["missingInputs"] = ToJsonArray(missingInputs)
-            };
-            return new McpToolCallResult(false, payload);
-        }
-
-        // 规划每项的目标格式并检测 FFmpeg 依赖
-        var plan = new List<(string Path, FormatMediaCategory Category, string SourceBadge, FormatTargetOption? Target, string? PlanError)>(expanded.Count);
-        bool anyRequiresFfmpeg = false;
-
+        var planEntries = new List<(string Path, FormatMediaCategory Category, string SourceBadge, FormatTargetOption? Target, string? PlanError)>(expanded.Count);
+        var entryJson = new JsonArray();
         foreach (string filePath in expanded)
         {
             if (!FormatConvertCatalog.TryClassify(filePath, out FormatMediaCategory category, out string badge))
             {
-                plan.Add((filePath, FormatMediaCategory.Audio, Path.GetExtension(filePath), null, "不受支持的扩展名"));
+                string planError = "不受支持的扩展名";
+                planEntries.Add((filePath, FormatMediaCategory.Audio, Path.GetExtension(filePath), null, planError));
+                entryJson.Add(new JsonObject
+                {
+                    ["path"] = filePath,
+                    ["category"] = FormatMediaCategory.Audio.ToString(),
+                    ["sourceBadge"] = Path.GetExtension(filePath),
+                    ["planError"] = planError,
+                    ["requiresFfmpeg"] = false
+                });
                 continue;
             }
 
@@ -246,58 +302,71 @@ internal sealed class McpToolExecutor
                 if (matched is null)
                 {
                     string validList = string.Join("/", FormatConvertCatalog.GetTargets(category).Select(o => o.Id));
-                    plan.Add((filePath, category, badge, null, $"目标格式 '{requestedTarget.Trim()}' 不适用于当前媒体类型（可用：{validList}）。"));
+                    string planError = $"目标格式 '{requestedTarget.Trim()}' 不适用于当前媒体类型（可用：{validList}）。";
+                    planEntries.Add((filePath, category, badge, null, planError));
+                    entryJson.Add(new JsonObject
+                    {
+                        ["path"] = filePath,
+                        ["category"] = category.ToString(),
+                        ["sourceBadge"] = badge,
+                        ["planError"] = planError,
+                        ["requiresFfmpeg"] = false
+                    });
                     continue;
                 }
             }
 
-            if (FormatConvertCatalog.RequiresFfmpeg(category, matched.Id))
-                anyRequiresFfmpeg = true;
-
-            plan.Add((filePath, category, badge, matched, null));
+            bool requiresFfmpeg = FormatConvertCatalog.RequiresFfmpeg(category, matched.Id);
+            planEntries.Add((filePath, category, badge, matched, null));
+            entryJson.Add(new JsonObject
+            {
+                ["path"] = filePath,
+                ["category"] = category.ToString(),
+                ["sourceBadge"] = badge,
+                ["targetId"] = matched.Id,
+                ["targetLabel"] = matched.DisplayLabel,
+                ["isLossless"] = matched.IsLossless,
+                ["requiresFfmpeg"] = requiresFfmpeg
+            });
         }
 
         string? ffmpegPath = _resolveToolPath(settings, "ffmpeg");
         string? ffprobePath = _resolveToolPath(settings, "ffprobe");
-
-        if (anyRequiresFfmpeg && string.IsNullOrWhiteSpace(ffmpegPath))
+        JsonNode? missingFfmpeg = string.IsNullOrWhiteSpace(ffmpegPath)
+            ? SerializeMissingTool(ResolveMissingTool(settings, "ffmpeg"))
+            : null;
+        JsonObject planResult = Rust("automation.convert_format.plan_result", new JsonObject
         {
-            var missingTools = new JsonArray();
-            missingTools.Add(SerializeMissingTool(ResolveMissingTool(settings, "ffmpeg")));
-            var payload = new JsonObject
-            {
-                ["ok"] = false,
-                ["errorCode"] = McpErrorCodes.MissingTools,
-                ["message"] = "当前转换任务需要 FFmpeg，但本机尚未下载或配置有效路径。请在 MediaTools「设置 → 外部工具」下载 FFmpeg 后重试。",
-                ["missingTools"] = missingTools
-            };
-            return new McpToolCallResult(false, payload);
-        }
+            ["entries"] = entryJson,
+            ["missingInputs"] = ToJsonArray(missingInputs),
+            ["ffmpegAvailable"] = !string.IsNullOrWhiteSpace(ffmpegPath),
+            ["missingFfmpeg"] = missingFfmpeg?.DeepClone(),
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        if (planResult["blocked"]?.GetValue<bool>() == true)
+            return Blocked(planResult);
 
         var converter = new FormatConversionService();
         var pathResolver = new FormatOutputPathResolver();
         var resultsArray = new JsonArray();
-        var outputDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        int succeeded = 0, failed = 0;
-
-        var imageRequests = plan.Where(entry => entry.Category == FormatMediaCategory.Image && entry.Target is not null)
+        var outputDirs = new List<string>();
+        var imageRequests = planEntries.Where(entry => entry.Category == FormatMediaCategory.Image && entry.Target is not null)
             .Select(entry => new FormatConvertRequest(entry.Path, entry.Category, entry.Target!.Id,
                 effectiveOutputDir, ffmpegPath, ffprobePath)).ToArray();
         IReadOnlyList<FormatConvertResult>? imageResults = null;
         int imageIndex = 0;
-        foreach (var entry in plan)
+        foreach (var entry in planEntries)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (entry.Target is null)
             {
-                failed++;
                 resultsArray.Add(new JsonObject
                 {
+                    ["kind"] = "plan_error",
                     ["sourcePath"] = entry.Path,
                     ["category"] = entry.Category.ToString(),
                     ["sourceFormat"] = entry.SourceBadge,
-                    ["ok"] = false,
-                    ["error"] = entry.PlanError ?? "目标格式无效"
+                    ["error"] = entry.PlanError ?? string.Empty
                 });
                 continue;
             }
@@ -319,20 +388,19 @@ internal sealed class McpToolExecutor
 
             if (res.Success)
             {
-                succeeded++;
                 string? outDir = Path.GetDirectoryName(res.OutputPath);
                 if (!string.IsNullOrWhiteSpace(outDir)) outputDirs.Add(outDir);
                 AppLog.Info("格式转换", $"[MCP] 完成：{entry.Path} -> {res.OutputPath}（{entry.Target.DisplayLabel}）");
             }
             else
             {
-                failed++;
                 AppLog.Warn("格式转换", $"[MCP] 失败：{entry.Path}（{entry.Target.Id}）原因：{res.ErrorMessage}");
             }
 
             bool isLossless = entry.Target.IsLossless && !res.UsedTranscode;
             resultsArray.Add(new JsonObject
             {
+                ["kind"] = "converted",
                 ["sourcePath"] = entry.Path,
                 ["category"] = entry.Category.ToString(),
                 ["sourceFormat"] = entry.SourceBadge,
@@ -348,103 +416,74 @@ internal sealed class McpToolExecutor
             });
         }
 
-        bool allOk = succeeded > 0 && failed == 0 && missingInputs.Count == 0;
-        var finalPayload = new JsonObject
+        JsonObject payload = Rust("automation.convert_format.finish", new JsonObject
         {
-            ["ok"] = allOk,
-            ["tool"] = McpToolCatalog.ToolConvertFormat,
-            ["totalCount"] = plan.Count,
-            ["succeededCount"] = succeeded,
-            ["failedCount"] = failed,
-            ["outputDirectories"] = ToJsonArray(outputDirs.OrderBy(d => d, StringComparer.OrdinalIgnoreCase)),
-            ["missingInputs"] = ToJsonArray(missingInputs),
             ["results"] = resultsArray,
-            ["message"] = allOk
-                ? $"已完成 {succeeded} 个文件转换。"
-                : $"转换结束：成功 {succeeded} 个，失败 {failed} 个" + (missingInputs.Count > 0 ? $"，缺失输入 {missingInputs.Count} 个" : string.Empty) + "。"
-        };
-
-        return new McpToolCallResult(allOk, finalPayload);
+            ["missingInputs"] = ToJsonArray(missingInputs),
+            ["outputDirectories"] = ToJsonArray(outputDirs),
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        return new McpToolCallResult(payload["ok"]?.GetValue<bool>() ?? false, payload);
     }
 
     // ─────────────────────────── 3. sort_media ───────────────────────────
 
     private McpToolCallResult ExecuteSortMedia(JsonObject args, WinUiSettings settings, CancellationToken cancellationToken)
     {
-        string directory = GetString(args, "directory");
-        if (string.IsNullOrWhiteSpace(directory))
-            directory = settings.Sorter.LastRoot;
-
-        if (string.IsNullOrWhiteSpace(directory))
-            return ArgumentError("directory", "未提供 directory，且界面尚未记忆上次素材整理目录。");
-
-        directory = Path.GetFullPath(directory);
-        if (!Directory.Exists(directory))
-            return Error(McpErrorCodes.DirectoryNotFound, $"目标素材目录不存在：{directory}");
-
-        bool dryRun = GetBool(args, "dryRun") ?? true;
-        string modeArg = GetString(args, "mode").ToLowerInvariant();
-        int? groupModeArg = GetInt(args, "groupMode");
-        bool? fixRotationArg = GetBool(args, "fixWrongRotation");
-
-        SorterOptions options = CloneSorterOptions(settings);
-        options.DryRun = dryRun;
-
-        if (!string.IsNullOrEmpty(modeArg))
+        string? resolvedFfmpeg = _resolveToolPath(settings, "ffmpeg");
+        string? resolvedFfprobe = _resolveToolPath(settings, "ffprobe");
+        string? resolvedModel = _resolveToolPath(settings, "orientation-model");
+        JsonArray missingAll = SerializeMissingTools(GetMissingToolsSafe(settings));
+        JsonObject planResponse = Rust("automation.sort_media.plan", new JsonObject
         {
-            switch (modeArg)
+            ["args"] = args.DeepClone(),
+            ["sorter"] = new JsonObject
             {
-                case "extension":
-                    options.SortByOrientation = false;
-                    break;
-                case "orientation_fast":
-                    options.SortByOrientation = true;
-                    options.OrientationMode = 0;
-                    break;
-                case "orientation_accurate":
-                    options.SortByOrientation = true;
-                    options.OrientationMode = 1;
-                    break;
-                default:
-                    return ArgumentError("mode", $"无效的 mode：{modeArg}（可用：extension / orientation_fast / orientation_accurate）。");
-            }
-        }
-
-        if (groupModeArg.HasValue)
-            options.GroupMode = groupModeArg.Value;
-        if (fixRotationArg.HasValue)
-            options.FixWrongRotation = fixRotationArg.Value;
-
-        string effectiveMode = !options.SortByOrientation
-            ? "extension"
-            : options.OrientationMode == 1 ? "orientation_accurate" : "orientation_fast";
-
-        var missingRelevant = new List<MissingToolInfo>();
-        if (options.SortByOrientation && options.OrientationMode == 1)
+                ["lastRoot"] = settings.Sorter.LastRoot ?? string.Empty,
+                ["lastManifestPath"] = settings.Sorter.LastManifestPath ?? string.Empty,
+                ["dryRun"] = settings.Sorter.DryRun,
+                ["sortByOrientation"] = settings.Sorter.SortByOrientation,
+                ["orientationMode"] = settings.Sorter.OrientationMode,
+                ["groupMode"] = settings.Sorter.GroupMode,
+                ["workers"] = settings.Sorter.Workers,
+                ["fixWrongRotation"] = settings.Sorter.FixWrongRotation,
+                ["ffmpegPath"] = settings.Sorter.FfmpegPath ?? string.Empty,
+                ["ffprobePath"] = settings.Sorter.FfprobePath ?? string.Empty
+            },
+            ["onnxModelPath"] = settings.OnnxModelPath ?? string.Empty,
+            ["gpuAccelerationEnabled"] = settings.GpuAccelerationEnabled,
+            ["resolved"] = new JsonObject
+            {
+                ["ffmpeg"] = resolvedFfmpeg,
+                ["ffprobe"] = resolvedFfprobe,
+                ["orientationModel"] = resolvedModel
+            },
+            ["missingTools"] = missingAll,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        if (planResponse["blocked"]?.GetValue<bool>() == true)
+            return Blocked(planResponse);
+        JsonObject plan = planResponse["plan"] as JsonObject ?? new JsonObject();
+        string directory = plan["directory"]?.GetValue<string>() ?? string.Empty;
+        string effectiveMode = plan["mode"]?.GetValue<string>() ?? string.Empty;
+        bool dryRun = plan["dryRun"]?.GetValue<bool>() ?? true;
+        JsonObject opt = plan["options"] as JsonObject ?? new JsonObject();
+        SorterOptions options = new()
         {
-            foreach (MissingToolInfo item in GetMissingToolsSafe(settings))
-            {
-                if (item.Id is "orientation-model" or "onnx-runtime" or "ffmpeg" or "ffprobe")
-                    missingRelevant.Add(item);
-            }
-        }
-
-        if (missingRelevant.Count > 0)
-        {
-            var blockedPayload = new JsonObject
-            {
-                ["ok"] = false,
-                ["errorCode"] = McpErrorCodes.MissingTools,
-                ["tool"] = McpToolCatalog.ToolSortMedia,
-                ["directory"] = directory,
-                ["mode"] = effectiveMode,
-                ["dryRun"] = dryRun,
-                ["deleteOriginalsAfterVerify"] = false,
-                ["message"] = "准确模式需要 FFmpeg、FFprobe、方向识别模型与 ONNX 推理库；当前有缺失项，已提前停止，未扫描、未预览、未移动任何文件。",
-                ["missingTools"] = SerializeMissingTools(missingRelevant)
-            };
-            return new McpToolCallResult(false, blockedPayload);
-        }
+            LastRoot = opt["lastRoot"]?.GetValue<string>() ?? string.Empty,
+            LastManifestPath = opt["lastManifestPath"]?.GetValue<string>() ?? string.Empty,
+            DryRun = opt["dryRun"]?.GetValue<bool>() ?? dryRun,
+            SortByOrientation = opt["sortByOrientation"]?.GetValue<bool>() ?? false,
+            OrientationMode = opt["orientationMode"]?.GetValue<int>() ?? 0,
+            GroupMode = opt["groupMode"]?.GetValue<int>() ?? 0,
+            Workers = opt["workers"]?.GetValue<int>() ?? settings.Sorter.Workers,
+            DeleteOriginalsAfterVerify = false,
+            FixWrongRotation = opt["fixWrongRotation"]?.GetValue<bool>() ?? false,
+            EnableDirectMl = opt["enableDirectMl"]?.GetValue<bool>() ?? false,
+            FfmpegPath = NullableString(opt, "ffmpegPath"),
+            FfprobePath = NullableString(opt, "ffprobePath"),
+            OnnxModelPath = NullableString(opt, "onnxModelPath")
+        };
 
         OnnxOrientationClassifier.ConfigureRuntimePath(settings.OnnxRuntimePath);
 
@@ -454,12 +493,14 @@ internal sealed class McpToolExecutor
             ? sorter.Preview(directory, options, _ => { }, logs.Add, () => cancellationToken.IsCancellationRequested)
             : sorter.Run(directory, options, _ => { }, logs.Add, () => cancellationToken.IsCancellationRequested);
 
-        string undoRecordPath = !string.IsNullOrWhiteSpace(result.ManifestPath)
-            ? result.ManifestPath
-            : !string.IsNullOrWhiteSpace(sorter.LastManifestPath)
-                ? sorter.LastManifestPath
-                : sorter.LastUndoRecordPath;
-        string recordIndexWarning = string.Empty;
+        JsonObject record = Rust("automation.sort_media.record", new JsonObject
+        {
+            ["resultManifestPath"] = result.ManifestPath ?? string.Empty,
+            ["lastManifestPath"] = sorter.LastManifestPath ?? string.Empty,
+            ["lastUndoRecordPath"] = sorter.LastUndoRecordPath ?? string.Empty
+        });
+        string undoRecordPath = record["undoRecordPath"]?.GetValue<string>() ?? string.Empty;
+        string? recordIndexError = null;
         if (!dryRun)
         {
             try
@@ -470,19 +511,16 @@ internal sealed class McpToolExecutor
             }
             catch (Exception error)
             {
-                recordIndexWarning = "整理已完成，但“最近一批撤销记录”未能写入设置：" + error.Message
-                    + "。请保留本次返回的 manifestPath，并显式传给 undo_sort。";
+                recordIndexError = error.Message;
             }
         }
 
-        var itemsArray = new JsonArray();
-        const int maxItems = 100;
-        for (int i = 0; i < Math.Min(result.Files.Count, maxItems); i++)
+        var filesArray = new JsonArray();
+        foreach (MediaFile file in result.Files)
         {
-            MediaFile file = result.Files[i];
-            itemsArray.Add(new JsonObject
+            filesArray.Add(new JsonObject
             {
-                ["sourcePath"] = file.Path,
+                ["path"] = file.Path,
                 ["targetPath"] = file.TargetPath,
                 ["isVideo"] = file.IsVideo,
                 ["category"] = file.Category.ToString(),
@@ -491,85 +529,83 @@ internal sealed class McpToolExecutor
                 ["error"] = file.Error
             });
         }
-
-        var payload = new JsonObject
+        var resultJson = new JsonObject
         {
-            ["ok"] = result.Success && !result.Cancelled,
-            ["tool"] = McpToolCatalog.ToolSortMedia,
-            ["directory"] = directory,
-            ["mode"] = effectiveMode,
-            ["dryRun"] = dryRun,
-            ["requiresConfirmation"] = dryRun,
+            ["success"] = result.Success,
             ["cancelled"] = result.Cancelled,
-            ["deleteOriginalsAfterVerify"] = false,
             ["message"] = result.Message,
-            ["totalFiles"] = result.Files.Count,
+            ["files"] = filesArray,
             ["copied"] = result.Copied,
             ["skipped"] = result.Skipped,
-            ["reviewCount"] = result.Review,
+            ["review"] = result.Review,
             ["rotationFixedCount"] = result.RotationFixedCount,
-            ["counts"] = new JsonObject
-            {
-                ["horizontal"] = result.HorizontalCount,
-                ["vertical"] = result.VerticalCount,
-                ["square"] = result.SquareCount,
-                ["image"] = result.ImageRawCount,
-                ["review"] = result.ReviewCount
-            },
+            ["horizontalCount"] = result.HorizontalCount,
+            ["verticalCount"] = result.VerticalCount,
+            ["squareCount"] = result.SquareCount,
+            ["imageRawCount"] = result.ImageRawCount,
+            ["reviewCount"] = result.ReviewCount,
             ["reportPath"] = result.ReportPath,
-            ["markdownReportPath"] = result.MarkdownReportPath,
-            ["manifestPath"] = undoRecordPath,
-            ["undoRecordPath"] = undoRecordPath,
-            ["itemsTruncated"] = result.Files.Count > maxItems,
-            ["items"] = itemsArray,
-            ["missingTools"] = SerializeMissingTools(missingRelevant),
-            ["nextStep"] = dryRun
-                ? "请把规划、计数与 items 报告给用户；只有用户明确确认后，才可用相同参数并传 dryRun=false 重新调用。"
-                : "请报告实际移动数量、报告路径与 manifestPath；如需恢复可调用 undo_sort。"
+            ["markdownReportPath"] = result.MarkdownReportPath
         };
-        if (recordIndexWarning.Length > 0) payload["recordIndexWarning"] = recordIndexWarning;
-
-        return new McpToolCallResult(result.Success && !result.Cancelled, payload);
+        var finishRequest = new JsonObject
+        {
+            ["plan"] = plan.DeepClone(),
+            ["result"] = resultJson,
+            ["undoRecordPath"] = undoRecordPath,
+            ["errorCodes"] = ErrorCodesJson()
+        };
+        if (recordIndexError is not null) finishRequest["recordIndexError"] = recordIndexError;
+        JsonObject payload = Rust("automation.sort_media.finish", finishRequest);
+        return new McpToolCallResult(payload["ok"]?.GetValue<bool>() ?? false, payload);
     }
 
     private McpToolCallResult ExecuteUndoSort(JsonObject args, WinUiSettings settings, CancellationToken cancellationToken)
     {
-        string manifestPath = GetString(args, "manifestPath");
-        if (string.IsNullOrWhiteSpace(manifestPath))
-            manifestPath = settings.Sorter.LastManifestPath;
-
-        if (string.IsNullOrWhiteSpace(manifestPath) || !File.Exists(manifestPath))
+        JsonObject planResponse = Rust("automation.undo_sort.plan", new JsonObject
         {
-            var missing = new JsonObject
-            {
-                ["ok"] = false,
-                ["errorCode"] = McpErrorCodes.NoSortRecord,
-                ["tool"] = McpToolCatalog.ToolUndoSort,
-                ["manifestPath"] = manifestPath,
-                ["message"] = "未找到可撤销的上一批整理记录。请先执行 sort_media（dryRun=false），或显式传入 sort_media 返回的 manifestPath。"
-            };
-            return new McpToolCallResult(false, missing);
-        }
+            ["args"] = args.DeepClone(),
+            ["settingsLastManifestPath"] = settings.Sorter.LastManifestPath ?? string.Empty,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        if (planResponse["blocked"]?.GetValue<bool>() == true)
+            return Blocked(planResponse);
+        JsonObject plan = planResponse["plan"] as JsonObject ?? new JsonObject();
+        string manifestPath = plan["manifestPath"]?.GetValue<string>() ?? string.Empty;
 
         var undoService = new SortUndoService();
         if (!undoService.CanUndo(manifestPath, out string reason))
         {
-            var unavailable = new JsonObject
+            JsonObject unavailable = Rust("automation.undo_sort.unavailable", new JsonObject
             {
-                ["ok"] = false,
-                ["errorCode"] = McpErrorCodes.UndoNotAvailable,
-                ["tool"] = McpToolCatalog.ToolUndoSort,
                 ["manifestPath"] = manifestPath,
-                ["message"] = "该整理记录当前不可撤销：" + reason
-            };
-            return new McpToolCallResult(false, unavailable);
+                ["reason"] = reason,
+                ["errorCodes"] = ErrorCodesJson()
+            });
+            return Blocked(unavailable);
         }
 
         var logs = new List<string>();
         SortUndoResult result = undoService.Undo(manifestPath, logs.Add, () => cancellationToken.IsCancellationRequested);
-        bool complete = result.Success && result.SkippedCount == 0;
-        string indexWarning = string.Empty;
-        if (complete && PathsEqual(settings.Sorter.LastManifestPath, manifestPath))
+        var resultJson = new JsonObject
+        {
+            ["success"] = result.Success,
+            ["manifestPath"] = result.ManifestPath ?? string.Empty,
+            ["restoredCount"] = result.RestoredCount,
+            ["skippedCount"] = result.SkippedCount,
+            ["rotationRestoredCount"] = result.RotationRestoredCount,
+            ["skippedItems"] = ToJsonArray(result.SkippedItems),
+            ["message"] = result.Message
+        };
+        JsonObject resultPlan = Rust("automation.undo_sort.result_plan", new JsonObject
+        {
+            ["plan"] = plan.DeepClone(),
+            ["result"] = resultJson.DeepClone(),
+            ["settingsLastManifestPath"] = settings.Sorter.LastManifestPath ?? string.Empty,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        bool clearIndex = resultPlan["clearIndex"]?.GetValue<bool>() ?? false;
+        string? saveError = null;
+        if (clearIndex)
         {
             try
             {
@@ -578,73 +614,56 @@ internal sealed class McpToolExecutor
             }
             catch (Exception error)
             {
-                indexWarning = "撤销已完成，但清空“上一批整理”索引失败：" + error.Message + "。";
+                saveError = error.Message;
             }
         }
 
-        var payload = new JsonObject
+        bool complete = resultPlan["complete"]?.GetValue<bool>() ?? false;
+        bool canUndoAgain = !complete && undoService.CanUndo(manifestPath, out _);
+        var finishRequest = new JsonObject
         {
-            ["ok"] = complete,
-            ["tool"] = McpToolCatalog.ToolUndoSort,
-            ["manifestPath"] = string.IsNullOrWhiteSpace(result.ManifestPath) ? manifestPath : result.ManifestPath,
-            ["operationSucceeded"] = result.Success,
-            ["restoredCount"] = result.RestoredCount,
-            ["skippedCount"] = result.SkippedCount,
-            ["rotationRestoredCount"] = result.RotationRestoredCount,
-            ["skippedItems"] = ToJsonArray(result.SkippedItems),
-            ["canUndoAgain"] = !complete && undoService.CanUndo(manifestPath, out _),
-            ["message"] = result.Message
+            ["plan"] = plan.DeepClone(),
+            ["result"] = resultJson,
+            ["settingsLastManifestPath"] = settings.Sorter.LastManifestPath ?? string.Empty,
+            ["canUndoAgain"] = canUndoAgain,
+            ["errorCodes"] = ErrorCodesJson()
         };
-        if (!result.Success) payload["errorCode"] = McpErrorCodes.UndoFailed;
-        if (indexWarning.Length > 0) payload["indexWarning"] = indexWarning;
-        return new McpToolCallResult(complete, payload);
-    }
-
-    private SorterOptions CloneSorterOptions(WinUiSettings settings)
-    {
-        SorterOptions src = settings.Sorter;
-        string? ffmpeg = _resolveToolPath(settings, "ffmpeg");
-        string? ffprobe = _resolveToolPath(settings, "ffprobe");
-        string? model = _resolveToolPath(settings, "orientation-model");
-
-        return new SorterOptions
-        {
-            LastRoot = src.LastRoot,
-            LastManifestPath = src.LastManifestPath,
-            DryRun = src.DryRun,
-            SortByOrientation = src.SortByOrientation,
-            OrientationMode = src.OrientationMode,
-            GroupMode = src.GroupMode,
-            Workers = src.Workers,
-            DeleteOriginalsAfterVerify = false,
-            FixWrongRotation = src.FixWrongRotation,
-            EnableDirectMl = settings.GpuAccelerationEnabled,
-            FfmpegPath = ffmpeg ?? src.FfmpegPath,
-            FfprobePath = ffprobe ?? src.FfprobePath,
-            OnnxModelPath = model ?? settings.OnnxModelPath
-        };
+        if (saveError is not null) finishRequest["saveError"] = saveError;
+        JsonObject payload = Rust("automation.undo_sort.finish", finishRequest);
+        return new McpToolCallResult(payload["ok"]?.GetValue<bool>() ?? false, payload);
     }
 
     // ─────────────────────────── 4. parse_media ───────────────────────────
 
     private async Task<McpToolCallResult> ExecuteParseMediaAsync(JsonObject args, WinUiSettings settings, CancellationToken cancellationToken)
     {
-        string rawInput = GetString(args, "url");
-        if (string.IsNullOrWhiteSpace(rawInput))
-            return ArgumentError("url", "请提供待解析的链接或分享文本。");
-
+        JsonObject planResponse = Rust("automation.parse_media.plan", new JsonObject
+        {
+            ["args"] = args.DeepClone(),
+            ["configDirectory"] = _configDirectory,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        if (planResponse["blocked"]?.GetValue<bool>() == true)
+            return Blocked(planResponse);
+        JsonObject plan = planResponse["plan"] as JsonObject ?? new JsonObject();
+        string rawInput = plan["rawInput"]?.GetValue<string>() ?? string.Empty;
         string[] extracted = ParserLinkExtractor.ExtractWebLinks(rawInput);
         string link = extracted.Length > 0 ? extracted[0] : rawInput.Trim();
-        if (!ParserLinkExtractor.IsWebLink(link))
-            return Error(McpErrorCodes.InvalidUrl, "未能提取有效的 http/https 链接，请检查输入文本。");
-
-        bool shouldDownload = GetBool(args, "download") ?? false;
-        int qualityIndex = GetInt(args, "qualityIndex") ?? 0;
-        string explicitDownloadDir = GetString(args, "downloadDirectory");
-        string explicitSource = GetString(args, "source");
-
-        string parserDir = Path.Combine(_configDirectory, "asset-parser");
+        bool linkValid = ParserLinkExtractor.IsWebLink(link);
+        JsonObject validated = Rust("automation.parse_media.validate_url", new JsonObject
+        {
+            ["plan"] = plan.DeepClone(),
+            ["link"] = link,
+            ["linkValid"] = linkValid,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        if (validated["blocked"]?.GetValue<bool>() == true)
+            return Blocked(validated);
+        plan = validated["plan"] as JsonObject ?? new JsonObject();
+        string parserDir = plan["parserDir"]?.GetValue<string>() ?? string.Empty;
+        string explicitSource = plan["explicitSource"]?.GetValue<string>() ?? string.Empty;
         string selectedSource = ResolveParserSource(explicitSource, parserDir);
+        plan["selectedSource"] = selectedSource;
 
         ParserParseResult parsed;
         try
@@ -663,32 +682,42 @@ internal sealed class McpToolExecutor
         }
         catch (ParserToolMissingException missingEx)
         {
-            var missingTools = new JsonArray();
-            missingTools.Add(SerializeMissingTool(ResolveMissingTool(settings, missingEx.ToolId)));
-            return new McpToolCallResult(false, new JsonObject
+            JsonObject response = Rust("automation.parse_media.exception", new JsonObject
             {
-                ["ok"] = false,
-                ["errorCode"] = McpErrorCodes.MissingTools,
+                ["kind"] = "tool_missing",
                 ["message"] = missingEx.Message,
-                ["missingTools"] = missingTools
+                ["missingTool"] = SerializeMissingTool(ResolveMissingTool(settings, missingEx.ToolId)),
+                ["errorCodes"] = ErrorCodesJson()
             });
+            return new McpToolCallResult(false, response["payload"]?.DeepClone() as JsonObject ?? new JsonObject());
         }
         catch (ParserAuthenticationException authEx)
         {
-            return Error(McpErrorCodes.AuthRequired, "flyparse 媒体解析账号未登录或会话已过期：" + authEx.Message + "。请在 MediaTools「设置 → 媒体解析账号」登录后重试。");
+            JsonObject response = Rust("automation.parse_media.exception", new JsonObject
+            {
+                ["kind"] = "auth",
+                ["message"] = authEx.Message,
+                ["errorCodes"] = ErrorCodesJson()
+            });
+            return new McpToolCallResult(false, response["payload"]?.DeepClone() as JsonObject ?? new JsonObject());
         }
         catch (ParserApiException apiEx)
         {
-            return Error(McpErrorCodes.ParseFailed, "媒体解析失败：" + apiEx.Message);
+            JsonObject response = Rust("automation.parse_media.exception", new JsonObject
+            {
+                ["kind"] = "api",
+                ["message"] = apiEx.Message,
+                ["errorCodes"] = ErrorCodesJson()
+            });
+            return new McpToolCallResult(false, response["payload"]?.DeepClone() as JsonObject ?? new JsonObject());
         }
 
         var mediaArr = new JsonArray();
-        for (int i = 0; i < parsed.MediaItems.Count; i++)
+        foreach (ParserMediaItem item in parsed.MediaItems)
         {
-            ParserMediaItem item = parsed.MediaItems[i];
             mediaArr.Add(new JsonObject
             {
-                ["index"] = i,
+                ["id"] = item.Id,
                 ["name"] = item.Name,
                 ["type"] = item.Type,
                 ["quality"] = item.Quality,
@@ -699,92 +728,82 @@ internal sealed class McpToolExecutor
                 ["thumbnailUrl"] = item.ThumbnailUrl
             });
         }
-
-        string downloadedPath = string.Empty;
-        string downloadStatus = shouldDownload ? "未开始" : "未请求下载";
-        bool downloadOk = true;
-        string downloadError = string.Empty;
-
-        if (shouldDownload)
+        var parsedJson = new JsonObject
         {
-            if (parsed.MediaItems.Count == 0)
-            {
-                downloadOk = false;
-                downloadStatus = "无可下载条目";
-                downloadError = "解析结果中不包含可下载的媒体条目。";
-            }
-            else
-            {
-                if (qualityIndex < 0 || qualityIndex >= parsed.MediaItems.Count)
-                    return ArgumentError("qualityIndex", $"qualityIndex 超出可用范围：{qualityIndex}（解析结果共有 {parsed.MediaItems.Count} 项，允许 0 到 {parsed.MediaItems.Count - 1}）。");
-                int selectedIdx = qualityIndex;
-                ParserMediaItem targetItem = parsed.MediaItems[selectedIdx];
-                string downloadDir = ResolveParserDownloadDirectory(explicitDownloadDir, parserDir);
-                Directory.CreateDirectory(downloadDir);
-
-                using var manager = new ParserDownloadManager(Path.Combine(parserDir, "partials"));
-                var tcs = new TaskCompletionSource<ParserDownloadUpdateEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-                string entryId = "mcp-" + Guid.NewGuid().ToString("N")[..8];
-                manager.Changed += (_, ev) =>
-                {
-                    if (ev.EntryId != entryId || ev.ItemId != targetItem.Id) return;
-                    if (ev.Status is ParserDownloadStatus.Completed or ParserDownloadStatus.Failed or ParserDownloadStatus.Cancelled)
-                        tcs.TrySetResult(ev);
-                };
-                using var reg = cancellationToken.Register(() =>
-                {
-                    manager.Cancel(entryId, targetItem.Id);
-                    tcs.TrySetCanceled(cancellationToken);
-                });
-
-                manager.Enqueue(new ParserDownloadRequest
-                {
-                    EntryId = entryId,
-                    ItemId = targetItem.Id,
-                    Url = targetItem.Url,
-                    OriginalLink = link,
-                    Title = parsed.Title,
-                    ItemName = targetItem.Name,
-                    Type = targetItem.Type,
-                    Format = targetItem.Format,
-                    DownloadDirectory = downloadDir,
-                    AllowFlyparseProxy = !string.Equals(selectedSource, ParserSource.ParseVideo, StringComparison.Ordinal)
-                });
-
-                ParserDownloadUpdateEventArgs finished = await tcs.Task.ConfigureAwait(false);
-                if (finished.Status == ParserDownloadStatus.Completed)
-                {
-                    downloadedPath = finished.LocalPath;
-                    downloadStatus = "已完成";
-                }
-                else
-                {
-                    downloadOk = false;
-                    downloadStatus = finished.Status.ToString();
-                    downloadError = string.IsNullOrWhiteSpace(finished.ErrorMessage) ? "下载未完成。" : finished.ErrorMessage;
-                }
-            }
-        }
-
-        bool ok = !parsed.IsEmpty && downloadOk;
-        var payload = new JsonObject
-        {
-            ["ok"] = ok,
-            ["tool"] = McpToolCatalog.ToolParseMedia,
-            ["parseSource"] = selectedSource,
-            ["sourceUrl"] = link,
+            ["isEmpty"] = parsed.IsEmpty,
             ["title"] = parsed.Title,
             ["text"] = parsed.Text,
             ["summary"] = parsed.Summary,
             ["usedImageFallback"] = parsed.UsedImageFallback,
             ["fallbackReason"] = parsed.FallbackReason,
-            ["mediaCount"] = parsed.MediaItems.Count,
-            ["mediaItems"] = mediaArr,
-            ["downloadedPath"] = downloadedPath,
-            ["downloadStatus"] = downloadStatus,
-            ["error"] = !downloadOk ? downloadError : (parsed.IsEmpty ? "解析结果为空。" : string.Empty)
+            ["mediaItems"] = mediaArr
         };
-        return new McpToolCallResult(ok, payload);
+
+        JsonObject afterParse = Rust("automation.parse_media.after_parse", new JsonObject
+        {
+            ["plan"] = plan.DeepClone(),
+            ["parsed"] = parsedJson.DeepClone(),
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        string action = afterParse["action"]?.GetValue<string>() ?? "finish";
+        if (action == "error")
+        {
+            return new McpToolCallResult(false, afterParse["payload"]?.DeepClone() as JsonObject ?? new JsonObject());
+        }
+
+        var finishRequest = new JsonObject
+        {
+            ["plan"] = plan.DeepClone(),
+            ["parsed"] = parsedJson.DeepClone(),
+            ["errorCodes"] = ErrorCodesJson()
+        };
+        if (action == "download")
+        {
+            JsonObject targetItem = afterParse["targetItem"] as JsonObject ?? new JsonObject();
+            int qualityIndex = plan["qualityIndex"]?.GetValue<int>() ?? 0;
+            string explicitDownloadDir = plan["explicitDownloadDir"]?.GetValue<string>() ?? string.Empty;
+            string downloadDir = ResolveParserDownloadDirectory(explicitDownloadDir, parserDir);
+            Directory.CreateDirectory(downloadDir);
+            using var manager = new ParserDownloadManager(Path.Combine(parserDir, "partials"));
+            var tcs = new TaskCompletionSource<ParserDownloadUpdateEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+            string entryId = "mcp-" + Guid.NewGuid().ToString("N")[..8];
+            string targetItemId = targetItem["id"]?.GetValue<string>() ?? string.Empty;
+            manager.Changed += (_, ev) =>
+            {
+                if (ev.EntryId != entryId || ev.ItemId != targetItemId) return;
+                if (ev.Status is ParserDownloadStatus.Completed or ParserDownloadStatus.Failed or ParserDownloadStatus.Cancelled)
+                    tcs.TrySetResult(ev);
+            };
+            using var reg = cancellationToken.Register(() =>
+            {
+                manager.Cancel(entryId, targetItemId);
+                tcs.TrySetCanceled(cancellationToken);
+            });
+            manager.Enqueue(new ParserDownloadRequest
+            {
+                EntryId = entryId,
+                ItemId = targetItemId,
+                Url = targetItem["url"]?.GetValue<string>() ?? string.Empty,
+                OriginalLink = link,
+                Title = parsed.Title,
+                ItemName = targetItem["name"]?.GetValue<string>() ?? string.Empty,
+                Type = targetItem["type"]?.GetValue<string>() ?? string.Empty,
+                Format = targetItem["format"]?.GetValue<string>() ?? string.Empty,
+                DownloadDirectory = downloadDir,
+                AllowFlyparseProxy = !string.Equals(selectedSource, ParserSource.ParseVideo, StringComparison.Ordinal)
+            });
+            ParserDownloadUpdateEventArgs finished = await tcs.Task.ConfigureAwait(false);
+            finishRequest["download"] = new JsonObject
+            {
+                ["completed"] = finished.Status == ParserDownloadStatus.Completed,
+                ["status"] = finished.Status.ToString(),
+                ["path"] = finished.Status == ParserDownloadStatus.Completed ? finished.LocalPath : string.Empty,
+                ["error"] = finished.ErrorMessage ?? string.Empty
+            };
+            _ = qualityIndex;
+        }
+        JsonObject payload = Rust("automation.parse_media.finish", finishRequest);
+        return new McpToolCallResult(payload["ok"]?.GetValue<bool>() ?? false, payload);
     }
 
     private static string ResolveParserSource(string explicitSource, string parserDir)
@@ -829,103 +848,116 @@ internal sealed class McpToolExecutor
         WinUiSettings settings,
         CancellationToken cancellationToken)
     {
-        List<string> rawInputs = GetStringList(args, "inputs");
-        if (rawInputs.Count == 0)
-            return ArgumentError("inputs", "请提供至少一个图片或文件夹路径。");
-
         WatermarkOptions wmOptions = settings.Watermark.Copy();
         wmOptions.Normalize();
-
-        string presetName = GetString(args, "presetName");
-        WatermarkPreset? preset = string.IsNullOrWhiteSpace(presetName)
-            ? wmOptions.ActivePreset
-            : wmOptions.Presets.FirstOrDefault(p => string.Equals(p.Name, presetName, StringComparison.OrdinalIgnoreCase));
-
-        if (preset is null)
+        var presetsJson = new JsonArray();
+        foreach (WatermarkPreset p in wmOptions.Presets)
         {
-            string hint = wmOptions.Presets.Count == 0
-                ? "当前配置家尚未创建任何水印预设，请先在 MediaTools「批量水印」页面导入透明 PNG 并保存预设。"
-                : $"未找到名为「{presetName}」的水印预设（可用：{string.Join("、", wmOptions.Presets.Select(p => p.Name))}）。";
-            return Error(McpErrorCodes.PresetNotFound, hint);
+            presetsJson.Add(new JsonObject
+            {
+                ["id"] = p.Id.ToString(),
+                ["name"] = p.Name,
+                ["opacity"] = p.Opacity
+            });
         }
-
-        double? opacityArg = GetDouble(args, "opacity");
-        if (opacityArg.HasValue)
-            preset.Opacity = opacityArg.Value;
+        JsonNode? activePresetJson = wmOptions.ActivePreset is { } activePreset
+            ? new JsonObject
+            {
+                ["id"] = activePreset.Id.ToString(),
+                ["name"] = activePreset.Name,
+                ["opacity"] = activePreset.Opacity
+            }
+            : null;
+        JsonObject watermarkDto = new()
+        {
+            ["activePreset"] = activePresetJson,
+            ["presets"] = presetsJson
+        };
+        JsonObject planResponse = Rust("automation.apply_watermark.plan", new JsonObject
+        {
+            ["args"] = args.DeepClone(),
+            ["watermark"] = watermarkDto,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        if (planResponse["blocked"]?.GetValue<bool>() == true)
+            return Blocked(planResponse);
+        if (planResponse["throw"] is JsonValue throwNode)
+            throw new InvalidOperationException(throwNode.GetValue<string>());
+        JsonObject plan = planResponse["plan"] as JsonObject ?? new JsonObject();
+        string presetId = plan["presetId"]?.GetValue<string>() ?? string.Empty;
+        WatermarkPreset? preset = wmOptions.Presets.FirstOrDefault(p => string.Equals(p.Id.ToString(), presetId, StringComparison.OrdinalIgnoreCase));
+        if (preset is null)
+            throw new InvalidOperationException("原生返回的水印预设不存在：" + presetId);
+        if (plan["opacity"] is JsonValue opacityNode)
+            preset.Opacity = AsDouble(opacityNode) ?? preset.Opacity;
         wmOptions.ActivePresetId = preset.Id;
 
-        string explicitOutputDir = GetString(args, "outputDirectory");
+        string explicitOutputDir = plan["explicitOutputDir"]?.GetValue<string>() ?? string.Empty;
         if (!string.IsNullOrWhiteSpace(explicitOutputDir))
         {
             wmOptions.UseCustomOutputDirectory = true;
             wmOptions.CustomOutputDirectory = Path.GetFullPath(explicitOutputDir);
         }
-
-        string formatArg = GetString(args, "outputFormat").ToLowerInvariant();
-        if (!string.IsNullOrEmpty(formatArg))
+        if (plan["outputFormat"] is JsonValue formatNode)
         {
-            wmOptions.OutputFormat = formatArg switch
-            {
-                "jpg" => OutputFormat.Jpeg,
-                "png" => OutputFormat.Png,
-                "original" => OutputFormat.Auto,
-                _ => throw new InvalidOperationException("无效的 outputFormat：" + formatArg)
-            };
+            string formatValue = formatNode.GetValue<string>();
+            if (!Enum.TryParse<OutputFormat>(formatValue, ignoreCase: true, out OutputFormat parsedFormat))
+                throw new InvalidOperationException("无效的 outputFormat：" + formatValue);
+            wmOptions.OutputFormat = parsedFormat;
         }
 
+        List<string> rawInputs = ReadStringArray(plan["rawInputs"]);
         List<(string Path, string? Root)> expanded = WatermarkOutputPlanner.Expand(rawInputs, cancellationToken).ToList();
-        if (expanded.Count == 0)
-            return Error(McpErrorCodes.NoSupportedFiles, "输入中未发现受支持的图片文件（JPG/PNG/BMP/TIFF/WebP/HEIC）。");
-
-        var queue = new List<WatermarkQueueItem>(expanded.Count);
-        var failed = new List<(string SourcePath, string Error)>();
-        foreach ((string path, string? root) in expanded)
+        var probed = new JsonArray();
+        var itemsByIndex = new Dictionary<int, WatermarkQueueItem>();
+        for (int index = 0; index < expanded.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            (string path, string? root) = expanded[index];
             try
             {
                 (int width, int height) = await WicImageProbe.ReadAsync(path, cancellationToken).ConfigureAwait(false);
-                queue.Add(new WatermarkQueueItem(path, root, width, height));
+                var item = new WatermarkQueueItem(path, root, width, height);
+                itemsByIndex[index] = item;
+                probed.Add(new JsonObject
+                {
+                    ["ok"] = true,
+                    ["sourcePath"] = path,
+                    ["portrait"] = item.Portrait,
+                    ["ready"] = WatermarkPresetStore.IsReady(preset, item.Portrait)
+                });
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
-                failed.Add((path, DescribeException(error)));
+                probed.Add(new JsonObject
+                {
+                    ["ok"] = false,
+                    ["sourcePath"] = path,
+                    ["error"] = DescribeException(error)
+                });
             }
         }
 
-        var readyQueue = new List<WatermarkQueueItem>(queue.Count);
-        bool missingSlot = false;
-        foreach (WatermarkQueueItem item in queue)
+        JsonObject prepared = Rust("automation.apply_watermark.prepare_export", new JsonObject
         {
-            if (WatermarkPresetStore.IsReady(preset, item.Portrait))
-            {
-                readyQueue.Add(item);
-            }
-            else
-            {
-                missingSlot = true;
-                failed.Add((item.SourcePath,
-                    $"水印预设「{preset.Name}」缺少{(item.Portrait ? "竖版" : "横版")}透明 PNG，请在「批量水印」页面补齐。"));
-            }
-        }
-
-        if (readyQueue.Count == 0)
+            ["plan"] = plan.DeepClone(),
+            ["expandedCount"] = expanded.Count,
+            ["probed"] = probed,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        if (prepared["blocked"]?.GetValue<bool>() == true)
+            return Blocked(prepared);
+        JsonObject exportPlan = prepared["plan"] as JsonObject ?? new JsonObject();
+        var readyQueue = new List<WatermarkQueueItem>();
+        if (exportPlan["readyIndices"] is JsonArray readyIndices)
         {
-            var blocked = new JsonObject
+            foreach (JsonNode? idxNode in readyIndices)
             {
-                ["ok"] = false,
-                ["errorCode"] = missingSlot ? McpErrorCodes.PresetSlotMissing : McpErrorCodes.ExportFailed,
-                ["tool"] = McpToolCatalog.ToolApplyWatermark,
-                ["presetName"] = preset.Name,
-                ["totalCount"] = expanded.Count,
-                ["succeededCount"] = 0,
-                ["failedCount"] = failed.Count,
-                ["outputDirectories"] = new JsonArray(),
-                ["outputs"] = new JsonArray(),
-                ["failed"] = SerializeWatermarkFailures(failed),
-                ["message"] = $"未生成任何水印成品：共 {expanded.Count} 张，失败 {failed.Count} 张。"
-            };
-            return new McpToolCallResult(false, blocked);
+                if (idxNode is null) continue;
+                int idx = idxNode.GetValue<int>();
+                if (itemsByIndex.TryGetValue(idx, out WatermarkQueueItem? readyItem))
+                    readyQueue.Add(readyItem);
+            }
         }
 
         var processor = new WicWatermarkProcessor();
@@ -933,61 +965,55 @@ internal sealed class McpToolExecutor
             readyQueue, wmOptions, processor.RenderBatchAsync, (_, _) => { },
             () => Task.CompletedTask, cancellationToken).ConfigureAwait(false);
 
-        var outArray = new JsonArray();
-        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        int succeeded = 0;
+        var readyResults = new JsonArray();
         foreach (WatermarkQueueItem item in readyQueue)
         {
             if (!exported.Outputs.TryGetValue(item.SourcePath, out string? outputPath))
             {
-                failed.Add((item.SourcePath, exported.Failures[item.SourcePath]));
-                continue;
+                readyResults.Add(new JsonObject
+                {
+                    ["found"] = false,
+                    ["sourcePath"] = item.SourcePath,
+                    ["error"] = exported.Failures.TryGetValue(item.SourcePath, out string? failure) ? failure : string.Empty
+                });
             }
-            succeeded++;
-            outArray.Add(new JsonObject
+            else
             {
-                ["sourcePath"] = item.SourcePath,
-                ["outputPath"] = outputPath
-            });
-            string? d = Path.GetDirectoryName(outputPath);
-            if (!string.IsNullOrWhiteSpace(d)) dirs.Add(d);
+                readyResults.Add(new JsonObject
+                {
+                    ["found"] = true,
+                    ["sourcePath"] = item.SourcePath,
+                    ["outputPath"] = outputPath
+                });
+            }
         }
-
-        bool ok = succeeded > 0 && failed.Count == 0;
-        var payload = new JsonObject
+        JsonObject payload = Rust("automation.apply_watermark.finish", new JsonObject
         {
-            ["ok"] = ok,
-            ["tool"] = McpToolCatalog.ToolApplyWatermark,
-            ["presetName"] = preset.Name,
-            ["totalCount"] = expanded.Count,
-            ["succeededCount"] = succeeded,
-            ["failedCount"] = failed.Count,
-            ["processedCount"] = succeeded,
-            ["outputDirectories"] = ToJsonArray(dirs.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)),
-            ["outputs"] = outArray,
-            ["failed"] = SerializeWatermarkFailures(failed),
-            ["message"] = ok
-                ? $"已完成 {succeeded} 张图片批量水印导出。"
-                : $"水印导出结束：成功 {succeeded} 张，失败 {failed.Count} 张。"
-        };
-        if (succeeded == 0 && !payload.ContainsKey("errorCode"))
-            payload["errorCode"] = McpErrorCodes.ExportFailed;
-        return new McpToolCallResult(ok, payload);
+            ["plan"] = exportPlan.DeepClone(),
+            ["readyResults"] = readyResults,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        return new McpToolCallResult(payload["ok"]?.GetValue<bool>() ?? false, payload);
     }
 
     // ─────────────────────────── 6. create_photo_layout ───────────────────────────
 
     private async Task<McpToolCallResult> ExecuteCreatePhotoLayoutAsync(JsonObject args, CancellationToken cancellationToken)
     {
-        List<string> rawInputs = GetStringList(args, "inputs");
-        if (rawInputs.Count == 0)
-            return ArgumentError("inputs", "请提供至少一个照片文件或文件夹路径。");
+        JsonObject planResponse = Rust("automation.create_photo_layout.plan", new JsonObject
+        {
+            ["args"] = args.DeepClone(),
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        if (planResponse["blocked"]?.GetValue<bool>() == true)
+            return Blocked(planResponse);
+        JsonObject plan = planResponse["plan"] as JsonObject ?? new JsonObject();
+        List<string> rawInputs = ReadStringArray(plan["rawInputs"]);
 
         var workspace = new PhotoLayoutWorkspace(new WicPhotoLayoutExporter(), WicImageProbe.ReadAsync, _configDirectory);
         workspace.RestorePreferences();
-
         PhotoLayoutModeState layout = workspace.ReadSavedLayout();
-        string modeArg = GetString(args, "mode").ToLowerInvariant();
+        string modeArg = plan["mode"]?.GetValue<string>() ?? string.Empty;
         if (!string.IsNullOrEmpty(modeArg))
         {
             PhotoLayoutOrientation? parsedMode = modeArg switch
@@ -999,29 +1025,30 @@ internal sealed class McpToolExecutor
                 _ => null
             };
             if (parsedMode is null)
-                return ArgumentError("mode", $"无效的拼版模式：{modeArg}（可用：horizontal / vertical / grid / justified）。");
+                throw new InvalidOperationException("原生返回了未知拼版模式：" + modeArg);
             layout = layout with { Mode = parsedMode.Value };
         }
-
-        if (GetInt(args, "gap") is int gap) layout = layout with { Gap = gap };
-        if (GetInt(args, "rows") is int rows) layout = layout with { Rows = rows };
-        if (GetInt(args, "columns") is int cols) layout = layout with { Columns = cols };
+        if (AsInt(plan["gap"]) is int gap) layout = layout with { Gap = gap };
+        if (AsInt(plan["rows"]) is int rows) layout = layout with { Rows = rows };
+        if (AsInt(plan["columns"]) is int columns) layout = layout with { Columns = columns };
 
         PhotoLayoutImportResult imported = await workspace.ImportAsync(
             rawInputs,
             (_, _) => Task.FromResult(PhotoLayoutImportChoice.Both)).ConfigureAwait(false);
-
         if (!imported.Applied || !workspace.AllPhotos.Any())
-            return Error(McpErrorCodes.NoSupportedFiles, imported.Warning ?? "输入中未找到可用于拼版的照片。");
+        {
+            var req = new JsonObject { ["errorCodes"] = ErrorCodesJson() };
+            if (imported.Warning is not null) req["warning"] = imported.Warning;
+            JsonObject response = Rust("automation.create_photo_layout.import_failed", req);
+            return new McpToolCallResult(false, response["payload"]?.DeepClone() as JsonObject ?? new JsonObject());
+        }
 
         workspace.ChangeLayout(layout);
-
-        string formatArg = GetString(args, "format").ToLowerInvariant();
-        int? widthArg = GetInt(args, "outputWidth");
-        double? maxSizeMbArg = GetDouble(args, "maxSizeMb");
-        bool? transparentBgArg = GetBool(args, "transparentBackground");
-        bool useSavedWatermark = GetBool(args, "useSavedWatermark") ?? true;
-
+        string formatArg = plan["format"]?.GetValue<string>() ?? string.Empty;
+        int? widthArg = AsInt(plan["outputWidth"]);
+        double? maxSizeMbArg = AsDouble(plan["maxSizeMb"]);
+        bool? transparentBgArg = plan["transparentBackground"] is JsonValue bgNode ? bgNode.GetValue<bool>() : null;
+        bool useSavedWatermark = plan["useSavedWatermark"] is JsonValue savedNode ? savedNode.GetValue<bool>() : true;
         workspace.EditExportSettings(s =>
         {
             if (formatArg == "png") s.Format = PhotoLayoutExportFormat.Png;
@@ -1030,23 +1057,23 @@ internal sealed class McpToolExecutor
             if (maxSizeMbArg.HasValue) s.MaximumFileSizeMegabytes = maxSizeMbArg.Value;
             if (transparentBgArg.HasValue) s.TransparentBackground = transparentBgArg.Value;
         });
-
         if (!useSavedWatermark)
             workspace.SetWatermark(new PhotoLayoutWatermark());
 
-        string explicitDir = GetString(args, "outputDirectory");
-        string? outputDir = !string.IsNullOrWhiteSpace(explicitDir)
-            ? Path.GetFullPath(explicitDir)
-            : workspace.GetOutputDirectory();
-
-        if (string.IsNullOrWhiteSpace(outputDir))
-            return ArgumentError("outputDirectory", "无法确定拼版输出目录，请指定 outputDirectory。");
+        JsonObject outputDirResponse = Rust("automation.create_photo_layout.output_dir", new JsonObject
+        {
+            ["plan"] = plan.DeepClone(),
+            ["workspaceOutputDirectory"] = workspace.GetOutputDirectory() ?? string.Empty,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        if (outputDirResponse["blocked"]?.GetValue<bool>() == true)
+            return Blocked(outputDirResponse);
+        string outputDir = outputDirResponse["outputDir"]?.GetValue<string>() ?? string.Empty;
 
         PhotoLayoutExportBatch batch = workspace.PrepareExport();
         IReadOnlyList<string> committed = Array.Empty<string>();
         string lastFeedback = string.Empty;
         bool pngLimitExceeded = false;
-
         var callbacks = new PhotoLayoutExportCallbacks(
             Feedback: msg => lastFeedback = msg,
             Progress: (_, _) => { },
@@ -1060,117 +1087,75 @@ internal sealed class McpToolExecutor
         {
             Committed = files => committed = files
         };
-
         await workspace.ExportAsync(outputDir, batch, callbacks, cancellationToken).ConfigureAwait(false);
 
-        if (committed.Count == 0)
+        JsonObject finishResponse = Rust("automation.create_photo_layout.finish", new JsonObject
         {
-            return Error(
-                pngLimitExceeded ? McpErrorCodes.PngSizeLimitExceeded : McpErrorCodes.ExportFailed,
-                string.IsNullOrWhiteSpace(lastFeedback) ? "照片拼版未生成成品文件。" : lastFeedback);
-        }
-
-        var payload = new JsonObject
-        {
-            ["ok"] = true,
-            ["tool"] = McpToolCatalog.ToolCreatePhotoLayout,
-            ["mode"] = workspace.Layout.Mode.ToString(),
+            ["plan"] = plan.DeepClone(),
+            ["modeString"] = workspace.Layout.Mode.ToString(),
             ["photoCount"] = workspace.AllPhotos.Count(),
-            ["outputDirectory"] = outputDir,
-            ["outputCount"] = committed.Count,
-            ["outputs"] = ToJsonArray(committed),
-            ["message"] = string.IsNullOrWhiteSpace(lastFeedback) ? $"已导出 {committed.Count} 张拼版成品。" : lastFeedback
-        };
-        return new McpToolCallResult(true, payload);
+            ["outputDir"] = outputDir,
+            ["committed"] = ToJsonArray(committed),
+            ["lastFeedback"] = lastFeedback,
+            ["pngLimitExceeded"] = pngLimitExceeded,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        JsonObject payload = finishResponse["payload"]?.DeepClone() as JsonObject ?? finishResponse.DeepClone() as JsonObject ?? new JsonObject();
+        return new McpToolCallResult(payload["ok"]?.GetValue<bool>() ?? false, payload);
     }
 
     // ─────────────────────────── 7. split_lut ───────────────────────────
 
     private McpToolCallResult ExecuteSplitLut(JsonObject args, CancellationToken cancellationToken)
     {
-        string rawInput = GetString(args, "inputPath");
-        if (string.IsNullOrWhiteSpace(rawInput))
-            return ArgumentError("inputPath", "请提供 inputPath（.cube 文件路径，或 builtin:sony-slog3-rec709 / builtin:sony-slog3-lc709）。");
-
-        string resolvedInput = ResolveLutInputPath(rawInput);
-        if (!File.Exists(resolvedInput))
-            return Error(McpErrorCodes.FileNotFound, $"LUT 文件不存在：{resolvedInput}");
-
-        string action = GetString(args, "action").ToLowerInvariant();
-        if (string.IsNullOrEmpty(action)) action = "export";
-        if (action is not ("inspect" or "export"))
-            return ArgumentError("action", $"无效的 action：{action}（可用：inspect / export）。");
-
-        string mode = GetString(args, "mode").ToLowerInvariant();
-        if (string.IsNullOrEmpty(mode)) mode = "all";
-        if (mode is not ("all" or "color" or "light" or "original" or "rebuild"))
-            return ArgumentError("mode", $"无效的 mode：{mode}（可用：all / color / light / original / rebuild）。");
-
-        int colorStrength = GetInt(args, "colorStrength") ?? 100;
-        int lightStrength = GetInt(args, "lightStrength") ?? 100;
-        int protect = GetInt(args, "protect") ?? 0;
-        bool slogConservative = GetBool(args, "slogConservative") ?? false;
-        bool overwrite = GetBool(args, "overwrite") ?? false;
-
-        int? targetSize = GetInt(args, "targetSize");
-        string interpArg = GetString(args, "interpolation").ToLowerInvariant();
-        int precision = GetInt(args, "precision") ?? 9;
-
-        LutExportOptions? exportOptions = null;
-        if (action == "export")
+        JsonObject planResponse = Rust("automation.split_lut.plan", new JsonObject
         {
-            LutInterpolationMethod interp = interpArg == "trilinear"
+            ["args"] = args.DeepClone(),
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        if (planResponse["blocked"]?.GetValue<bool>() == true)
+            return Blocked(planResponse);
+        JsonObject plan = planResponse["plan"] as JsonObject ?? new JsonObject();
+        string rawInput = plan["rawInput"]?.GetValue<string>() ?? string.Empty;
+        string resolvedInput = ResolveLutInputPath(rawInput);
+        JsonObject resolvedResponse = Rust("automation.split_lut.resolve", new JsonObject
+        {
+            ["plan"] = plan.DeepClone(),
+            ["resolvedInput"] = resolvedInput,
+            ["configDirectory"] = _configDirectory,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        if (resolvedResponse["blocked"]?.GetValue<bool>() == true)
+            return Blocked(resolvedResponse);
+        JsonObject resolvedPlan = resolvedResponse["plan"] as JsonObject ?? new JsonObject();
+        string action = resolvedPlan["action"]?.GetValue<string>() ?? "export";
+        string mode = resolvedPlan["mode"]?.GetValue<string>() ?? "all";
+        string outputPath = resolvedPlan["outputPath"]?.GetValue<string>() ?? string.Empty;
+        LutExportOptions? exportOptions = null;
+        if (resolvedResponse["exportOptions"] is JsonObject eo)
+        {
+            int? targetSize = AsInt(eo["targetSize"]);
+            LutInterpolationMethod interp = (eo["interpolation"]?.GetValue<string>() ?? "Tetrahedral") == "Trilinear"
                 ? LutInterpolationMethod.Trilinear
                 : LutInterpolationMethod.Tetrahedral;
+            int precision = AsInt(eo["precision"]) ?? 9;
             exportOptions = new LutExportOptions(targetSize, interp, precision);
         }
-
-        string outputPath = GetString(args, "outputPath");
-        if (action == "export")
-        {
-            if (string.IsNullOrWhiteSpace(outputPath))
-            {
-                string parent = Path.GetDirectoryName(resolvedInput) ?? _configDirectory;
-                if (mode == "all")
-                {
-                    outputPath = parent;
-                }
-                else
-                {
-                    string stem = Path.GetFileNameWithoutExtension(resolvedInput);
-                    string candidate = Path.Combine(parent, $"{stem}_{mode}.cube");
-                    outputPath = overwrite ? candidate : ReserveNonOverwritingPath(candidate);
-                }
-            }
-            else
-            {
-                outputPath = Path.GetFullPath(outputPath);
-                if (mode != "all" && Directory.Exists(outputPath))
-                {
-                    string stem = Path.GetFileNameWithoutExtension(resolvedInput);
-                    string candidate = Path.Combine(outputPath, $"{stem}_{mode}.cube");
-                    outputPath = overwrite ? candidate : ReserveNonOverwritingPath(candidate);
-                }
-            }
-        }
-
         var request = new LutSplitRequest(
             Action: action,
             InputPath: resolvedInput,
             OutputPath: outputPath,
             Mode: mode,
-            ColorStrength: colorStrength,
-            LightStrength: lightStrength,
-            Protect: protect,
-            SlogConservative: slogConservative,
-            Overwrite: overwrite,
+            ColorStrength: AsInt(resolvedPlan["colorStrength"]) ?? 100,
+            LightStrength: AsInt(resolvedPlan["lightStrength"]) ?? 100,
+            Protect: AsInt(resolvedPlan["protect"]) ?? 0,
+            SlogConservative: resolvedPlan["slogConservative"] is JsonValue scNode && scNode.GetValue<bool>(),
+            Overwrite: resolvedPlan["overwrite"] is JsonValue owNode && owNode.GetValue<bool>(),
             ExportOptions: exportOptions);
-
         LutSplitResult res = new LutSplitService().Run(
             request,
             progress: null,
             isCancelled: () => cancellationToken.IsCancellationRequested);
-
         var verifications = new JsonArray();
         foreach (LutResampleVerification v in res.Verifications)
         {
@@ -1182,22 +1167,24 @@ internal sealed class McpToolExecutor
                 ["rmseChannel"] = v.RmseChannel
             });
         }
-
-        var payload = new JsonObject
+        var resultJson = new JsonObject
         {
-            ["ok"] = res.Success && !res.Cancelled,
-            ["tool"] = McpToolCatalog.ToolSplitLut,
-            ["action"] = action,
-            ["mode"] = mode,
-            ["inputPath"] = resolvedInput,
+            ["success"] = res.Success,
+            ["cancelled"] = res.Cancelled,
             ["title"] = res.Title,
             ["sourceSize"] = res.SourceSize,
-            ["outputSize"] = res.Size,
+            ["size"] = res.Size,
             ["message"] = res.Message,
             ["outputs"] = ToJsonArray(res.Outputs),
             ["verifications"] = verifications
         };
-        return new McpToolCallResult(res.Success && !res.Cancelled, payload);
+        JsonObject payload = Rust("automation.split_lut.finish", new JsonObject
+        {
+            ["plan"] = resolvedPlan.DeepClone(),
+            ["result"] = resultJson,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        return new McpToolCallResult(payload["ok"]?.GetValue<bool>() ?? false, payload);
     }
 
     private string ResolveLutInputPath(string rawInput)
@@ -1210,52 +1197,35 @@ internal sealed class McpToolExecutor
         return Path.GetFullPath(rawInput);
     }
 
-    private static string ReserveNonOverwritingPath(string desiredPath)
-    {
-        if (!File.Exists(desiredPath)) return desiredPath;
-        string dir = Path.GetDirectoryName(desiredPath) ?? string.Empty;
-        string stem = Path.GetFileNameWithoutExtension(desiredPath);
-        string ext = Path.GetExtension(desiredPath);
-        for (int i = 1; i < 10000; i++)
-        {
-            string candidate = Path.Combine(dir, $"{stem}_{i}{ext}");
-            if (!File.Exists(candidate)) return candidate;
-        }
-        return Path.Combine(dir, $"{stem}_{Guid.NewGuid():N}{ext}");
-    }
-
     // ─────────────────────────── 8. convert_timeline ───────────────────────────
 
     private McpToolCallResult ExecuteConvertTimeline(JsonObject args, WinUiSettings settings, CancellationToken cancellationToken)
     {
-        string inputPath = GetString(args, "inputPath");
-        string action = GetString(args, "action").ToLowerInvariant();
-        if (string.IsNullOrEmpty(action))
-            action = string.IsNullOrWhiteSpace(inputPath) ? "list_drafts" : "convert";
-
+        JsonObject planResponse = Rust("automation.convert_timeline.plan", new JsonObject
+        {
+            ["args"] = args.DeepClone(),
+            ["workspaceDraftRoot"] = settings.Workspace.DraftRoot ?? string.Empty,
+            ["resolveDraftRoot"] = settings.Resolve.DraftRoot ?? string.Empty,
+            ["resolveOutputDirectory"] = settings.Resolve.OutputDirectory ?? string.Empty,
+            ["timecodeMode"] = settings.Resolve.TimecodeMode,
+            ["defaultDraftRoot"] = DraftDiscoveryService.DefaultJianyingDraftRoot() ?? string.Empty,
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        if (planResponse["blocked"]?.GetValue<bool>() == true)
+            return Blocked(planResponse);
+        JsonObject plan = planResponse["plan"] as JsonObject ?? new JsonObject();
+        string action = plan["action"]?.GetValue<string>() ?? string.Empty;
         if (action == "list_drafts")
         {
-            string draftRoot = !string.IsNullOrWhiteSpace(inputPath)
-                ? Path.GetFullPath(inputPath)
-                : !string.IsNullOrWhiteSpace(settings.Workspace.DraftRoot)
-                    ? settings.Workspace.DraftRoot
-                    : !string.IsNullOrWhiteSpace(settings.Resolve.DraftRoot)
-                        ? settings.Resolve.DraftRoot
-                        : DraftDiscoveryService.DefaultJianyingDraftRoot();
-
-            if (string.IsNullOrWhiteSpace(draftRoot) || (!Directory.Exists(draftRoot) && !File.Exists(draftRoot)))
-                return Error(McpErrorCodes.DraftRootNotFound, $"剪映草稿目录不存在：{draftRoot}。请先在时间线转换页指定草稿目录，或在 inputPath 中传入目录。");
-
+            string draftRoot = plan["draftRoot"]?.GetValue<string>() ?? string.Empty;
             List<ProjectEntry> projects = new DraftDiscoveryService().Scan(draftRoot, refresh: true);
-            var projArr = new JsonArray();
-            int totalTimelines = 0;
-            foreach (ProjectEntry proj in projects.Take(100))
+            var projectsArray = new JsonArray();
+            foreach (ProjectEntry proj in projects)
             {
-                var draftsArr = new JsonArray();
+                var draftsArray = new JsonArray();
                 foreach (DraftEntry d in proj.Drafts)
                 {
-                    totalTimelines++;
-                    draftsArr.Add(new JsonObject
+                    draftsArray.Add(new JsonObject
                     {
                         ["title"] = d.Title,
                         ["jsonPath"] = d.JsonPath,
@@ -1264,54 +1234,31 @@ internal sealed class McpToolExecutor
                         ["modified"] = d.Modified.ToString("O")
                     });
                 }
-                projArr.Add(new JsonObject
+                projectsArray.Add(new JsonObject
                 {
                     ["name"] = proj.Name,
                     ["path"] = proj.Path,
                     ["draftCount"] = proj.DraftCount,
                     ["modified"] = proj.Modified.ToString("O"),
-                    ["drafts"] = draftsArr
+                    ["drafts"] = draftsArray
                 });
             }
-
-            var payload = new JsonObject
+            JsonObject listPayload = Rust("automation.convert_timeline.finish_list", new JsonObject
             {
-                ["ok"] = true,
-                ["tool"] = McpToolCatalog.ToolConvertTimeline,
-                ["action"] = "list_drafts",
-                ["draftRoot"] = draftRoot,
-                ["projectCount"] = projects.Count,
-                ["timelineCount"] = totalTimelines,
-                ["projectsTruncated"] = projects.Count > 100,
-                ["projects"] = projArr,
-                ["message"] = $"已发现 {projects.Count} 个剪映工程（共 {totalTimelines} 条时间线）。"
-            };
-            return new McpToolCallResult(true, payload);
+                ["plan"] = plan.DeepClone(),
+                ["projects"] = projectsArray,
+                ["errorCodes"] = ErrorCodesJson()
+            });
+            return new McpToolCallResult(true, listPayload);
         }
 
-        if (action != "convert")
-            return ArgumentError("action", $"无效的 action：{action}（可用：list_drafts / convert）。");
-
-        if (string.IsNullOrWhiteSpace(inputPath))
-            return ArgumentError("inputPath", "convert 模式必须提供 inputPath（草稿目录或 draft_content.json 路径）。");
-
-        string fullInput = Path.GetFullPath(inputPath);
-        if (!File.Exists(fullInput) && !Directory.Exists(fullInput))
-            return Error(McpErrorCodes.FileNotFound, $"指定的草稿路径不存在：{fullInput}");
-
-        string outputDir = GetString(args, "outputDirectory");
-        if (string.IsNullOrWhiteSpace(outputDir))
-            outputDir = settings.Resolve.OutputDirectory;
-
-        string outputTypes = GetString(args, "outputTypes");
-        if (string.IsNullOrWhiteSpace(outputTypes))
-            outputTypes = settings.Resolve.TimecodeMode == 1 ? "audio_comp" : "audio_df";
-
+        string fullInput = plan["inputPath"]?.GetValue<string>() ?? string.Empty;
+        string outputDir = plan["outputDirectory"]?.GetValue<string>() ?? string.Empty;
+        string outputTypes = plan["outputTypes"]?.GetValue<string>() ?? string.Empty;
         string? ffprobePath = _resolveToolPath(settings, "ffprobe");
         var missingTools = new List<MissingToolInfo>();
         if (string.IsNullOrWhiteSpace(ffprobePath))
             missingTools.Add(ResolveMissingTool(settings, "ffprobe"));
-
         var logs = new List<string>();
         var request = new ResolveConversionRequest
         {
@@ -1320,29 +1267,29 @@ internal sealed class McpToolExecutor
             OutputTypes = outputTypes,
             FfprobePath = ffprobePath ?? string.Empty
         };
-
         ConvertResult res = new ResolveConversionService().Convert(
             request,
             progress: null,
             log: logs.Add,
             isCancelled: () => cancellationToken.IsCancellationRequested);
-
-        var resultPayload = new JsonObject
+        var resultJson = new JsonObject
         {
-            ["ok"] = res.Success,
-            ["tool"] = McpToolCatalog.ToolConvertTimeline,
-            ["action"] = "convert",
-            ["inputPath"] = fullInput,
-            ["outputTypes"] = outputTypes,
+            ["success"] = res.Success,
             ["outputDirectory"] = res.OutputDirectory,
             ["summaryPath"] = res.SummaryPath,
             ["finalXml"] = res.Summary?.FinalXml ?? string.Empty,
             ["backupXml"] = res.Summary?.BackupXml ?? string.Empty,
             ["report"] = res.Summary?.Report ?? string.Empty,
-            ["message"] = res.Message,
-            ["missingTools"] = SerializeMissingTools(missingTools)
+            ["message"] = res.Message
         };
-        return new McpToolCallResult(res.Success, resultPayload);
+        JsonObject payload = Rust("automation.convert_timeline.finish_convert", new JsonObject
+        {
+            ["plan"] = plan.DeepClone(),
+            ["result"] = resultJson,
+            ["missingTools"] = SerializeMissingTools(missingTools),
+            ["errorCodes"] = ErrorCodesJson()
+        });
+        return new McpToolCallResult(payload["ok"]?.GetValue<bool>() ?? false, payload);
     }
 
     // ─────────────────────────── Helpers ───────────────────────────
@@ -1410,35 +1357,6 @@ internal sealed class McpToolExecutor
         ["recordedPath"] = item.RecordedPath
     };
 
-    private static JsonArray SerializeWatermarkFailures(IEnumerable<(string SourcePath, string Error)> failures)
-    {
-        var arr = new JsonArray();
-        foreach ((string sourcePath, string error) in failures)
-        {
-            arr.Add(new JsonObject
-            {
-                ["sourcePath"] = sourcePath,
-                ["error"] = error
-            });
-        }
-        return arr;
-    }
-
-    private static McpToolCallResult Error(string code, string message) => new(false, new JsonObject
-    {
-        ["ok"] = false,
-        ["errorCode"] = code,
-        ["message"] = message
-    });
-
-    private static McpToolCallResult ArgumentError(string parameter, string message) => new(false, new JsonObject
-    {
-        ["ok"] = false,
-        ["errorCode"] = McpErrorCodes.InvalidArgument,
-        ["parameter"] = parameter,
-        ["message"] = message
-    });
-
     private static string DescribeException(Exception error)
     {
         if (error is AggregateException aggregate)
@@ -1452,38 +1370,29 @@ internal sealed class McpToolExecutor
         return string.IsNullOrWhiteSpace(error.Message) ? error.GetType().Name : error.Message;
     }
 
-    private static bool PathsEqual(string left, string right)
+    private static List<string> ReadStringArray(JsonNode? node)
     {
-        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right)) return false;
-        try
+        var list = new List<string>();
+        if (node is JsonArray arr)
         {
-            return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+            foreach (JsonNode? item in arr)
+            {
+                if (item is JsonValue value && value.TryGetValue(out string? text) && text is not null)
+                    list.Add(text);
+            }
         }
-        catch
-        {
-            return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
-        }
+        return list;
     }
 
-    private static string GetString(JsonObject args, string key)
+    private static string? NullableString(JsonObject obj, string key)
     {
-        JsonNode? node = args[key];
-        if (node is null) return string.Empty;
-        try { return node.GetValue<string>()?.Trim() ?? string.Empty; }
-        catch { return string.Empty; }
-    }
-
-    private static bool? GetBool(JsonObject args, string key)
-    {
-        JsonNode? node = args[key];
+        JsonNode? node = obj[key];
         if (node is null) return null;
-        try { return node.GetValue<bool>(); }
-        catch { return null; }
+        return node.GetValue<string>();
     }
 
-    private static int? GetInt(JsonObject args, string key)
+    private static int? AsInt(JsonNode? node)
     {
-        JsonNode? node = args[key];
         if (node is not JsonValue value) return null;
         if (value.TryGetValue(out int intValue)) return intValue;
         if (value.TryGetValue(out long longValue) && longValue >= int.MinValue && longValue <= int.MaxValue)
@@ -1497,9 +1406,8 @@ internal sealed class McpToolExecutor
         return null;
     }
 
-    private static double? GetDouble(JsonObject args, string key)
+    private static double? AsDouble(JsonNode? node)
     {
-        JsonNode? node = args[key];
         if (node is not JsonValue value) return null;
         if (value.TryGetValue(out double doubleValue) && double.IsFinite(doubleValue)) return doubleValue;
         if (value.TryGetValue(out int intValue)) return intValue;
@@ -1508,35 +1416,10 @@ internal sealed class McpToolExecutor
         return null;
     }
 
-    private static List<string> GetStringList(JsonObject args, string key)
-    {
-        var list = new List<string>();
-        JsonNode? node = args[key];
-        if (node is JsonArray arr)
-        {
-            foreach (JsonNode? item in arr)
-            {
-                if (item is null) continue;
-                try
-                {
-                    string s = item.GetValue<string>()?.Trim() ?? string.Empty;
-                    if (!string.IsNullOrEmpty(s)) list.Add(s);
-                }
-                catch { }
-            }
-        }
-        else if (node is JsonValue)
-        {
-            string single = GetString(args, key);
-            if (!string.IsNullOrEmpty(single)) list.Add(single);
-        }
-        return list;
-    }
-
     private static JsonArray ToJsonArray(IEnumerable<string> values)
     {
         var arr = new JsonArray();
-        foreach (string v in values) arr.Add(v);
+        foreach (string value in values) arr.Add(value);
         return arr;
     }
 }
