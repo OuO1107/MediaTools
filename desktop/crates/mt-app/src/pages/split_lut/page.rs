@@ -79,7 +79,8 @@ pub struct SplitLutPage {
     pub fallback_reason: Option<String>,
     pub delta_scope: Option<DeltaScopeStats>,
     pub player: Option<MpvPlaybackController>,
-    poll_loop_active: bool,
+    page_active: bool,
+    frame_poll_pending: bool,
 
     // 舞台与对比控制
     pub compare_mode: MediaCompareMode,
@@ -105,7 +106,10 @@ pub struct SplitLutPage {
     initialized: bool,
     _subs: Vec<Subscription>,
     map_task: Option<Task<()>>,
-    load_task: Option<Task<()>>,
+    directory_task: Option<Task<()>>,
+    lut_task: Option<Task<()>>,
+    media_task: Option<Task<()>>,
+    render_task: Option<Task<()>>,
     export_task: Option<Task<()>>,
 }
 
@@ -208,7 +212,8 @@ impl SplitLutPage {
             fallback_reason: None,
             delta_scope: None,
             player: None,
-            poll_loop_active: false,
+            page_active: true,
+            frame_poll_pending: false,
             compare_mode: MediaCompareMode::Wipe,
             fit_mode: MediaFitMode::Fit,
             split_ratio: 0.5,
@@ -229,7 +234,10 @@ impl SplitLutPage {
             initialized: false,
             _subs: subs,
             map_task: None,
-            load_task: None,
+            directory_task: None,
+            lut_task: None,
+            media_task: None,
+            render_task: None,
             export_task: None,
         }
     }
@@ -431,7 +439,7 @@ impl SplitLutPage {
                 cx.notify();
             });
         });
-        self.load_task = Some(task);
+        self.directory_task = Some(task);
     }
 
     pub fn pick_lut_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -527,7 +535,7 @@ impl SplitLutPage {
                 }
             });
         });
-        self.load_task = Some(task);
+        self.lut_task = Some(task);
     }
 
     pub fn load_builtin_lut(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -555,7 +563,7 @@ impl SplitLutPage {
                 }
             });
         });
-        self.load_task = Some(task);
+        self.lut_task = Some(task);
     }
 
     pub fn step_lut(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
@@ -678,6 +686,9 @@ impl SplitLutPage {
         cx: &mut Context<Self>,
     ) {
         self.stop_video_player(window);
+        self.render_task = None;
+        self.static_rgba = None;
+        self.frame_size = None;
         self.reference_path = path.clone();
         self.persist_workspace_lut_state(cx);
 
@@ -714,7 +725,7 @@ impl SplitLutPage {
                     }
                 });
             });
-            self.load_task = Some(task);
+            self.media_task = Some(task);
             return;
         }
 
@@ -723,8 +734,6 @@ impl SplitLutPage {
         let mpv_ok = self.mpv_available;
         let mpv_dll = self.mpv_dll_path.clone();
         let ffmpeg = self.ffmpeg_path.clone();
-        let mapped = self.mapped_lut.clone();
-        let base_lut = self.effective_base_slog3();
         let p_bg = path.clone();
 
         let task = cx.spawn_in(window, async move |this, cx| {
@@ -735,8 +744,8 @@ impl SplitLutPage {
                     let (src_w, src_h, dur_ms, fps) = probe
                         .map(|r| {
                             (
-                                r.width.max(1280),
-                                r.height.max(720),
+                                r.width.max(1),
+                                r.height.max(1),
                                 r.duration_ms.max(0),
                                 if r.fps > 1.0 { r.fps } else { 30.0 },
                             )
@@ -779,8 +788,10 @@ impl SplitLutPage {
                     page.static_rgba = None;
                     page.frame_size = Some((rw, rh));
                     page.status_notice = None;
+                    // 视频探测期间 LUT 可能已加载或被替换，启动时取最新映射。
                     let ctrl = MpvPlaybackController::start(
-                        lut_svc, mpv_dll, p_bg, rw, rh, dur_ms, fps, mapped, base_lut,
+                        lut_svc, mpv_dll, p_bg, rw, rh, dur_ms, fps,
+                        page.mapped_lut.clone(), page.effective_base_slog3(),
                     );
                     page.player = Some(ctrl);
                     page.is_playing = false;
@@ -792,11 +803,7 @@ impl SplitLutPage {
                         Ok((rgba, w, h)) if !rgba.is_empty() => {
                             page.static_rgba = Some(Arc::new(rgba));
                             page.frame_size = Some((w, h));
-                            page.status_notice = Some((
-                                NoticeSeverity::Warning,
-                                "未检测到 libmpv，当前以首帧静图预览".into(),
-                                "按定版规则不做 FFmpeg 视频播放兜底，请前往设置页下载 libmpv 后启用实时 GPU 播放。".into(),
-                            ));
+                            page.status_notice = None;
                             page.render_static_frame(window, cx);
                         }
                         Err(err) => {
@@ -812,7 +819,7 @@ impl SplitLutPage {
                 cx.notify();
             });
         });
-        self.load_task = Some(task);
+        self.media_task = Some(task);
     }
 
     fn effective_base_slog3(&self) -> Option<Arc<CubeLutData>> {
@@ -927,7 +934,7 @@ impl SplitLutPage {
                 }
             });
         });
-        self.load_task = Some(task);
+        self.render_task = Some(task);
     }
 
     /// 配方 J 核心：替换舞台图片前立即调用 `window.drop_image` 释放旧 GPU 纹理，防止显存膨胀。
@@ -948,32 +955,34 @@ impl SplitLutPage {
     }
 
     fn ensure_video_frame_poller(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.poll_loop_active || self.player.is_none() {
+        if !self.page_active || self.frame_poll_pending || self.player.is_none() {
             return;
         }
-        self.poll_loop_active = true;
+        self.frame_poll_pending = true;
         cx.on_next_frame(window, Self::poll_video_frame);
     }
 
     fn poll_video_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.frame_poll_pending = false;
+        if !self.page_active {
+            return;
+        }
         let Some((pkt, stopped)) = self
             .player
             .as_ref()
             .map(|p| (p.mailbox.take_latest(), p.mailbox.is_stopped()))
         else {
-            self.poll_loop_active = false;
             return;
         };
         if let Some(pkt) = pkt {
             self.apply_video_packet(pkt, window, cx);
         }
         if stopped {
-            self.poll_loop_active = false;
             self.is_playing = false;
             cx.notify();
             return;
         }
-        cx.on_next_frame(window, Self::poll_video_frame);
+        self.ensure_video_frame_poller(window, cx);
     }
 
     fn apply_video_packet(
@@ -1025,7 +1034,11 @@ impl SplitLutPage {
 
     pub fn seek_video_ms(&mut self, ms: i64, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(player) = &self.player {
-            self.video_position_ms = ms.clamp(0, self.video_duration_ms.max(ms).max(0));
+            self.video_position_ms = if self.video_duration_ms > 0 {
+                ms.clamp(0, self.video_duration_ms)
+            } else {
+                ms.max(0)
+            };
             player.seek_ms(self.video_position_ms);
             self.ensure_video_frame_poller(window, cx);
             cx.notify();
@@ -1046,7 +1059,6 @@ impl SplitLutPage {
             p.stop();
         }
         self.is_playing = false;
-        self.poll_loop_active = false;
         self.replace_stage_images(None, None, window);
     }
 
@@ -1273,6 +1285,8 @@ impl Focusable for SplitLutPage {
 
 impl StudioPage for SplitLutPage {
     fn on_enter(&mut self, param: Option<NavParam>, window: &mut Window, cx: &mut Context<Self>) {
+        self.page_active = true;
+        self.ensure_video_frame_poller(window, cx);
         window.focus(&self.focus_handle, cx);
         self.refresh_tool_paths(cx);
         if !self.initialized {
@@ -1298,7 +1312,7 @@ impl StudioPage for SplitLutPage {
             player.set_paused(true);
         }
         self.is_playing = false;
-        self.poll_loop_active = false;
+        self.page_active = false;
         cx.global::<AppState>().lut.release_gpu_media();
         cx.notify();
     }

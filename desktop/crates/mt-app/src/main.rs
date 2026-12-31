@@ -114,12 +114,10 @@ fn main() {
     if matches!(inst_status, SingleInstanceStatus::SecondaryActivated) {
         return;
     }
-    let winui_conflict_msg = match inst_status {
-        SingleInstanceStatus::WinUiConflict { pids } => Some(format!(
-            "检测到旧版 WinUI MediaTools 正在运行（PID：{pids:?}），为避免并发写坏 settings.json，建议先退出旧版。"
-        )),
-        _ => None,
-    };
+    if let SingleInstanceStatus::WinUiConflict { pids } = inst_status {
+        mt_platform::tray::show_winui_conflict(&pids);
+        return;
+    }
 
     let tray_controller = if !no_tray_flag {
         let tx_tray = sig_tx;
@@ -138,10 +136,6 @@ fn main() {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
-            // 托盘控制器需在应用生命周期内存活
-            let _tray_keepalive = tray_controller;
-            let tray_ready = _tray_keepalive.is_some();
-
             mt_ui::init(cx);
             bind_shell_keys(cx);
             cx.set_quit_mode(QuitMode::Explicit);
@@ -154,15 +148,15 @@ fn main() {
                 AppState::new_default()
             };
 
-            state.tray_available.store(tray_ready, Ordering::Release);
+            // 初始化回调结束后仍需保留托盘线程；隐藏窗口前检查图标实际注册结果。
+            state.tray = tray_controller;
 
             let saved_doc = state.settings.snapshot();
             let ui_font = saved_doc.ui_font_family();
             let initial_page = cli_page
                 .or_else(|| PageId::from_key(&saved_doc.last_page()))
                 .unwrap_or(PageId::Home);
-            let start_hidden_to_tray =
-                is_startup_launch && saved_doc.start_minimized() && tray_ready;
+            let request_start_hidden = is_startup_launch && saved_doc.start_minimized();
             let backend_err = state.backend_load_error.clone();
 
             if let Some(scheme) = cli_scheme {
@@ -204,12 +198,20 @@ fn main() {
                 if let Ok((handle, shell)) = opened {
                     let _ = handle.update(cx, |_, window, cx| {
                         window.set_window_title("MediaTools");
+                        let hwnd = find_current_process_main_hwnd();
+                        let start_hidden_to_tray = request_start_hidden
+                            && hwnd != 0
+                            && cx
+                                .global::<AppState>()
+                                .tray
+                                .as_ref()
+                                .is_some_and(TrayController::is_available);
                         if !start_hidden_to_tray {
                             window.activate_window();
-                            let fh = shell.focus_handle(cx);
-                            window.focus(&fh, cx);
+                            if window.focused(cx).is_none() {
+                                window.focus(&shell.focus_handle(cx), cx);
+                            }
                         }
-                        let hwnd = find_current_process_main_hwnd();
                         if hwnd != 0 {
                             cx.global::<AppState>()
                                 .main_hwnd
@@ -224,9 +226,6 @@ fn main() {
                             }
                             if open_palette {
                                 s.open_palette(window, cx);
-                            }
-                            if let Some(conflict) = winui_conflict_msg {
-                                s.push_toast(ToastSpec::new(conflict, ToastSeverity::Warning), cx);
                             }
                             if let Some(err) = backend_err {
                                 s.push_toast(ToastSpec::new(err, ToastSeverity::Warning), cx);

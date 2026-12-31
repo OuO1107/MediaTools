@@ -181,10 +181,7 @@ impl Render for BossKeyPage {
                         div()
                             .text_size(px(font_size::CAPTION))
                             .text_color(tokens.text.tertiary)
-                            .child(format!(
-                                "已绑定 {} 个目标窗口 · 独立守护进程 MediaTools.BossKeyAgent.exe（管道通信）",
-                                self.prefs.bindings.len()
-                            )),
+                            .child(format!("已绑定 {} 个目标窗口", self.prefs.bindings.len())),
                     ),
             )
             .child(
@@ -694,10 +691,7 @@ impl Render for BossKeyPage {
             }))
             .child(
                 PageScaffold::new("老板键")
-                    .subtitle(
-                        "自定义全局组合键与目标窗口名单，通过独立提权守护进程毫秒级隐身与静音",
-                    )
-                    .badge(Badge::new("D3 独立提权守护 · 管道", BadgeTone::Accent))
+                    .subtitle("设置全局快捷键，一键隐藏或恢复指定窗口")
                     .insets(PageId::BossKey.insets())
                     .actions([header_actions.into_any_element()])
                     .body(move |width| {

@@ -6,7 +6,7 @@ use gpui_kit::{
     WindowOptions, px, size,
 };
 use mt_app::app_state::AppState;
-use mt_app::pages::{DOCK_ORDER, NAV_ORDER, PageId, SHORTCUT_ORDER};
+use mt_app::pages::{DOCK_ORDER, NAV_ORDER, PageId, PageSlot, SHORTCUT_ORDER};
 use mt_app::shell::dock::compute_center_nav_layout;
 use mt_app::shell::shortcuts::bind_shell_keys;
 use mt_app::shell::toast::{ToastSeverity, ToastSpec};
@@ -55,6 +55,12 @@ async fn dock_and_sidebar_navigate_all_11_pages_without_recreating_entities(
             let dock_id: SharedString = format!("Dock-{}", page.automation_id()).into();
             window.click(dock_id, cx);
             assert_eq!(shell.read(cx).active_page(), page);
+            if let Some(PageSlot::Ingest(ingest)) = shell.read(cx).page_slot(page) {
+                assert!(
+                    !ingest.read(cx).base_dest_root.is_empty(),
+                    "首次点击收卡台应加载目的地"
+                );
+            }
         }
 
         // 通过右侧齿轮访问设置页（第 11 页）

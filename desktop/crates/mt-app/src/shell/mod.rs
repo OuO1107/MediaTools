@@ -110,7 +110,7 @@ impl AppShell {
                 let s = cx.global::<AppState>();
                 (
                     s.settings.snapshot().minimize_to_tray_on_close(),
-                    s.tray_available.load(std::sync::atomic::Ordering::Acquire),
+                    s.tray.as_ref().is_some_and(|tray| tray.is_available()),
                     s.force_exit.load(std::sync::atomic::Ordering::Acquire),
                     s.main_hwnd.load(std::sync::atomic::Ordering::Acquire),
                 )
@@ -239,15 +239,12 @@ impl AppShell {
         // 新页若有页内键盘快捷键，会在创建或 on_enter 时主动聚焦自身 FocusHandle。
         window.focus(&self.focus_handle, cx);
 
-        let is_new = !self.pages.contains_key(&target);
         let next = self
             .pages
             .entry(target)
             .or_insert_with(|| PageSlot::create(target, window, cx))
             .clone();
-        if !is_new || param.is_some() {
-            next.on_enter(param, window, cx);
-        }
+        next.on_enter(param, window, cx);
 
         self.active_page = target;
         // 记忆上次访问页（仅在非隔离/可写模式下后台落盘，避免阻塞切页）

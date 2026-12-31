@@ -353,7 +353,9 @@ impl Render for SplitLutPage {
         let video_bar = match self.media_kind {
             ReferenceMediaKind::VideoLiveMpv => {
                 let dur = self.video_duration_ms.max(1) as f64;
-                let pos = self.video_position_ms.clamp(0, self.video_duration_ms.max(0)) as f64;
+                let pos = self
+                    .video_position_ms
+                    .clamp(0, self.video_duration_ms.max(0)) as f64;
                 let tc_text = format!(
                     "{} / {}",
                     Self::format_timecode(self.video_position_ms),
@@ -368,10 +370,16 @@ impl Render for SplitLutPage {
                             .items_center()
                             .gap(px(space::SM))
                             .child(
-                                IconButton::new("LutPreviousFrameButton", Icon::SkipBack, "上一帧 (←)")
-                                    .on_click(cx.listener(|this, _, window, cx| {
+                                IconButton::new(
+                                    "LutPreviousFrameButton",
+                                    Icon::SkipBack,
+                                    "上一帧 (←)",
+                                )
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| {
                                         this.step_video_frame(-1, window, cx);
-                                    })),
+                                    },
+                                )),
                             )
                             .child(
                                 IconButton::new(
@@ -387,9 +395,11 @@ impl Render for SplitLutPage {
                                         "播放 (Space)"
                                     },
                                 )
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.toggle_play_pause(window, cx);
-                                })),
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        this.toggle_play_pause(window, cx);
+                                    },
+                                )),
                             )
                             .child(
                                 IconButton::new(
@@ -397,9 +407,11 @@ impl Render for SplitLutPage {
                                     Icon::SkipForward,
                                     "下一帧 (→)",
                                 )
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.step_video_frame(1, window, cx);
-                                })),
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        this.step_video_frame(1, window, cx);
+                                    },
+                                )),
                             )
                             .child(
                                 div().flex_1().child(
@@ -437,7 +449,7 @@ impl Render for SplitLutPage {
                             div()
                                 .text_size(px(font_size::CAPTION))
                                 .text_color(tokens.text.secondary)
-                                .child("当前未安装 libmpv（D4 规范：仅展示静帧，不做 FFmpeg 视频播放兜底）。"),
+                                .child("当前仅支持静帧预览。安装 libmpv 后即可播放视频。"),
                         )
                         .child(
                             Button::new("LutGoSettingsButton", "前往设置下载 libmpv")

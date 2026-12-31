@@ -13,6 +13,26 @@ pub enum SingleInstanceStatus {
     WinUiConflict { pids: Vec<u32> },
 }
 
+/// 在读取共享配置之前提示并退出，此时 GPUI 主窗还没有创建。
+pub fn show_winui_conflict(pids: &[u32]) {
+    let message = format!("旧版 MediaTools 正在运行（PID {pids:?}）。请先退出旧版，再打开预览版。");
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW};
+        use windows::core::{HSTRING, w};
+        unsafe {
+            let _ = MessageBoxW(
+                None,
+                &HSTRING::from(message),
+                w!("MediaTools"),
+                MB_OK | MB_ICONINFORMATION,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    eprintln!("{message}");
+}
+
 /// 生成与 `installer/SetupProgram.cs` 一致的安装器退出事件名：`Local\MediaTools.ExitForInstall.<32hex>`。
 pub fn exit_for_install_event_name(install_dir: &Path) -> String {
     let norm = install_dir
@@ -293,6 +313,7 @@ mod win_impl {
     struct TrayThreadState {
         guid: GUID,
         taskbar_created: u32,
+        available: Arc<AtomicBool>,
         on_cmd: Arc<dyn Fn(TrayCommand) + Send + Sync>,
     }
 
@@ -368,6 +389,7 @@ mod win_impl {
                         *s.borrow_mut() = Some(TrayThreadState {
                             guid,
                             taskbar_created,
+                            available: avail_out.clone(),
                             on_cmd,
                         });
                     });
@@ -388,6 +410,7 @@ mod win_impl {
                         let _ = TranslateMessage(&msg);
                         DispatchMessageW(&msg);
                     }
+                    avail_out.store(false, Ordering::Release);
                     remove_tray_icon(hwnd, guid);
                     let _ = DestroyWindow(hwnd);
                     TRAY_STATE.with(|s| *s.borrow_mut() = None);
@@ -516,7 +539,8 @@ mod win_impl {
                 && msg == st.taskbar_created
             {
                 unsafe {
-                    let _ = add_tray_icon(hwnd, st.guid);
+                    st.available
+                        .store(add_tray_icon(hwnd, st.guid), Ordering::Release);
                 }
             }
         });

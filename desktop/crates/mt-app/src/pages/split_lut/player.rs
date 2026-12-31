@@ -193,7 +193,16 @@ fn run_mpv_loop(
     cmd_rx: mpsc::Receiver<PlayerCmd>,
     cancel: CancelToken,
 ) {
-    let session = match lut_service.open_mpv(&mpv_dll_path, &video_path, width, height, None) {
+    // 旧后端默认在首帧后自动起播。明确暂停，使首帧预览和页面的播放键状态一致。
+    let opened = lut_service
+        .open_mpv(&mpv_dll_path, &video_path, width, height, None)
+        .and_then(|session| {
+            lut_service
+                .mpv_pause(session, true)
+                .inspect_err(|_| lut_service.close_player(session))?;
+            Ok(session)
+        });
+    let session = match opened {
         Ok(s) => s,
         Err(err) => {
             if let Ok(mut g) = mailbox.latest.lock()
@@ -273,7 +282,7 @@ fn run_mpv_loop(
                     let step_ms = ((1000.0 / fps) * delta as f64).round() as i64;
                     let dur = mailbox.duration_ms.lock().map(|g| *g).unwrap_or(0);
                     let cur = lut_service.mpv_position(session).unwrap_or(last_pos_ms);
-                    let next = (cur + step_ms).clamp(0, dur.max(cur + step_ms).max(0));
+                    let next = (cur + step_ms).clamp(0, if dur > 0 { dur } else { i64::MAX });
                     last_pos_ms = next;
                     let _ = lut_service.mpv_seek(session, next, true);
                     force_render_mpv = true;
@@ -383,4 +392,107 @@ fn run_mpv_loop(
     lut_service.release_gpu_media();
     mailbox.playing.store(false, Ordering::Release);
     mailbox.stopped.store(true, Ordering::Release);
+}
+
+#[cfg(all(windows, test))]
+mod tests {
+    use super::*;
+    use mt_backend::NativeBackend;
+    use mt_services::LutPreviewParams;
+    use std::path::Path;
+
+    fn next_frame(player: &MpvPlaybackController, deadline: Instant) -> VideoFramePacket {
+        loop {
+            if let Some(frame) = player.mailbox.take_latest() {
+                assert!(frame.error.is_none(), "播放错误：{:?}", frame.error);
+                assert_eq!(frame.backend_label, "D3D11-GPU");
+                assert!(frame.fallback_reason.is_none());
+                assert!(frame.preview.is_some());
+                return frame;
+            }
+            assert!(!player.mailbox.is_stopped(), "播放线程意外退出");
+            assert!(Instant::now() < deadline, "等待 libmpv 帧超时");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    #[ignore = "需 MT_BACKEND_DLL、MT_MPV_DLL、MT_TEST_VIDEO、MT_TEST_CUBE 和 D3D11 GPU"]
+    fn real_mpv_lut_render_images_play_pause_seek_and_stop() {
+        let dll = std::env::var("MT_BACKEND_DLL").expect("MT_BACKEND_DLL");
+        let mpv = std::env::var("MT_MPV_DLL").expect("MT_MPV_DLL");
+        let video = std::env::var("MT_TEST_VIDEO").expect("MT_TEST_VIDEO");
+        let cube = std::env::var("MT_TEST_CUBE").expect("MT_TEST_CUBE");
+        let backend = NativeBackend::load_verified(Path::new(&dll)).expect("加载真实 DLL");
+        let service = Arc::new(LutSplitService::new(Arc::new(backend)));
+        assert!(service.probe_mpv(&mpv).expect("探测 libmpv"));
+        let lut = service.load_cube(&cube).expect("加载测试 LUT");
+        let mapped = service
+            .map_lut(&lut, &LutPreviewParams::default())
+            .expect("映射 LUT");
+        let mut player = MpvPlaybackController::start(
+            service,
+            mpv,
+            video,
+            1600,
+            900,
+            60_000,
+            60.0,
+            Some(Arc::new(mapped)),
+            None,
+        );
+        let deadline = Instant::now() + Duration::from_secs(25);
+        let first = next_frame(&player, deadline);
+        assert_eq!((first.width, first.height), (1600, 900));
+        assert!(!player.mailbox.is_playing());
+        let original = first.original.as_bytes(0).expect("原图像素");
+        let preview = first
+            .preview
+            .as_ref()
+            .expect("成片")
+            .as_bytes(0)
+            .expect("成片像素");
+        assert_eq!(original.len(), 1600 * 900 * 4);
+        assert_eq!(preview.len(), original.len());
+        assert!(original != preview, "LUT 应改变测试帧");
+
+        player.set_paused(false);
+        let start = Instant::now();
+        let mut received = 0;
+        let mut last_seq = first.seq;
+        let last = loop {
+            let frame = next_frame(&player, deadline);
+            assert!(frame.seq > last_seq);
+            last_seq = frame.seq;
+            received += 1;
+            if frame.position_ms >= first.position_ms + 2_000 {
+                break frame;
+            }
+        };
+        assert!(received > 1);
+        assert!(original != last.original.as_bytes(0).expect("播放后原图像素"));
+        eprintln!(
+            "{} {}x{} seq={}..{} received={} pos={}..{}ms elapsed={:.3}s",
+            last.backend_label,
+            last.width,
+            last.height,
+            first.seq,
+            last.seq,
+            received,
+            first.position_ms,
+            last.position_ms,
+            start.elapsed().as_secs_f64()
+        );
+
+        player.set_paused(true);
+        player.seek_ms(5_000);
+        let mut seek = next_frame(&player, deadline);
+        while seek.position_ms.abs_diff(5_000) > 100 {
+            seek = next_frame(&player, deadline);
+        }
+        assert!(!player.mailbox.is_playing());
+        player.stop();
+        assert!(player.mailbox.is_stopped());
+        eprintln!("paused seek={}ms stopped=true", seek.position_ms);
+    }
 }

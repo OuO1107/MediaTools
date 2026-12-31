@@ -613,8 +613,7 @@ impl Render for SorterPage {
             }))
             .child(
                 PageScaffold::new("素材整理")
-                    .subtitle("按扩展名或横竖屏朝向（容器头 / ffprobe / ONNX）极速归类，带清单报告与一键撤销")
-                    .badge(Badge::new("T9 五槽分类 · 可撤销", BadgeTone::Accent))
+                    .subtitle("按文件后缀或画面方向分类，先扫描预览，整理后可撤销")
                     .insets(PageId::Sorter.insets())
                     .actions([header_actions.into_any_element()])
                     .body(move |_: WidthClass| {
