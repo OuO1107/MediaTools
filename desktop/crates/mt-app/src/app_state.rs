@@ -14,6 +14,7 @@ use mt_ui::{
     DEFAULT_ACCENT_RGB, Scheme, SystemColors, Tokens, argb, format_hex_rgb, parse_hex_rgb, rgb_hex,
 };
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicIsize};
 use std::sync::{Arc, Mutex};
 
 pub const APP_VERSION: &str = "1.0.140-gpui-preview";
@@ -43,6 +44,9 @@ pub struct AppState {
     pub preferred_scheme: Scheme,
     pub accent_rgb: u32,
     pub install_in_progress: bool,
+    pub main_hwnd: Arc<AtomicIsize>,
+    pub tray_available: Arc<AtomicBool>,
+    pub force_exit: Arc<AtomicBool>,
     shell_handle: Option<WeakEntity<AppShell>>,
     pub recent_toasts: Arc<Mutex<Vec<ToastSpec>>>,
     pub last_nav_request: NavRequestSlot,
@@ -101,6 +105,9 @@ impl AppState {
             preferred_scheme: Scheme::Light,
             accent_rgb: DEFAULT_ACCENT_RGB,
             install_in_progress: false,
+            main_hwnd: Arc::new(AtomicIsize::new(0)),
+            tray_available: Arc::new(AtomicBool::new(false)),
+            force_exit: Arc::new(AtomicBool::new(false)),
             shell_handle: None,
             recent_toasts: Arc::new(Mutex::new(Vec::new())),
             last_nav_request: Arc::new(Mutex::new(None)),

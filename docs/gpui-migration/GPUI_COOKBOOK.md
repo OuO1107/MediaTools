@@ -192,9 +192,12 @@ if let Some(old) = page.previews.insert(path, next) {
 - 全局动作通过 `actions!(mt_app, [...])` 定义并在 `bind_shell_keys(cx)` 绑定到 `SHELL_KEY_CONTEXT`。
 - `AppShell::shortcuts_blocked` 统一检查命令面板输入框焦点以及当前页的 `StudioPage::blocks_shell_shortcuts(cx)`（例如照片拼版按住空格平移、拖拽中、弹出混合导入遮罩时返回 `true`），为真时所有全局 `Alt` / `Ctrl+K` 让路，仅保留 `Esc` 关闭浮层。
 
-#### 配方 J：播放器（待阶段 3a 分离 LUT 页落地补齐）
+#### 配方 J：播放器、D3D11 GPU 3D LUT 与单槽邮箱（阶段 3a `pages/split_lut/player.rs` + `mt-platform/src/d3d11_lut.rs`）
 
-- 待阶段 3a 接入 `libmpv` + `RenderImage` 位图通道与 D3D11 GPU LUT 后补充单槽信箱、缓冲归还与切页/关窗停止顺序。
+- **单槽覆写邮箱（`PlaybackMailbox`）**：后台独立 `std::thread` 持有 `libmpv` 会话（`player.mpv.*`），每帧 `mpv_wait` → `mpv_render` → `copy_mpv_frame` → `LutSplitService::render_frame(..., gpu_enabled: true)`（D3D11 Compute Shader 3D LUT，`Dispatch/CopyResource/Flush` 与 CPU 端原图预乘 BGRA 转换重叠执行），生成 `Arc<RenderImage>` 后直接覆写单槽 `Mutex<Option<VideoFramePacket>>`，绝不用无界队列堆积旧帧。
+- **UI 帧同步消费与显存归还**：界面侧不启定时器，只在有活播放器时走 `cx.on_next_frame(window, Self::poll_video_frame)` 取出最新槽位；每次替换 `original_image` / `preview_image` 前**必须**调用 `window.drop_image(old)` 释放 GPUI 纹理图集槽，避免 1080p60/4K30 连续播放时显存单调增长。
+- **严格遵循 D4 边界**：缺失 `libmpv-2.dll` 时，仅走 `lutcube.frame.extract` 抽首帧静图展示并挂「前往设置下载 libmpv」按钮，绝不回退 FFmpeg 视频播放。
+- **离页与关窗停机顺序**：`on_leave` 先发 `SetPaused(true)` 并停掉 `poll_loop_active`、释放 GPU 媒体纹理；切视频或销毁控制器时置 `stopped=true` + `cancel.cancel()` + `PlayerCmd::Stop` → `worker.join()` 保证 `player.close` 先于进程退出完成。
 
 ## 4. 坑
 

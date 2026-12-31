@@ -1,4 +1,5 @@
 use crate::app_state::{APP_VERSION, AppState};
+use crate::pages::asset_parser::ParserAccountModal;
 use crate::pages::{NavParam, PageId, StudioPage};
 use crate::shell::toast::{ToastSeverity, ToastSpec};
 use gpui_kit::{
@@ -136,6 +137,7 @@ pub struct SettingsPage {
     pub read_only_error: Option<String>,
     pub first_backup_path: Option<String>,
     pub has_parser_account: bool,
+    pub parser_account_modal: Entity<ParserAccountModal>,
     pub thumb_cache: ParserThumbCacheUsage,
     pub tools: Vec<ToolRuntimeStatus>,
     pub tool_downloads: HashMap<String, ToolDownloadState>,
@@ -339,12 +341,22 @@ impl SettingsPage {
             }),
         );
 
+        let parser_account_modal = cx.new(|cx| ParserAccountModal::new(window, cx));
+        subs.push(cx.observe(&parser_account_modal, |this, modal, cx| {
+            let saved = modal.read(cx).saved_email.is_some();
+            if this.has_parser_account != saved {
+                this.has_parser_account = saved;
+                cx.notify();
+            }
+        }));
+
         let mut page = Self {
             doc,
             active_section: SettingsSection::Update,
             read_only_error,
             first_backup_path,
             has_parser_account: has_account,
+            parser_account_modal,
             thumb_cache,
             tools: Vec::new(),
             tool_downloads: HashMap::new(),
@@ -1012,18 +1024,10 @@ impl SettingsPage {
         );
     }
 
-    pub fn manage_parser_account(&mut self, cx: &mut Context<Self>) {
-        AppState::toast(
-            ToastSpec::new(
-                if self.has_parser_account {
-                    "已检测到飞解析登录凭证（阶段 3b 媒体解析页开放账号管理弹窗）"
-                } else {
-                    "尚未登录飞解析账号（阶段 3b 媒体解析页开放扫码登录）"
-                },
-                ToastSeverity::Info,
-            ),
-            cx,
-        );
+    pub fn manage_parser_account(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let modal = self.parser_account_modal.clone();
+        modal.update(cx, |m, cx| m.open(window, cx));
+        cx.notify();
     }
 
     pub fn export_backup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1297,4 +1301,8 @@ impl StudioPage for SettingsPage {
     }
 
     fn on_leave(&mut self, _cx: &mut Context<Self>) {}
+
+    fn blocks_shell_shortcuts(&self, cx: &gpui_kit::App) -> bool {
+        self.parser_account_modal.read(cx).open
+    }
 }

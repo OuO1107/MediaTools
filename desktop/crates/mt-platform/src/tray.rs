@@ -69,13 +69,14 @@ mod win_impl {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-        DispatchMessageW, GetCursorPos, GetMessageW, IDI_APPLICATION, LoadIconW, MF_SEPARATOR,
+        DispatchMessageW, EnumWindows, GetClassNameW, GetCursorPos, GetMessageW,
+        GetWindowThreadProcessId, IDI_APPLICATION, IsWindowVisible, LoadIconW, MF_SEPARATOR,
         MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
         SW_HIDE, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindowAsync, TPM_BOTTOMALIGN,
         TPM_LEFTALIGN, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE,
         WM_COMMAND, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
     };
-    use windows::core::{GUID, HSTRING, PCWSTR};
+    use windows::core::{BOOL, GUID, HSTRING, PCWSTR};
 
     const WM_TRAY_ICON: u32 = WM_APP + 101;
     const CMD_SHOW: usize = 1001;
@@ -217,6 +218,46 @@ mod win_impl {
                 }
             }
         }
+    }
+
+    /// 查找当前进程的主可见顶层窗口 HWND（排除托盘隐藏消息窗口），供隐藏到托盘与恢复使用。
+    pub fn find_current_process_main_hwnd() -> isize {
+        struct SearchState {
+            pid: u32,
+            found: isize,
+        }
+        unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let st = unsafe { &mut *(lparam.0 as *mut SearchState) };
+            let mut pid = 0u32;
+            unsafe {
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            }
+            if pid != st.pid {
+                return BOOL(1);
+            }
+            if unsafe { !IsWindowVisible(hwnd).as_bool() } {
+                return BOOL(1);
+            }
+            let mut cls = [0u16; 128];
+            let len = unsafe { GetClassNameW(hwnd, &mut cls) } as usize;
+            let cls_name = String::from_utf16_lossy(&cls[..len]);
+            if cls_name == "MediaToolsGpuiTrayMsgWnd" {
+                return BOOL(1);
+            }
+            st.found = hwnd.0 as isize;
+            BOOL(0)
+        }
+        let mut st = SearchState {
+            pid: std::process::id(),
+            found: 0,
+        };
+        unsafe {
+            let _ = EnumWindows(
+                Some(enum_proc),
+                LPARAM(&mut st as *mut SearchState as isize),
+            );
+        }
+        st.found
     }
 
     /// 隐藏主窗口到托盘并轻度修剪工作集（绕开 GPUI `cx.hide()` 在 Windows 下的空实现）。
@@ -485,7 +526,8 @@ mod win_impl {
 
 #[cfg(windows)]
 pub use win_impl::{
-    SingleInstanceGuard, TrayController, hide_window_to_tray, show_window_from_tray,
+    SingleInstanceGuard, TrayController, find_current_process_main_hwnd, hide_window_to_tray,
+    show_window_from_tray,
 };
 
 #[cfg(not(windows))]
@@ -511,6 +553,10 @@ impl TrayController {
     pub fn is_available(&self) -> bool {
         false
     }
+}
+#[cfg(not(windows))]
+pub fn find_current_process_main_hwnd() -> isize {
+    0
 }
 #[cfg(not(windows))]
 pub fn hide_window_to_tray(_: isize) {}

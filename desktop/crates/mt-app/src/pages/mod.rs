@@ -1,20 +1,32 @@
+pub mod asset_parser;
+pub mod boss_key;
 pub mod format_convert;
+pub mod home;
+pub mod ingest;
 pub mod photo_layout;
 pub mod settings;
+pub mod sorter;
+pub mod split_lut;
+pub mod timeline;
+pub mod watermark;
 
+pub use asset_parser::AssetParserPage;
+pub use boss_key::BossKeyPage;
 pub use format_convert::FormatConvertPage;
+pub use home::HomePage;
+pub use ingest::IngestPage;
 pub use photo_layout::PhotoLayoutPage;
 pub use settings::SettingsPage;
+pub use sorter::SorterPage;
+pub use split_lut::SplitLutPage;
+pub use timeline::TimelinePage;
+pub use watermark::WatermarkPage;
 
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement as _, Render, SharedString,
+    Window,
 };
-use mt_ui::{
-    ActiveTokens as _, Badge, BadgeTone, Card, EmptyState, Icon, PageInsetSpec, PageScaffold,
-    font_size, layout,
-};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use mt_ui::{Icon, PageInsetSpec, layout};
 
 /// 页面导航附带参数（如从首页或格式转换页直达设置页外部工具区，或跨页带入路径/批量拖入文件）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -240,149 +252,115 @@ pub trait StudioPage: Render {
 /// 外壳页面槽位：首次打开按页面类型懒创建并长驻，切页不重建实体。
 #[derive(Clone)]
 pub enum PageSlot {
+    Home(Entity<HomePage>),
+    Ingest(Entity<IngestPage>),
+    Sorter(Entity<SorterPage>),
+    Timeline(Entity<TimelinePage>),
+    SplitLut(Entity<SplitLutPage>),
+    Watermark(Entity<WatermarkPage>),
+    BossKey(Entity<BossKeyPage>),
     FormatConvert(Entity<FormatConvertPage>),
     Settings(Entity<SettingsPage>),
     PhotoLayout(Entity<PhotoLayoutPage>),
-    Placeholder(Entity<PlaceholderPage>),
+    AssetParser(Entity<AssetParserPage>),
 }
 
 impl PageSlot {
     pub fn create(page: PageId, window: &mut Window, cx: &mut App) -> Self {
         match page {
+            PageId::Home => Self::Home(cx.new(|cx| HomePage::new(window, cx))),
+            PageId::Ingest => Self::Ingest(cx.new(|cx| IngestPage::new(window, cx))),
+            PageId::Sorter => Self::Sorter(cx.new(|cx| SorterPage::new(window, cx))),
+            PageId::Timeline => Self::Timeline(cx.new(|cx| TimelinePage::new(window, cx))),
+            PageId::Lut => Self::SplitLut(cx.new(|cx| SplitLutPage::new(window, cx))),
+            PageId::Watermark => Self::Watermark(cx.new(|cx| WatermarkPage::new(window, cx))),
+            PageId::BossKey => Self::BossKey(cx.new(|cx| BossKeyPage::new(window, cx))),
             PageId::FormatConvert => {
                 Self::FormatConvert(cx.new(|cx| FormatConvertPage::new(window, cx)))
             }
             PageId::Settings => Self::Settings(cx.new(|cx| SettingsPage::new(window, cx))),
             PageId::PhotoLayout => Self::PhotoLayout(cx.new(|cx| PhotoLayoutPage::new(window, cx))),
-            other => Self::Placeholder(cx.new(|_| PlaceholderPage::new(other))),
+            PageId::AssetParser => Self::AssetParser(cx.new(|cx| AssetParserPage::new(window, cx))),
         }
     }
 
     pub fn on_enter(&self, param: Option<NavParam>, window: &mut Window, cx: &mut App) {
         match self {
+            Self::Home(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
+            Self::Ingest(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
+            Self::Sorter(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
+            Self::Timeline(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
+            Self::SplitLut(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
+            Self::Watermark(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
+            Self::BossKey(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
             Self::FormatConvert(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
             Self::Settings(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
             Self::PhotoLayout(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
-            Self::Placeholder(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
+            Self::AssetParser(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
         }
     }
 
     pub fn on_leave(&self, cx: &mut App) {
         match self {
+            Self::Home(e) => e.update(cx, |p, cx| p.on_leave(cx)),
+            Self::Ingest(e) => e.update(cx, |p, cx| p.on_leave(cx)),
+            Self::Sorter(e) => e.update(cx, |p, cx| p.on_leave(cx)),
+            Self::Timeline(e) => e.update(cx, |p, cx| p.on_leave(cx)),
+            Self::SplitLut(e) => e.update(cx, |p, cx| p.on_leave(cx)),
+            Self::Watermark(e) => e.update(cx, |p, cx| p.on_leave(cx)),
+            Self::BossKey(e) => e.update(cx, |p, cx| p.on_leave(cx)),
             Self::FormatConvert(e) => e.update(cx, |p, cx| p.on_leave(cx)),
             Self::Settings(e) => e.update(cx, |p, cx| p.on_leave(cx)),
             Self::PhotoLayout(e) => e.update(cx, |p, cx| p.on_leave(cx)),
-            Self::Placeholder(e) => e.update(cx, |p, cx| p.on_leave(cx)),
+            Self::AssetParser(e) => e.update(cx, |p, cx| p.on_leave(cx)),
         }
     }
 
     pub fn blocks_shell_shortcuts(&self, cx: &App) -> bool {
         match self {
+            Self::Home(e) => e.read(cx).blocks_shell_shortcuts(cx),
+            Self::Ingest(e) => e.read(cx).blocks_shell_shortcuts(cx),
+            Self::Sorter(e) => e.read(cx).blocks_shell_shortcuts(cx),
+            Self::Timeline(e) => e.read(cx).blocks_shell_shortcuts(cx),
+            Self::SplitLut(e) => e.read(cx).blocks_shell_shortcuts(cx),
+            Self::Watermark(e) => e.read(cx).blocks_shell_shortcuts(cx),
+            Self::BossKey(e) => e.read(cx).blocks_shell_shortcuts(cx),
             Self::FormatConvert(e) => e.read(cx).blocks_shell_shortcuts(cx),
             Self::Settings(e) => e.read(cx).blocks_shell_shortcuts(cx),
             Self::PhotoLayout(e) => e.read(cx).blocks_shell_shortcuts(cx),
-            Self::Placeholder(e) => e.read(cx).blocks_shell_shortcuts(cx),
+            Self::AssetParser(e) => e.read(cx).blocks_shell_shortcuts(cx),
         }
     }
 
     pub fn entity_id(&self) -> gpui_kit::EntityId {
         match self {
+            Self::Home(e) => e.entity_id(),
+            Self::Ingest(e) => e.entity_id(),
+            Self::Sorter(e) => e.entity_id(),
+            Self::Timeline(e) => e.entity_id(),
+            Self::SplitLut(e) => e.entity_id(),
+            Self::Watermark(e) => e.entity_id(),
+            Self::BossKey(e) => e.entity_id(),
             Self::FormatConvert(e) => e.entity_id(),
             Self::Settings(e) => e.entity_id(),
             Self::PhotoLayout(e) => e.entity_id(),
-            Self::Placeholder(e) => e.entity_id(),
-        }
-    }
-
-    pub fn placeholder(&self) -> Option<Entity<PlaceholderPage>> {
-        match self {
-            Self::Placeholder(e) => Some(e.clone()),
-            _ => None,
+            Self::AssetParser(e) => e.entity_id(),
         }
     }
 
     pub fn into_any_element(self) -> AnyElement {
         match self {
+            Self::Home(e) => e.into_any_element(),
+            Self::Ingest(e) => e.into_any_element(),
+            Self::Sorter(e) => e.into_any_element(),
+            Self::Timeline(e) => e.into_any_element(),
+            Self::SplitLut(e) => e.into_any_element(),
+            Self::Watermark(e) => e.into_any_element(),
+            Self::BossKey(e) => e.into_any_element(),
             Self::FormatConvert(e) => e.into_any_element(),
             Self::Settings(e) => e.into_any_element(),
             Self::PhotoLayout(e) => e.into_any_element(),
-            Self::Placeholder(e) => e.into_any_element(),
+            Self::AssetParser(e) => e.into_any_element(),
         }
-    }
-}
-
-static NEXT_INSTANCE_ID: AtomicUsize = AtomicUsize::new(1);
-
-/// 尚未迁移页面的占位视图（记录实例编号与进入次数，验证切页不重建实体）。
-pub struct PlaceholderPage {
-    page: PageId,
-    instance_id: usize,
-    enter_count: usize,
-}
-
-impl PlaceholderPage {
-    pub fn new(page: PageId) -> Self {
-        Self {
-            page,
-            instance_id: NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed),
-            enter_count: 1,
-        }
-    }
-
-    pub fn instance_id(&self) -> usize {
-        self.instance_id
-    }
-
-    pub fn enter_count(&self) -> usize {
-        self.enter_count
-    }
-}
-
-impl StudioPage for PlaceholderPage {
-    fn on_enter(&mut self, _param: Option<NavParam>, _window: &mut Window, cx: &mut Context<Self>) {
-        self.enter_count += 1;
-        cx.notify();
-    }
-}
-
-impl Render for PlaceholderPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tokens = *cx.tokens();
-        let page = self.page;
-        let instance_id = self.instance_id;
-        let enter_count = self.enter_count;
-
-        PageScaffold::new(page.title())
-            .subtitle(format!(
-                "快捷键 {} · 实体 #{}（进入 {} 次）",
-                page.shortcut_label(),
-                instance_id,
-                enter_count
-            ))
-            .badge(Badge::new("尚未迁移", BadgeTone::Neutral))
-            .insets(page.insets())
-            .body(move |_| {
-                Card::new().child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(8.0))
-                        .child(EmptyState::new(
-                            page.icon(),
-                            format!("{} — 尚未迁移", page.title()),
-                            "当前处于阶段 2 样板页验证，其余页面将在阶段 3 按图纸接入。",
-                        ))
-                        .child(
-                            div()
-                                .text_size(px(font_size::CAPTION))
-                                .text_color(tokens.text.tertiary)
-                                .child(format!(
-                                    "PageId::{} / AutomationId={}",
-                                    page.key(),
-                                    page.automation_id()
-                                )),
-                        ),
-                )
-            })
     }
 }

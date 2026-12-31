@@ -46,10 +46,9 @@ async fn dock_and_sidebar_navigate_all_11_pages_without_recreating_entities(
 
         let home_instance = shell
             .read(cx)
-            .page_entity(PageId::Home)
+            .page_slot(PageId::Home)
             .expect("home exists")
-            .read(cx)
-            .instance_id();
+            .entity_id();
 
         // 通过顶栏坞访问前 10 个页面
         for &page in &DOCK_ORDER {
@@ -75,10 +74,9 @@ async fn dock_and_sidebar_navigate_all_11_pages_without_recreating_entities(
         // 切走再回到首页，实体编号保持不变，证明没有重建页面实体
         let home_instance_after = shell
             .read(cx)
-            .page_entity(PageId::Home)
+            .page_slot(PageId::Home)
             .expect("home exists")
-            .read(cx)
-            .instance_id();
+            .entity_id();
         assert_eq!(home_instance, home_instance_after);
     })
     .unwrap();

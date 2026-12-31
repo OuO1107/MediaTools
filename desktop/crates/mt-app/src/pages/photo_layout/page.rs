@@ -1009,9 +1009,20 @@ impl Focusable for PhotoLayoutPage {
 }
 
 impl StudioPage for PhotoLayoutPage {
-    fn on_enter(&mut self, _param: Option<NavParam>, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_enter(&mut self, param: Option<NavParam>, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus_handle, cx);
         self.schedule_preview_decoding(window, cx);
+        if let Some(p) = param {
+            match p {
+                NavParam::Paths(paths) if !paths.is_empty() => {
+                    self.import_paths(paths, window, cx);
+                }
+                NavParam::Path(path) => {
+                    self.import_paths(vec![PathBuf::from(path.as_ref())], window, cx);
+                }
+                _ => {}
+            }
+        }
     }
 
     fn on_leave(&mut self, _cx: &mut Context<Self>) {

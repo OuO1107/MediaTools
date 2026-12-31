@@ -156,8 +156,8 @@ impl Render for SettingsPage {
                         },
                     )
                     .compact()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.manage_parser_account(cx);
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.manage_parser_account(window, cx);
                     })),
                 )
                 .note(if self.has_parser_account {
@@ -1132,11 +1132,14 @@ impl Render for SettingsPage {
                     .child(wrap_section(SettingsSection::About, about_section)),
             );
 
+        let parser_modal = self.parser_account_modal.clone();
         div()
             .id("SettingsPage")
             .test_support()
             .accessibility_id("SettingsPage")
+            .relative()
             .w_full()
+            .min_h_full()
             .child(
                 PageScaffold::new("设置")
                     .subtitle("应用更新、外观主题、外部工具与工作区偏好")
@@ -1152,5 +1155,6 @@ impl Render for SettingsPage {
                             .child(content_col)
                     }),
             )
+            .child(parser_modal)
     }
 }

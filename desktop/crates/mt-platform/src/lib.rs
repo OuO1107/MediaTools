@@ -29,8 +29,8 @@ pub use shell_ops::{FakeShellOps, ShellOps};
 pub use startup::{FakeStartupManager, StartupManager};
 pub use tray::{
     SingleInstanceGuard, SingleInstanceStatus, TrayCommand, TrayController,
-    exit_for_install_event_name, hide_window_to_tray, show_window_from_tray,
-    stable_tray_guid_bytes,
+    exit_for_install_event_name, find_current_process_main_hwnd, hide_window_to_tray,
+    show_window_from_tray, stable_tray_guid_bytes,
 };
 
 #[cfg(windows)]

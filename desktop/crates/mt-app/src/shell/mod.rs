@@ -7,7 +7,7 @@ pub mod toast;
 
 use crate::app_state::AppState;
 use crate::commands::*;
-use crate::pages::{NavParam, PageId, PageSlot, PlaceholderPage};
+use crate::pages::{NavParam, PageId, PageSlot};
 use crate::shell::palette::{render_command_palette, render_shortcuts_overlay};
 use crate::shell::shortcuts::{SHELL_KEY_CONTEXT, page_for_shortcut_index};
 use crate::shell::sidebar::render_sidebar;
@@ -55,6 +55,7 @@ impl AppShell {
 
         let mut pages = HashMap::new();
         let first = PageSlot::create(initial_page, window, cx);
+        first.on_enter(None, window, cx);
         pages.insert(initial_page, first);
 
         let palette_input = cx.new(|cx| InputState::new(window, cx).placeholder("搜索页面或命令…"));
@@ -105,10 +106,25 @@ impl AppShell {
             if already_closing {
                 return false;
             }
+            let (minimize_to_tray, tray_ready, force_exit, hwnd) = {
+                let s = cx.global::<AppState>();
+                (
+                    s.settings.snapshot().minimize_to_tray_on_close(),
+                    s.tray_available.load(std::sync::atomic::Ordering::Acquire),
+                    s.force_exit.load(std::sync::atomic::Ordering::Acquire),
+                    s.main_hwnd.load(std::sync::atomic::Ordering::Acquire),
+                )
+            };
+            if minimize_to_tray && tray_ready && !force_exit && hwnd != 0 {
+                mt_platform::hide_window_to_tray(hwnd);
+                return false;
+            }
             let hub = cx.global::<AppState>().task_hub.clone();
+            let timeline = cx.global::<AppState>().timeline.clone();
             let has_tasks = !hub.snapshot().is_empty();
             shell.update(cx, |s, _| s.closing = true);
             let drain = hub.stop();
+            timeline.shutdown_decrypt_worker();
             if !has_tasks {
                 cx.quit();
                 return true;
@@ -158,10 +174,6 @@ impl AppShell {
         &self.cached_tasks
     }
 
-    pub fn page_entity(&self, page: PageId) -> Option<Entity<PlaceholderPage>> {
-        self.pages.get(&page).and_then(PageSlot::placeholder)
-    }
-
     pub fn page_slot(&self, page: PageId) -> Option<&PageSlot> {
         self.pages.get(&page)
     }
@@ -169,6 +181,32 @@ impl AppShell {
     pub fn sync_tasks_now(&mut self, cx: &mut Context<Self>) {
         self.cached_tasks = cx.global::<AppState>().task_hub.snapshot();
         cx.notify();
+    }
+
+    /// 托盘「退出」或安装器 `ExitForInstall` 触发的强制优雅退出（绕过关闭到托盘）。
+    pub fn begin_graceful_exit(&mut self, cx: &mut Context<Self>) {
+        if self.closing {
+            return;
+        }
+        self.closing = true;
+        let (hub, timeline) = {
+            let s = cx.global::<AppState>();
+            s.force_exit
+                .store(true, std::sync::atomic::Ordering::Release);
+            (s.task_hub.clone(), s.timeline.clone())
+        };
+        let has_tasks = !hub.snapshot().is_empty();
+        let drain = hub.stop();
+        timeline.shutdown_decrypt_worker();
+        if !has_tasks {
+            cx.quit();
+            return;
+        }
+        cx.spawn(async move |_, cx| {
+            drain.await;
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
     }
 
     pub fn navigate(
