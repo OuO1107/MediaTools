@@ -26,13 +26,14 @@
 
 解压目录隔离冒烟首轮共 49 项检查，47 通过、2 失败。窗口启动/干净关闭/非空截图、配置备份、D2/DecryptWorker CLI 入口、BossKeyAgent 文件、FFmpeg/ffprobe 8.0.1、MCP 初始化与 9 工具目录、AI 访问开关、FLAC 转换、拼版 JPG、LUT 检查/导出、水印 PNG、时间线发现/转换、无效 URL 拒绝、排序 dry-run 和未知配置字段保留均通过。`sort_media(dryRun=false)` 创建清单失败，随后 `undo_sort` 返回 `NO_SORT_RECORD`。错误解码为隔离模式只允许整理固定 `TestRoot/SorterInput`，首轮夹具把排序输入放在其兄弟目录，触发了现有隔离保护。
 
-随后两次调用都在业务检查开始前退出，分别因冒烟脚本不能复用已有 `logs/` 目录，以及已有隔离配置目录导致 `FileExistsError`。冒烟夹具与日志路径已在本地忽略的 `desktop/target/gpui-preview-smoke.py` 修正，但同一验证已达到 3 次上限，未再运行。因而包内真实排序落盘与撤销仍未完成解压版实测。首轮原始日志和截图归档在 `phase4/smoke/attempt-1-fixture-location/attempt-1-failed/`。真实服务的 `real_sorter_roundtrip` 独立通过不能替代这项包内验证。
+随后两次调用都在业务检查开始前退出，分别因冒烟脚本不能复用已有 `logs/` 目录，以及已有隔离配置目录导致 `FileExistsError`。冒烟夹具与日志路径已在本地忽略的 `desktop/target/gpui-preview-smoke.py` 修正，但同一验证已达到 3 次上限，未再运行。首轮原始日志和截图归档在 `phase4/smoke/attempt-1-fixture-location/attempt-1-failed/`。
+
+阶段 4 提交后补验：王姐在真实桌面会话清空隔离目录复跑仍为 47/49，失败仍是 `sort manifest` 与 `undo via shared settings`。根因定位为夹具与程序口径不一致：`rust/lut-backend/src/operations/sortstate/paths.rs` 第 66–75 行要求隔离模式下 `MEDIATOOLS_SORTER_STATE` 必须通过第 26–33 行 `is_valid_override` 校验（绝对路径且末段目录名必须为 `sorter-state`），而 `desktop/target/gpui-preview-smoke.py` 第 11 行把该变量设为 `isolated/sorter`，于是创建整理清单时被隔离护栏拒绝，随后 `undo_sort` 返回 `NO_SORT_RECORD`。仅修正夹具该行指向 `isolated/sorter-state`，未改产品代码；在可交互桌面会话经计划任务重跑解压版冒烟，49 项检查全部通过，`smoke.jsonl` 末行 `errors=[]`、`exit_code=0`，排序落盘 1 项并撤销恢复原件（SHA-256 一致）。通过日志归档在 `phase4/smoke/attempt-2-passed/`。真实服务 `real_sorter_roundtrip` 独立通过作为旁证。
 
 ## 遗留与未验
 
 ### 硬门禁
 
-- 解压版 `sort_media(dryRun=false)` 到 `undo_sort` 的端到端尚无通过证据。首轮失败是冒烟夹具路径触发隔离保护，后续两次未进入业务检查，按重试上限停止。最终验收前需要修复/重建独立隔离目录后重新完成该包内路径。
 - 双物理屏跨屏拖动与不同 DPI 切换仍是正式切换前硬门禁，真机验收安排见下节。
 
 ### 真机必验
@@ -49,4 +50,4 @@
 
 ## 最终状态
 
-代码构建、CI、预览包打包和 621 项干净目录解包哈希验证通过。阶段 3 W1/W3/W4 修复和 Rotate 真实服务回归通过。包内排序落盘/撤销仍为未验硬门禁，不能将本报告视为完整预览包验收结论；物理屏、主观音画和真实提权事项按真机清单交主人后续在办公室验。
+代码构建、CI、预览包打包和 621 项干净目录解包哈希验证通过。阶段 3 W1/W3/W4 修复和 Rotate 真实服务回归通过。解压版冒烟补验 49/49 通过，包内排序落盘与撤销链路已实测；物理屏、主观音画和真实提权事项按真机清单交主人后续在办公室验。
