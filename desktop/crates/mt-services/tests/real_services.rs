@@ -1,0 +1,251 @@
+#![allow(unsafe_code)]
+//! 阶段 2 服务层真实 DLL 端到端集成测试（默认 `#[ignore]`，设置 `MT_BACKEND_DLL` 后运行）。
+//! 测试素材严格限定于 `D:\muse\perf-test-lib`，不触碰用户个人原片或真实 AppData。
+
+use mt_backend::{CancelToken, NativeBackend};
+use mt_contract::format::FormatMediaCategory;
+use mt_contract::photo_layout::{LayoutExportSettings, LayoutMode, LayoutModeState};
+use mt_platform::PlatformBundle;
+use mt_services::{
+    ExportOutcome, FormatConvertService, PhotoLayoutService, QueueRunEvent, QueueRunItemInput,
+    SettingsService, split_by_orientation,
+};
+use serde_json::json;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+fn load_real_backend() -> Arc<NativeBackend> {
+    let dll = std::env::var("MT_BACKEND_DLL").unwrap_or_else(|_| {
+        r"D:\muse\MediaTools-gpui-skeleton\backend\rust_lut_backend.dll".into()
+    });
+    // SAFETY: 指向当前版本已验证的 rust_lut_backend.dll（ABI=2）。
+    let backend = unsafe { NativeBackend::load(Path::new(&dll)) }
+        .expect("加载真实 rust_lut_backend.dll 失败");
+    Arc::new(backend)
+}
+
+fn fresh_temp_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("mt-services-{tag}-{}", uuid::Uuid::new_v4()));
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+#[test]
+#[ignore = "需真实 rust_lut_backend.dll 与测试素材库，运行：cargo test -p mt-services --test real_services -- --ignored"]
+fn real_settings_service_preserves_unknown_fields_and_roundtrips_backup() {
+    let backend = load_real_backend();
+    let root = fresh_temp_dir("settings");
+    let platform = PlatformBundle::fake(root.clone());
+    let settings_path = platform.paths.settings_file.clone();
+    std::fs::create_dir_all(settings_path.parent().expect("parent")).expect("mkdir");
+    std::fs::write(
+        &settings_path,
+        r#"{"Version":1,"ThemeMode":"Dark","FutureUnknownKey":{"keep":42}}"#,
+    )
+    .expect("seed settings");
+
+    let svc = SettingsService::new(backend, platform);
+    let mut loaded = svc.load_on_startup();
+    assert_eq!(loaded.theme_mode(), "Dark");
+    assert_eq!(loaded.raw()["FutureUnknownKey"]["keep"], json!(42));
+    assert!(
+        svc.first_launch_backup_path().is_some(),
+        "首次启动必须自动备份旧设置"
+    );
+
+    loaded.set_theme_mode("Light");
+    let updated = svc.commit(loaded).expect("commit");
+    assert_eq!(updated.theme_mode(), "Light");
+    assert_eq!(
+        updated.raw()["FutureUnknownKey"]["keep"],
+        json!(42),
+        "写入设置不得丢弃未知字段"
+    );
+
+    let tpl = svc
+        .validate_ingest_template(r"D:\MediaIngest", "{年份}年/{月份}月/{日期}_{项目}")
+        .expect("validate_ingest_template");
+    assert!(!tpl.is_empty());
+    let folder = svc
+        .validate_folder_name("横屏视频")
+        .expect("validate_folder_name");
+    assert_eq!(folder, "横屏视频");
+
+    let backup_file = root.join("exported-backup.json");
+    let exp = svc
+        .export_backup(&backup_file, "1.0.140-gpui-test")
+        .expect("export_backup");
+    assert!(Path::new(&exp.output_path).is_file());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+#[ignore = "需真实 rust_lut_backend.dll 与 D:\\muse\\perf-test-lib 素材"]
+fn real_format_convert_service_converts_wav_and_persists_history() {
+    let wav = Path::new(r"D:\muse\perf-test-lib\_perf\rust-svc-20261230\input\wave-test.wav");
+    let ffmpeg = Path::new(r"D:\muse\perf-test-lib\Tools\ffmpeg.exe");
+    let ffprobe = Path::new(r"D:\muse\perf-test-lib\Tools\ffprobe.exe");
+    assert!(wav.is_file(), "缺少测试音频 {}", wav.display());
+    assert!(ffmpeg.is_file(), "缺少测试 ffmpeg {}", ffmpeg.display());
+
+    let backend = load_real_backend();
+    let root = fresh_temp_dir("fmt");
+    let out_dir = root.join("out");
+    std::fs::create_dir_all(&out_dir).expect("mkdir out");
+
+    let svc = FormatConvertService::new(backend);
+    let targets = svc.targets_for_category(FormatMediaCategory::Audio);
+    let flac = targets
+        .into_iter()
+        .find(|t| t.extension.eq_ignore_ascii_case(".flac"))
+        .expect("音频目标应包含 .flac");
+
+    let stream_info = svc.probe_stream(
+        wav.to_string_lossy().as_ref(),
+        ffprobe.to_string_lossy().as_ref(),
+        CancelToken::new(),
+    );
+
+    let events = Arc::new(Mutex::new(Vec::<String>::new()));
+    let ev_sink = events.clone();
+    let history_items = Arc::new(Mutex::new(Vec::new()));
+    let hist_sink = history_items.clone();
+
+    let summary = svc.run_batch(
+        vec![QueueRunItemInput {
+            item_id: "wav-1".into(),
+            source_path: wav.to_string_lossy().into_owned(),
+            file_name: "wave-test.wav".into(),
+            category: FormatMediaCategory::Audio,
+            source_badge: "WAV".into(),
+            target: flac,
+            stream_info,
+            cancel: CancelToken::new(),
+        }],
+        Some(out_dir.to_string_lossy().as_ref()),
+        ffmpeg.to_string_lossy().as_ref(),
+        ffprobe.to_string_lossy().as_ref(),
+        None,
+        CancelToken::new(),
+        &move |ev| match ev {
+            QueueRunEvent::ItemStarted { item_id } => {
+                if let Ok(mut g) = ev_sink.lock() {
+                    g.push(format!("start:{item_id}"));
+                }
+            }
+            QueueRunEvent::ItemProgress { .. } => {}
+            QueueRunEvent::ItemFinished {
+                item_id,
+                history_entry,
+                ..
+            } => {
+                if let Ok(mut g) = ev_sink.lock() {
+                    g.push(format!("finish:{item_id}"));
+                }
+                if let Some(entry) = history_entry
+                    && let Ok(mut h) = hist_sink.lock()
+                {
+                    h.push(*entry);
+                }
+            }
+        },
+    );
+
+    assert_eq!(summary.succeeded, 1, "真实 WAV -> FLAC 应成功");
+    assert_eq!(summary.failed, 0);
+    assert_eq!(summary.output_paths.len(), 1);
+    assert!(Path::new(&summary.output_paths[0]).is_file());
+
+    let hist_entries = history_items.lock().expect("lock").clone();
+    assert_eq!(hist_entries.len(), 1);
+    let hist_file = root.join("history.json").to_string_lossy().into_owned();
+    let candidates = vec![hist_file.clone()];
+    let saved = svc
+        .save_history(&candidates, &hist_entries)
+        .expect("save_history");
+    assert_eq!(saved.as_deref(), Some(hist_file.as_str()));
+    let reloaded = svc.load_history(&candidates);
+    assert_eq!(reloaded.len(), 1);
+    assert_eq!(reloaded[0].category, FormatMediaCategory::Audio);
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+#[ignore = "需真实 rust_lut_backend.dll 与 D:\\muse\\perf-test-lib\\SorterInput\\images\\photos"]
+fn real_photo_layout_service_probes_computes_and_exports() {
+    let photos_dir = Path::new(r"D:\muse\perf-test-lib\SorterInput\images\design\renders");
+    assert!(photos_dir.is_dir(), "缺少测试图库 {}", photos_dir.display());
+    let mut sample_paths: Vec<String> = std::fs::read_dir(photos_dir)
+        .expect("read_dir")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .take(3)
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    sample_paths.sort();
+    assert!(sample_paths.len() >= 2, "测试照片不足 2 张");
+
+    let backend = load_real_backend();
+    let root = fresh_temp_dir("layout");
+    let out_dir = root.join("export");
+    std::fs::create_dir_all(&out_dir).expect("mkdir export");
+
+    let svc = PhotoLayoutService::new(backend);
+    let probed = svc
+        .import_and_probe(&sample_paths, &[])
+        .expect("import_and_probe");
+    assert_eq!(probed.len(), sample_paths.len());
+
+    let (mut landscape, mut portrait) = split_by_orientation(probed);
+    let layout = LayoutModeState {
+        mode: LayoutMode::Grid.as_i32(),
+        gap: 12,
+        rows: 0,
+        columns: 2,
+        portrait: false,
+    };
+    if !landscape.is_empty() {
+        let bounds = svc.compute_layout(&mut landscape, &layout, 1200);
+        assert!(bounds.width > 0.0 && bounds.height > 0.0);
+    }
+    if !portrait.is_empty() {
+        let bounds = svc.compute_layout(&mut portrait, &layout, 1200);
+        assert!(bounds.width > 0.0 && bounds.height > 0.0);
+    }
+
+    let settings = LayoutExportSettings {
+        output_directory: out_dir.to_string_lossy().into_owned(),
+        output_width: 1200,
+        format: 0, // JPEG
+        maximum_file_size_megabytes: 5.0,
+        ppi: 300,
+        ..Default::default()
+    };
+
+    let outcome = svc.export_all(
+        &landscape,
+        &portrait,
+        &layout,
+        &settings,
+        None,
+        CancelToken::new(),
+    );
+    match outcome {
+        ExportOutcome::Done {
+            generated,
+            total_bytes,
+        } => {
+            assert!(!generated.is_empty());
+            assert!(total_bytes > 1024);
+            for path in &generated {
+                assert!(Path::new(path).is_file(), "导出文件不存在：{path}");
+            }
+        }
+        other => panic!("期望导出成功，实际：{other:?}"),
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
