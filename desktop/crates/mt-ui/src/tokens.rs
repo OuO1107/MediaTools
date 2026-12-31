@@ -3,6 +3,86 @@ use gpui_kit::{Background, Hsla, linear_color_stop, linear_gradient, rgba};
 /// 默认强调色回落值（DESIGN.md / FOUNDATION §3.2）。
 pub const DEFAULT_ACCENT_RGB: u32 = 0x0067C0;
 
+/// 预设色块定义（所有十六进制字面量统一收口在 `tokens.rs`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ColorPreset {
+    pub name: &'static str,
+    pub hex: &'static str,
+    pub rgb: u32,
+}
+
+/// 设置页强调色 6 个预设（对齐 `SettingsPage.xaml`）。
+pub const ACCENT_PRESETS: [ColorPreset; 6] = [
+    ColorPreset {
+        name: "默认蓝",
+        hex: "#0078D4",
+        rgb: 0x0078D4,
+    },
+    ColorPreset {
+        name: "翡翠绿",
+        hex: "#0F7B6C",
+        rgb: 0x0F7B6C,
+    },
+    ColorPreset {
+        name: "活力橙",
+        hex: "#FF6B35",
+        rgb: 0xFF6B35,
+    },
+    ColorPreset {
+        name: "紫罗兰",
+        hex: "#8B5CF6",
+        rgb: 0x8B5CF6,
+    },
+    ColorPreset {
+        name: "玫瑰红",
+        hex: "#E11D48",
+        rgb: 0xE11D48,
+    },
+    ColorPreset {
+        name: "琥珀黄",
+        hex: "#EAB308",
+        rgb: 0xEAB308,
+    },
+];
+
+/// 照片拼图画布背景 4 个快捷预设色。
+pub const CANVAS_BG_PRESETS: [ColorPreset; 4] = [
+    ColorPreset {
+        name: "纯白",
+        hex: "#FFFFFF",
+        rgb: 0xFFFFFF,
+    },
+    ColorPreset {
+        name: "纯黑",
+        hex: "#000000",
+        rgb: 0x000000,
+    },
+    ColorPreset {
+        name: "浅灰",
+        hex: "#F3F4F6",
+        rgb: 0xF3F4F6,
+    },
+    ColorPreset {
+        name: "暗炭",
+        hex: "#18181B",
+        rgb: 0x18181B,
+    },
+];
+
+/// 解析 `#RRGGBB` 或 `RRGGBB` 十六进制颜色字符串为 24 位 RGB 整数。
+pub fn parse_hex_rgb(raw: &str) -> Option<u32> {
+    let s = raw.trim().trim_start_matches('#');
+    if s.len() != 6 || !s.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(s, 16).ok()
+}
+
+/// 将 24 位 RGB 转为规范 `#RRGGBB` 大写字符串。
+pub fn format_hex_rgb(rgb24: u32) -> String {
+    format!("#{:06X}", rgb24 & 0x00FF_FFFF)
+}
+
 /// 唯一允许将 `#AARRGGBB` 转为 GPUI `Hsla` 的入口（GPUI `rgba()` 接收 `0xRRGGBBAA`）。
 pub fn argb(value: u32) -> Hsla {
     let a = (value >> 24) & 0xFF;

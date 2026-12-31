@@ -8,11 +8,12 @@ use gpui_kit::{
     px, size,
 };
 use mt_ui::{
-    ActiveTokens as _, Badge, BadgeTone, Button, Card, Checkbox, ConfirmSpec, DEFAULT_ACCENT_RGB,
-    Disclosure, EmptyState, Icon, IconButton, IndexPath, InlineNotice, InputState, NoticeSeverity,
-    PRESS_OFFSET, PageScaffold, ProgressLine, Scheme, SearchableVec, Segmented, Select,
-    SelectState, SettingRow, Switch, SystemColors, TextField, Tokens, confirm,
-    perceived_brightness_255, rgb_hex,
+    ACCENT_PRESETS, ActiveTokens as _, Badge, BadgeTone, Button, CanvasSurface, CanvasViewport,
+    Card, Checkbox, ColorField, ConfirmSpec, DEFAULT_ACCENT_RGB, Disclosure, DropZone, EmptyState,
+    Icon, IconButton, IndexPath, InlineNotice, InputState, NoticeSeverity, NumberField,
+    PRESS_OFFSET, PageScaffold, PathField, ProgressLine, QueueList, Scheme, SearchableVec,
+    Segmented, Select, SelectState, SettingRow, Slider, Switch, SystemColors, TextField, Tokens,
+    confirm, perceived_brightness_255, rgb_hex,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -323,6 +324,176 @@ async fn buttons_switches_and_interactive_controls_behave_accurately(cx: &mut Te
         window.click("TestInput", cx);
         window.input("摄影工具", cx);
         assert_eq!(window.find("TestInput").value(), Some("摄影工具"));
+    })
+    .unwrap();
+}
+
+struct Phase2ComponentsHarness {
+    number_val: f64,
+    slider_val: f64,
+    color_input: Entity<InputState>,
+    color_hex: SharedString,
+    path_val: SharedString,
+    viewport: CanvasViewport,
+    drop_clicks: usize,
+}
+
+impl Phase2ComponentsHarness {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let initial_hex: SharedString = ACCENT_PRESETS[0].hex.into();
+        let color_input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx);
+            s.set_value(initial_hex.clone(), window, cx);
+            s
+        });
+        Self {
+            number_val: 10.0,
+            slider_val: 50.0,
+            color_input,
+            color_hex: initial_hex,
+            path_val: "D:\\Exports\\Demo".into(),
+            viewport: CanvasViewport::default(),
+            drop_clicks: 0,
+        }
+    }
+}
+
+impl Render for Phase2ComponentsHarness {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let number_val = self.number_val;
+        let slider_val = self.slider_val;
+        let color_input = self.color_input.clone();
+        let color_hex = self.color_hex.clone();
+        let path_val = self.path_val.clone();
+        let viewport = self.viewport;
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .p(px(12.0))
+            .child(
+                NumberField::new("P2Num", number_val, 0.0, 20.0, 2.0)
+                    .unit("px")
+                    .on_change(cx.listener(|this, v: &f64, _, cx| {
+                        this.number_val = *v;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Slider::new("P2Slider", slider_val, 0.0, 100.0)
+                    .step(5.0)
+                    .default_value(25.0)
+                    .on_change(cx.listener(|this, v: &f64, _, cx| {
+                        this.slider_val = *v;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                ColorField::new("P2Color", &color_input, color_hex).on_pick_preset(cx.listener(
+                    |this, hex: &SharedString, window, cx| {
+                        this.color_hex = hex.clone();
+                        this.color_input.update(cx, |s, cx| {
+                            s.set_value(hex.clone(), window, cx);
+                        });
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(PathField::new("P2Path", path_val).on_reset(
+                "P2PathReset",
+                cx.listener(|this, _, _, cx| {
+                    this.path_val = "".into();
+                    cx.notify();
+                }),
+            ))
+            .child(
+                DropZone::new("P2Drop", Icon::Upload, "拖入测试", "支持文件")
+                    .compact(true)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.drop_clicks += 1;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                QueueList::new("P2Queue", 5, 32.0, |i, _, _| {
+                    div().child(format!("Row {i}")).into_any_element()
+                })
+                .height(96.0),
+            )
+            .child(
+                div().w(px(400.0)).h(px(160.0)).child(
+                    CanvasSurface::new("P2Canvas", viewport)
+                        .on_viewport_change(cx.listener(|this, vp: &CanvasViewport, _, cx| {
+                            this.viewport = *vp;
+                            cx.notify();
+                        }))
+                        .on_fit(cx.listener(|this, _, _, cx| {
+                            this.viewport = CanvasViewport::default();
+                            cx.notify();
+                        })),
+                ),
+            )
+    }
+}
+
+#[gpui_kit::test]
+async fn phase2_template_components_handle_interactions_accurately(cx: &mut TestAppContext) {
+    cx.update(mt_ui::init);
+    let (handle, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(900.0), px(820.0)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| Phase2ComponentsHarness::new(window, cx)),
+            )
+        })
+        .await
+        .expect("open phase2 components test window");
+
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+
+        // NumberField +/- 按钮
+        window.click("P2Num-inc", cx);
+        assert_eq!(view.read(cx).number_val, 12.0);
+        window.click("P2Num-dec", cx);
+        assert_eq!(view.read(cx).number_val, 10.0);
+
+        // Slider 点击右侧位置更新值
+        let sb = window.find("P2Slider").bounds();
+        let right_pt = gpui_kit::point(sb.left() + sb.size.width * 0.8, sb.center().y);
+        window.pointer_down(right_pt, MouseButton::Left, cx);
+        window.pointer_up(right_pt, MouseButton::Left, cx);
+        assert!(
+            view.read(cx).slider_val >= 75.0,
+            "点击滑杆右侧应推进值，当前 {}",
+            view.read(cx).slider_val
+        );
+
+        // ColorField 点击第二个预设色块
+        window.click("P2Color-swatch-1", cx);
+        assert_eq!(view.read(cx).color_hex.as_ref(), ACCENT_PRESETS[1].hex);
+
+        // PathField 重置按钮清空路径
+        window.click("P2PathReset", cx);
+        assert!(view.read(cx).path_val.is_empty());
+
+        // DropZone 点击触发回调
+        window.click("P2Drop", cx);
+        assert_eq!(view.read(cx).drop_clicks, 1);
+
+        // CanvasSurface 放大与适应窗口
+        window.click("P2Canvas-zoom-in", cx);
+        assert!(view.read(cx).viewport.zoom > 1.05);
+        window.click("P2Canvas-zoom-fit", cx);
+        assert!((view.read(cx).viewport.zoom - 1.0).abs() < 1e-4);
     })
     .unwrap();
 }

@@ -3,11 +3,12 @@ use gpui_kit::{
     SharedString, Styled as _, Window, div, px,
 };
 use mt_ui::{
-    ActiveTokens as _, Badge, BadgeTone, Button, Card, Checkbox, ConfirmSpec, DEFAULT_ACCENT_RGB,
-    Disclosure, EmptyState, Icon, IconButton, IndexPath, InlineNotice, InputEvent, InputState,
-    NoticeSeverity, PageScaffold, ProgressLine, Scheme, ScrollableElement as _, SearchableVec,
-    Segmented, Select, SelectState, SettingRow, Switch, SystemColors, TextField, Tokens,
-    WidthClass, confirm, font_size, layout, rgb_hex, space,
+    ACCENT_PRESETS, ActiveTokens as _, Badge, BadgeTone, Button, CanvasSurface, CanvasViewport,
+    Card, Checkbox, ColorField, ConfirmSpec, DEFAULT_ACCENT_RGB, Disclosure, DropZone, EmptyState,
+    Icon, IconButton, IndexPath, InlineNotice, InputEvent, InputState, NoticeSeverity, NumberField,
+    PageScaffold, PathField, ProgressLine, QueueList, Scheme, ScrollableElement as _,
+    SearchableVec, Segmented, Select, SelectState, SettingRow, Slider, Switch, SystemColors,
+    TextField, Tokens, WidthClass, confirm, font_size, layout, rgb_hex, space,
 };
 use std::rc::Rc;
 
@@ -26,8 +27,15 @@ pub struct GalleryView {
     input_disabled: Entity<InputState>,
     select_normal: Entity<SelectState<SearchableVec<SharedString>>>,
     select_empty: Entity<SelectState<SearchableVec<SharedString>>>,
+    color_input: Entity<InputState>,
+    color_hex: SharedString,
+    number_val: f64,
+    slider_val: f64,
+    sample_path: SharedString,
+    canvas_viewport: CanvasViewport,
     ime_text: SharedString,
     _sub: gpui_kit::Subscription,
+    _color_sub: gpui_kit::Subscription,
 }
 
 impl GalleryView {
@@ -65,12 +73,24 @@ impl GalleryView {
         });
         let select_empty =
             cx.new(|cx| SelectState::new(SearchableVec::new(Vec::new()), None, window, cx));
+        let initial_hex: SharedString = ACCENT_PRESETS[0].hex.into();
+        let color_input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx);
+            s.set_value(initial_hex.clone(), window, cx);
+            s
+        });
 
         let sub = cx.subscribe_in(&input_normal, window, |this, state, event, _, cx| {
             if matches!(event, InputEvent::Change) {
                 let val = state.read(cx).value().to_string();
                 eprintln!("gallery_ime_text={val:?}");
                 this.ime_text = val.into();
+                cx.notify();
+            }
+        });
+        let color_sub = cx.subscribe_in(&color_input, window, |this, state, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.color_hex = state.read(cx).value();
                 cx.notify();
             }
         });
@@ -90,8 +110,15 @@ impl GalleryView {
             input_disabled,
             select_normal,
             select_empty,
+            color_input,
+            color_hex: initial_hex,
+            number_val: 16.0,
+            slider_val: 72.0,
+            sample_path: "D:\\MediaTools\\Output\\2026\\Commercial_Shoot\\Exports".into(),
+            canvas_viewport: CanvasViewport::default(),
             ime_text: "".into(),
             _sub: sub,
+            _color_sub: color_sub,
         };
         view.apply_scheme(initial_scheme, cx);
         view
@@ -178,6 +205,12 @@ impl Render for GalleryView {
         let switch_disabled = self.switch_disabled;
         let check_on = self.check_on;
         let disclosure_open = self.disclosure_open;
+        let color_input = self.color_input.clone();
+        let color_hex = self.color_hex.clone();
+        let number_val = self.number_val;
+        let slider_val = self.slider_val;
+        let sample_path = self.sample_path.clone();
+        let canvas_viewport = self.canvas_viewport;
 
         let button_section = Card::new()
             .child(Self::section_title(
@@ -513,6 +546,175 @@ impl Render for GalleryView {
                     )),
             );
 
+        let phase2_inputs_section = Card::new()
+            .child(Self::section_title(
+                "5. NumberField · Slider（T8 高对比）· ColorField · PathField",
+                cx,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(space::MD))
+                            .child(
+                                div().w(px(180.0)).child(
+                                    NumberField::new(
+                                        "GalleryNumberField",
+                                        number_val,
+                                        0.0,
+                                        120.0,
+                                        2.0,
+                                    )
+                                    .unit("px")
+                                    .zero_label("自动")
+                                    .on_change(cx.listener(
+                                        |this, next: &f64, _, cx| {
+                                            this.number_val = *next;
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
+                            )
+                            .child(
+                                div().flex_1().min_w(px(240.0)).child(
+                                    Slider::new("GallerySlider", slider_val, 0.0, 100.0)
+                                        .step(1.0)
+                                        .default_value(72.0)
+                                        .readout(format!("{slider_val:.0}%"))
+                                        .on_change(cx.listener(|this, next: &f64, _, cx| {
+                                            this.slider_val = *next;
+                                            cx.notify();
+                                        })),
+                                ),
+                            ),
+                    )
+                    .child(
+                        ColorField::new("GalleryColorField", &color_input, color_hex)
+                            .on_pick_preset(cx.listener(|this, hex: &SharedString, window, cx| {
+                                this.color_hex = hex.clone();
+                                this.color_input.update(cx, |s, cx| {
+                                    s.set_value(hex.clone(), window, cx);
+                                });
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        PathField::new("GalleryPathField", sample_path)
+                            .on_choose(
+                                "GalleryPathChoose",
+                                "更改目录",
+                                cx.listener(|this, _, _, cx| {
+                                    this.clicks += 1;
+                                    cx.notify();
+                                }),
+                            )
+                            .on_open(
+                                "GalleryPathOpen",
+                                cx.listener(|this, _, _, cx| {
+                                    this.clicks += 1;
+                                    cx.notify();
+                                }),
+                            )
+                            .on_reset(
+                                "GalleryPathReset",
+                                cx.listener(|this, _, _, cx| {
+                                    this.sample_path = "".into();
+                                    cx.notify();
+                                }),
+                            ),
+                    ),
+            );
+
+        let phase2_media_section = Card::new()
+            .child(Self::section_title(
+                "6. DropZone · QueueList（虚拟列表）· CanvasSurface（缩放舞台）",
+                cx,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.0))
+                    .child(
+                        DropZone::new(
+                            "GalleryDropZone",
+                            Icon::Upload,
+                            "拖入音视频、图片或加密音乐文件",
+                            "支持批量文件与文件夹，点击或拖入即可加入队列",
+                        )
+                        .compact(true)
+                        .action(Button::new("GalleryDropPick", "添加文件").compact()),
+                    )
+                    .child(
+                        QueueList::new("GalleryQueueList", 40, 44.0, move |idx, _, cx| {
+                            let t = *cx.tokens();
+                            div()
+                                .w_full()
+                                .h_full()
+                                .px(px(12.0))
+                                .border_b_1()
+                                .border_color(t.border.subtle)
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .text_size(px(font_size::BODY))
+                                        .text_color(t.text.primary)
+                                        .child(format!("示例素材_{:03}.wav → FLAC 无损", idx + 1)),
+                                )
+                                .child(Badge::new("队列中", BadgeTone::Neutral))
+                                .into_any_element()
+                        })
+                        .height(176.0),
+                    )
+                    .child(
+                        div().w_full().h(px(180.0)).child(
+                            CanvasSurface::new("GalleryCanvasSurface", canvas_viewport)
+                                .content(
+                                    div()
+                                        .size_full()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            div()
+                                                .px(px(18.0))
+                                                .py(px(12.0))
+                                                .rounded(px(8.0))
+                                                .bg(tokens.surface.card)
+                                                .border_1()
+                                                .border_color(tokens.border.normal)
+                                                .text_size(px(font_size::CAPTION))
+                                                .text_color(tokens.text.secondary)
+                                                .child(format!(
+                                                    "画布舞台预览 · 缩放 {}%",
+                                                    (canvas_viewport.zoom * 100.0).round() as i32
+                                                )),
+                                        ),
+                                )
+                                .on_viewport_change(cx.listener(
+                                    |this, next: &CanvasViewport, _, cx| {
+                                        this.canvas_viewport = *next;
+                                        cx.notify();
+                                    },
+                                ))
+                                .on_fit(cx.listener(|this, _, _, cx| {
+                                    this.canvas_viewport = CanvasViewport::default();
+                                    cx.notify();
+                                })),
+                        ),
+                    ),
+            );
+
         div()
             .size_full()
             .bg(tokens.surface.window)
@@ -521,7 +723,9 @@ impl Render for GalleryView {
             .overflow_y_scrollbar()
             .child(
                 PageScaffold::new("MediaTools 组件画廊（mt-gallery）")
-                    .subtitle(format!("16 组阶段 1 基础组件 · {width_label}"))
+                    .subtitle(format!(
+                        "23 组组件（阶段 1 基础 + 阶段 2 样板扩展）· {width_label}"
+                    ))
                     .badge(Badge::new("v1.2.0 · gpui-fast", BadgeTone::Accent))
                     .insets(layout::FORMAT_CONVERT_INSETS)
                     .actions(header_actions)
@@ -534,6 +738,8 @@ impl Render for GalleryView {
                             .child(form_section)
                             .child(layout_section)
                             .child(feedback_section)
+                            .child(phase2_inputs_section)
+                            .child(phase2_media_section)
                     }),
             )
     }
