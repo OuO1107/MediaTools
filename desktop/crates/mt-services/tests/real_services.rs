@@ -38,11 +38,8 @@ fn real_settings_service_preserves_unknown_fields_and_roundtrips_backup() {
     let platform = PlatformBundle::fake(root.clone());
     let settings_path = platform.paths.settings_file.clone();
     std::fs::create_dir_all(settings_path.parent().expect("parent")).expect("mkdir");
-    std::fs::write(
-        &settings_path,
-        r#"{"Version":1,"ThemeMode":"Dark","FutureUnknownKey":{"keep":42}}"#,
-    )
-    .expect("seed settings");
+    let seed = r#"{"Version":1,"ThemeMode":"Dark","FutureUnknownKey":{"keep":42},"ToolInstallations":{"ffprobe":{"Extra":[1,2,3]}}}"#;
+    std::fs::write(&settings_path, seed).expect("seed settings");
 
     let svc = SettingsService::new(backend, platform);
     let mut loaded = svc.load_on_startup();
@@ -53,6 +50,9 @@ fn real_settings_service_preserves_unknown_fields_and_roundtrips_backup() {
         "首次启动必须自动备份旧设置"
     );
 
+    let backup = svc.first_launch_backup_path().expect("备份路径");
+    let mut other_page = svc.snapshot();
+    let mut same_field = svc.snapshot();
     loaded.set_theme_mode("Light");
     let updated = svc.commit(loaded).expect("commit");
     assert_eq!(updated.theme_mode(), "Light");
@@ -61,6 +61,31 @@ fn real_settings_service_preserves_unknown_fields_and_roundtrips_backup() {
         json!(42),
         "写入设置不得丢弃未知字段"
     );
+    other_page.set_tool_path("ffprobe", "test.exe", "test");
+    let merged = svc.commit(other_page).expect("合并不同页面的修改");
+    assert_eq!(merged.theme_mode(), "Light");
+    same_field.set_theme_mode("System");
+    assert!(
+        svc.commit(same_field)
+            .expect_err("同字段冲突应阻止覆盖")
+            .contains("ThemeMode")
+    );
+    let persisted: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&settings_path).expect("读回设置"))
+            .expect("解析设置");
+    assert_eq!(persisted["ThemeMode"], "Light");
+    assert_eq!(persisted["FutureUnknownKey"]["keep"], 42);
+    assert_eq!(
+        persisted["ToolInstallations"]["ffprobe"]["Extra"],
+        json!([1, 2, 3])
+    );
+    assert_eq!(
+        persisted["ToolInstallations"]["ffprobe"]["Path"],
+        "test.exe"
+    );
+    svc.load_on_startup();
+    assert_eq!(svc.first_launch_backup_path().as_ref(), Some(&backup));
+    assert_eq!(std::fs::read_to_string(backup).expect("读回首次备份"), seed);
 
     let tpl = svc
         .validate_ingest_template(r"D:\MediaIngest", "{年份}年/{月份}月/{日期}_{项目}")
