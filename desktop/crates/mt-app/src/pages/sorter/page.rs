@@ -89,6 +89,9 @@ impl SorterPage {
     }
 
     pub fn set_root_path(&mut self, path: String, cx: &mut Context<Self>) {
+        if self.is_busy() {
+            return;
+        }
         self.root_path = path;
         self.scan_result = None;
         self.active_slot_filter = None;
@@ -147,34 +150,15 @@ impl SorterPage {
                 tools.probe_one(id, &cfg).path.unwrap_or(cfg)
             }
         };
-        let raw = doc.raw();
-        let sorter_sec = raw.get("Sorter");
-        let get_folder = |key: &str, default: &str| {
-            sorter_sec
-                .and_then(|s| s.get(key))
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(default)
-                .to_string()
-        };
-
         SorterScanConfig {
             mode: self.mode,
             group_mode: self.group_mode,
-            horizontal_folder: get_folder("HorizontalFolder", "横屏视频"),
-            vertical_folder: get_folder("VerticalFolder", "竖屏视频"),
+            horizontal_folder: doc.horizontal_folder_name(),
+            vertical_folder: doc.vertical_folder_name(),
             ffprobe_path: resolve_tool("ffprobe"),
             ffmpeg_path: resolve_tool("ffmpeg"),
-            onnx_model_path: raw
-                .get("OnnxModelPath")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string(),
-            onnx_runtime_path: raw
-                .get("OnnxRuntimePath")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string(),
+            onnx_model_path: resolve_tool("orientation-model"),
+            onnx_runtime_path: resolve_tool("onnx-runtime"),
             enable_direct_ml: self.enable_direct_ml,
             delete_originals_after_verify: self.delete_originals_after_verify,
         }
@@ -201,6 +185,7 @@ impl SorterPage {
         };
         let cancel = task_handle.shutdown();
         self.cancel_token = Some(cancel.clone());
+        self.scan_result = None;
         self.is_scanning = true;
         self.progress = None;
         self.status_text = "正在扫描素材并识别分辨率/朝向…".to_string();
@@ -307,7 +292,7 @@ impl SorterPage {
                             "整理完成：成功 {} · 跳过 {} · 需复核 {}",
                             run.organized_count, run.skipped_count, run.review_count
                         );
-                        let is_clean = run.review_count == 0;
+                        let is_clean = !run.cancelled && run.review_count == 0;
                         page.status_text = msg.clone();
                         page.status_notice = Some((
                             if is_clean {
@@ -340,6 +325,7 @@ impl SorterPage {
                         }
                     }
                     Err(err) => {
+                        page.refresh_undo_state(cx);
                         page.status_text = "整理失败".to_string();
                         page.status_notice =
                             Some((NoticeSeverity::Error, "执行整理失败".into(), err.clone()));
@@ -420,7 +406,18 @@ impl SorterPage {
                             msg.clone(),
                         ));
                         page.refresh_undo_state(cx);
-                        AppState::toast(ToastSpec::new(msg, ToastSeverity::Success), cx);
+                        page.scan_result = None;
+                        AppState::toast(
+                            ToastSpec::new(
+                                msg,
+                                if u.success {
+                                    ToastSeverity::Success
+                                } else {
+                                    ToastSeverity::Warning
+                                },
+                            ),
+                            cx,
+                        );
                     }
                     Err(err) => {
                         page.status_notice =

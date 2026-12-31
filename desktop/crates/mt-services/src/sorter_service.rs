@@ -1,5 +1,6 @@
 use mt_backend::{Backend, BackendExt as _, CallControl, CancelToken};
 use mt_contract::batch::ItemOutcome;
+use mt_contract::ops::names;
 use mt_contract::sorter::{
     OrientContainerProbe, OrientDecideFirst, OrientDecideFirstRequest, OrientPathRequest,
     SortPlanExtensionDescribe, SortPlanExtensionDescribeRequest, SortPlanReportExtension,
@@ -10,10 +11,14 @@ use mt_contract::sorter::{
     SorterOnnxClose, SorterOnnxCloseRequest, SorterOnnxOpen, SorterOnnxOpenRequest,
     SorterProbeBatch, SorterProbeBatchRequest, SorterProbeItem,
 };
+use mt_contract::sorter::{
+    OrientContentResult, OrientDecideVote, OrientDecideVoteRequest, SortPlanReportOrientation,
+    SortStateUndoAdvance, SorterOnnxPrediction, SorterProbeResult,
+};
 use mt_platform::PlatformBundle;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 pub const SORTER_IMAGE_EXTENSIONS: &[&str] = &[
@@ -92,6 +97,10 @@ pub struct SorterFileItem {
     pub probe_source: String,
     pub reason: String,
     pub organized: bool,
+    stamp: (u64, std::time::SystemTime),
+    mode: SorterMode,
+    group_mode: SorterGroupMode,
+    plan: Value,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -207,6 +216,18 @@ impl SorterService {
         cfg: &SorterScanConfig,
         cancel: CancelToken,
     ) -> Result<SorterScanResult, String> {
+        let directory = Path::new(root);
+        if !directory.is_absolute()
+            || directory.parent().is_none()
+            || self
+                .platform
+                .paths
+                .test_root
+                .as_ref()
+                .is_some_and(|base| !directory.starts_with(base))
+        {
+            return Err("请选择有效的素材子目录".into());
+        }
         let ctl = CallControl::with_cancel(cancel.clone());
         let files = if let Some(sel) = selected_files {
             sel.to_vec()
@@ -224,8 +245,25 @@ impl SorterService {
                             .iter()
                             .map(|s| (*s).to_string())
                             .collect(),
-                        legacy_folders: vec!["视频".into(), "图片".into(), "RAW".into()],
-                        skip_suffixes: vec!["已加水印".into(), "水印".into()],
+                        legacy_folders: vec![
+                            "_orientation_sort_batches".into(),
+                            "_orientation_sort_reports".into(),
+                            "_extension_sort_results".into(),
+                        ],
+                        skip_suffixes: [
+                            "已加水印",
+                            "水印",
+                            "横版素材",
+                            "竖版素材",
+                            "方版素材",
+                            "无法识别",
+                            "需人工确认",
+                            "原素材",
+                            "其他",
+                        ]
+                        .into_iter()
+                        .map(String::from)
+                        .collect(),
                         horizontal_folder_name: cfg.horizontal_folder.clone(),
                         vertical_folder_name: cfg.vertical_folder.clone(),
                     },
@@ -235,202 +273,194 @@ impl SorterService {
             enum_resp.files
         };
 
-        let mut items = Vec::with_capacity(files.len());
+        let mut items = Vec::new();
         let mut counts = SorterSlotCounts::default();
-        let mut groups: BTreeMap<String, usize> = BTreeMap::new();
-        let mut videos_needing_ffprobe: Vec<(usize, String)> = Vec::new();
-        let mut videos_for_onnx: Vec<(usize, String, f64)> = Vec::new();
-
-        for path_str in files {
+        let mut groups = BTreeMap::new();
+        let mut metadata = Vec::new();
+        let mut probes = Vec::new();
+        let mut videos = Vec::new();
+        for path in files {
             if cancel.status() != 0 {
-                return Err("已取消扫描".to_string());
+                return Err("已取消扫描".into());
             }
-            let p = Path::new(&path_str);
-            let ext = p
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| format!(".{}", e.to_ascii_lowercase()))
-                .unwrap_or_default();
-            let is_video = SORTER_VIDEO_EXTENSIONS.contains(&ext.as_str());
-            let file_name = p
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or(&path_str)
-                .to_string();
-            let size_bytes = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-
-            // 分组与后缀目标路径
+            let source = Path::new(&path);
+            if !source.starts_with(root)
+                || source
+                    .components()
+                    .any(|c| c == std::path::Component::ParentDir)
+            {
+                return Err(format!("素材超出扫描目录：{path}"));
+            }
             let desc = self
                 .backend
                 .call::<SortPlanExtensionDescribe>(
                     &SortPlanExtensionDescribeRequest {
-                        root: root.to_string(),
-                        path: path_str.clone(),
+                        root: root.into(),
+                        path: path.clone(),
                         group_mode: cfg.group_mode as i32,
                         date_folder_regex: None,
                     },
                     &ctl,
                 )
-                .ok();
-            let group_name = desc
-                .as_ref()
-                .filter(|d| !d.group_name.is_empty())
-                .map(|d| d.group_name.clone())
-                .unwrap_or_else(|| "默认分组".to_string());
-            let mut target_path = desc
-                .as_ref()
-                .filter(|d| !d.target_path.is_empty())
-                .map(|d| d.target_path.clone())
-                .unwrap_or_else(|| {
-                    Path::new(root)
-                        .join(if is_video {
-                            &cfg.horizontal_folder
-                        } else {
-                            "图片"
-                        })
-                        .join(&file_name)
-                        .to_string_lossy()
-                        .into_owned()
-                });
-
-            let mut width = 0i32;
-            let mut height = 0i32;
-            let mut slot = if is_video {
-                CategorySlot::Horizontal
-            } else {
-                CategorySlot::Image
-            };
-            let mut probe_source = "extension-only".to_string();
-            let reason = String::new();
-
-            if cfg.mode != SorterMode::Extension && is_video {
-                // 先走零进程容器头探测
-                if let Ok(cp) = self.backend.call::<OrientContainerProbe>(
-                    &OrientPathRequest {
-                        path: path_str.clone(),
-                    },
-                    &ctl,
-                ) && cp.ok
-                    && cp.display_width > 0
-                    && cp.display_height > 0
+                .map_err(|e| format!("生成分类计划失败：{e}"))?;
+            if !desc.eligible {
+                continue;
+            }
+            let stamp = source_stamp(source)?;
+            let mut meta = SorterProbeResult::default();
+            if cfg.mode != SorterMode::Extension && desc.is_video {
+                let index = items.len();
+                videos.push(index);
+                match self
+                    .backend
+                    .call::<OrientContainerProbe>(&OrientPathRequest { path: path.clone() }, &ctl)
                 {
-                    width = cp.display_width;
-                    height = cp.display_height;
-                    probe_source = cp.source;
-                    slot = classify_dimensions(width, height);
-                    target_path = orientation_target_path(root, &group_name, slot, cfg, &file_name);
-                    if cfg.mode == SorterMode::OrientationAccurate {
-                        videos_for_onnx.push((items.len(), path_str.clone(), cp.duration_seconds));
+                    Ok(cp)
+                        if cp.ok
+                            && !cp.review
+                            && cp.error.is_empty()
+                            && cp.width.max(cp.display_width) > 0
+                            && cp.height.max(cp.display_height) > 0 =>
+                    {
+                        meta.width = Some(cp.width);
+                        meta.height = Some(cp.height);
+                        meta.display_width = Some(if cp.display_width > 0 {
+                            cp.display_width
+                        } else {
+                            cp.width
+                        });
+                        meta.display_height = Some(if cp.display_height > 0 {
+                            cp.display_height
+                        } else {
+                            cp.height
+                        });
+                        meta.rotation = cp.rotation;
+                        meta.duration_seconds = cp.duration_seconds;
+                        meta.in_process = true;
                     }
-                } else {
-                    videos_needing_ffprobe.push((items.len(), path_str.clone()));
+                    _ => {
+                        meta.error = "无法读取视频方向，原位保留".into();
+                        probes.push(SorterProbeItem {
+                            index: probes.len(),
+                            path: path.clone(),
+                        });
+                    }
                 }
-            } else if !is_video && let Ok((w, h)) = image::image_dimensions(p) {
-                width = w as i32;
-                height = h as i32;
-                probe_source = "image-header".to_string();
             }
-
-            if !is_video && cfg.mode != SorterMode::Extension {
-                slot = CategorySlot::Image;
-            }
-            if !reason.is_empty() {
-                slot = CategorySlot::Review;
-            }
-
+            metadata.push(meta);
+            let (width, height) = if desc.is_video {
+                (0, 0)
+            } else {
+                image::image_dimensions(source).unwrap_or_default()
+            };
             items.push(SorterFileItem {
-                source_path: path_str,
-                file_name,
-                group_name,
-                target_path,
-                is_video,
-                size_bytes,
-                width,
-                height,
-                slot,
-                probe_source,
-                reason,
+                file_name: source
+                    .file_name()
+                    .ok_or("无效素材路径")?
+                    .to_string_lossy()
+                    .into_owned(),
+                group_name: desc.group_name,
+                target_path: desc.target_path,
+                is_video: desc.is_video,
+                size_bytes: stamp.0,
+                width: width as i32,
+                height: height as i32,
+                slot: if desc.is_video {
+                    CategorySlot::Horizontal
+                } else {
+                    CategorySlot::Image
+                },
+                probe_source: desc.probe_source,
+                reason: String::new(),
                 organized: false,
+                stamp,
+                mode: cfg.mode,
+                group_mode: cfg.group_mode,
+                plan: Value::Null,
+                source_path: path,
             });
         }
-
-        // 对容器头未能解析的视频统一走 ffprobe 批次
-        if !videos_needing_ffprobe.is_empty() && !cfg.ffprobe_path.trim().is_empty() {
-            let batch_items: Vec<SorterProbeItem> = videos_needing_ffprobe
+        if !probes.is_empty() && !cfg.ffprobe_path.trim().is_empty() {
+            let indices: Vec<_> = videos
                 .iter()
-                .enumerate()
-                .map(|(i, (_, p))| SorterProbeItem {
-                    index: i,
-                    path: p.clone(),
-                })
+                .copied()
+                .filter(|&i| !metadata[i].in_process)
                 .collect();
-            if let Ok(batch) = self.backend.call::<SorterProbeBatch>(
-                &SorterProbeBatchRequest {
-                    ffprobe_path: cfg.ffprobe_path.clone(),
-                    items: batch_items,
-                },
-                &ctl,
-            ) {
-                for b_item in batch.items {
-                    if let Some(&(item_idx, _)) = videos_needing_ffprobe.get(b_item.index) {
-                        match b_item.into_outcome() {
-                            ItemOutcome::Done(pr) => {
-                                let w = pr.display_width.or(pr.width).unwrap_or(0);
-                                let h = pr.display_height.or(pr.height).unwrap_or(0);
-                                let it = &mut items[item_idx];
-                                it.width = w;
-                                it.height = h;
-                                if w > 0 && h > 0 {
-                                    it.slot = classify_dimensions(w, h);
-                                    it.probe_source = "ffprobe".to_string();
-                                    it.target_path = orientation_target_path(
-                                        root,
-                                        &it.group_name,
-                                        it.slot,
-                                        cfg,
-                                        &it.file_name,
-                                    );
-                                    if cfg.mode == SorterMode::OrientationAccurate {
-                                        videos_for_onnx.push((
-                                            item_idx,
-                                            it.source_path.clone(),
-                                            pr.duration_seconds,
-                                        ));
-                                    }
-                                } else {
-                                    it.slot = CategorySlot::Review;
-                                    it.reason = if pr.error.is_empty() {
-                                        "无法读取视频分辨率".to_string()
-                                    } else {
-                                        pr.error
-                                    };
-                                }
-                            }
-                            ItemOutcome::Failed(err) => {
-                                let it = &mut items[item_idx];
-                                it.slot = CategorySlot::Review;
-                                it.reason = err;
-                            }
-                            _ => {}
-                        }
-                    }
+            let batch = self
+                .backend
+                .call::<SorterProbeBatch>(
+                    &SorterProbeBatchRequest {
+                        ffprobe_path: cfg.ffprobe_path.clone(),
+                        items: probes,
+                    },
+                    &ctl,
+                )
+                .map_err(|e| e.to_string())?;
+            for entry in batch.items {
+                let index = *indices.get(entry.index).ok_or("视频探测返回无效索引")?;
+                if let ItemOutcome::Done(mut data) = entry.into_outcome() {
+                    data.display_width = data.display_width.filter(|v| *v > 0).or(data.width);
+                    data.display_height = data.display_height.filter(|v| *v > 0).or(data.height);
+                    metadata[index] = data;
                 }
             }
         }
-
-        // 准确模式（ONNX）：对视频抽帧并批量跑 ONNX 会话识别画面真实朝向
-        if cfg.mode == SorterMode::OrientationAccurate
-            && !videos_for_onnx.is_empty()
-            && !cfg.ffmpeg_path.is_empty()
-            && !cfg.onnx_model_path.is_empty()
-            && !cfg.onnx_runtime_path.is_empty()
-        {
-            self.refine_with_onnx(&mut items, &videos_for_onnx, root, cfg, &ctl);
+        let mut content = vec![None; items.len()];
+        if cfg.mode == SorterMode::OrientationAccurate && !videos.is_empty() {
+            self.refine_with_onnx(&items, &videos, &metadata, &mut content, cfg, &ctl)?;
         }
-
-        for it in &items {
-            counts.add(it.slot);
-            *groups.entry(it.group_name.clone()).or_insert(0) += 1;
+        for (index, item) in items.iter_mut().enumerate() {
+            if cfg.mode != SorterMode::Extension {
+                let meta = &metadata[index];
+                let mut rotation_edit = Value::Null;
+                if let Some(c) = &content[index]
+                    && c.frames_used >= 3
+                    && c.three_frames_agree
+                    && c.score >= 0.90
+                    && c.sideways
+                        .is_some_and(|v| v != matches!(meta.rotation, 90 | 270))
+                {
+                    let response = self.state_call(
+                        names::ORIENT_ROTATION_PREPARE,
+                        json!({"path":item.source_path,"targetRotation":c.rotation}),
+                    )?;
+                    rotation_edit = response["edit"].clone();
+                }
+                let result = self.backend.call_raw(names::SORTPLAN_ORIENTATION_PLAN,json!({
+                    "root":root,"source":item.source_path,"options":options(cfg),"metadata":meta,
+                    "currentLength":item.size_bytes,"content":content[index],
+                    "formatSupportsRotationFix":rotation_edit.is_object()
+                }),&[],&ctl).map_err(|e|format!("方向计划失败：{e}"))?;
+                let plan = &result["plan"];
+                item.slot = match plan["category"].as_str() {
+                    Some("image") => CategorySlot::Image,
+                    Some("horizontal") => CategorySlot::Horizontal,
+                    Some("vertical") => CategorySlot::Vertical,
+                    Some("square") => CategorySlot::Square,
+                    _ => CategorySlot::Review,
+                };
+                item.reason = plan["error"].as_str().unwrap_or_default().into();
+                item.target_path = field(plan, "destination")?.into();
+                item.probe_source = field(plan, "orientationSource")?.into();
+                if item.is_video {
+                    item.width = plan["displayWidth"].as_i64().unwrap_or_default() as i32;
+                    item.height = plan["displayHeight"].as_i64().unwrap_or_default() as i32;
+                }
+                item.plan = plan.clone();
+                if plan["requiresRotationFix"] == true {
+                    item.plan["rotationEdit"] = rotation_edit;
+                }
+            }
+            if item.slot != CategorySlot::Review
+                && Path::new(&item.target_path)
+                    .try_exists()
+                    .map_err(|e| e.to_string())?
+            {
+                item.slot = CategorySlot::Review;
+                item.reason = "分类目标已存在，原位保留".into();
+            }
+            counts.add(item.slot);
+            *groups.entry(item.group_name.clone()).or_insert(0) += 1;
         }
         let msg = format!(
             "已扫描 {} 项（横 {} · 竖 {} · 方 {} · 图 {} · 需处理 {}）",
@@ -452,141 +482,219 @@ impl SorterService {
 
     fn refine_with_onnx(
         &self,
-        items: &mut [SorterFileItem],
-        targets: &[(usize, String, f64)],
-        root: &str,
+        items: &[SorterFileItem],
+        videos: &[usize],
+        metadata: &[SorterProbeResult],
+        content: &mut [Option<OrientContentResult>],
         cfg: &SorterScanConfig,
         ctl: &CallControl<'_>,
-    ) {
-        let Ok(session) = self.backend.call::<SorterOnnxOpen>(
-            &SorterOnnxOpenRequest {
-                model_path: cfg.onnx_model_path.clone(),
-                runtime_path: cfg.onnx_runtime_path.clone(),
-                enable_direct_ml: cfg.enable_direct_ml,
-                direct_ml_device_id: 0,
-            },
-            ctl,
-        ) else {
-            return;
-        };
-        let stage_dir =
-            std::env::temp_dir().join(format!("mt-sorter-onnx-{}", uuid::Uuid::new_v4().simple()));
-        let _ = std::fs::create_dir_all(&stage_dir);
-
-        let frame_items: Vec<SorterFramesBatchItem> = targets
-            .iter()
-            .enumerate()
-            .map(|(i, (_, path, dur))| SorterFramesBatchItem {
-                index: i,
-                path: path.clone(),
-                duration_seconds: (*dur).max(0.5),
-                fractions: vec![0.35],
-                output_paths: vec![
-                    stage_dir
-                        .join(format!("f-{i}.bin"))
-                        .to_string_lossy()
-                        .into_owned(),
-                ],
-                use_hardware: Some(cfg.enable_direct_ml),
-                decoder_threads: Some(2),
-            })
-            .collect();
-
-        if let Ok(frames) = self.backend.call::<SorterFramesBatch>(
-            &SorterFramesBatchRequest {
-                ffmpeg_path: cfg.ffmpeg_path.clone(),
-                hardware_device: if cfg.enable_direct_ml { 0 } else { -1 },
-                decode_workers: Some(4),
-                items: frame_items,
-            },
-            ctl,
-        ) {
-            const TENSOR_BYTES: usize = 3 * 384 * 384 * 4;
-            let mut tensor_buf = Vec::new();
-            let mut onnx_items = Vec::new();
-            let mut index_map = Vec::new();
-
-            for fr in frames.items {
-                let fr_idx = fr.index;
-                if let ItemOutcome::Done(data) = fr.into_outcome()
-                    && data.frames_ok.first().copied().unwrap_or(false)
-                    && let Some(bin_path) = data.output_paths.first()
-                    && let Ok(bytes) = std::fs::read(bin_path)
-                    && bytes.len() == TENSOR_BYTES
+    ) -> Result<(), String> {
+        if [
+            &cfg.ffmpeg_path,
+            &cfg.onnx_model_path,
+            &cfg.onnx_runtime_path,
+        ]
+        .iter()
+        .any(|p| p.trim().is_empty())
+        {
+            return Err("准确模式需要 FFmpeg、方向模型和 ONNX 运行库，请检查工具设置".into());
+        }
+        let session = self
+            .backend
+            .call::<SorterOnnxOpen>(
+                &SorterOnnxOpenRequest {
+                    model_path: cfg.onnx_model_path.clone(),
+                    runtime_path: cfg.onnx_runtime_path.clone(),
+                    enable_direct_ml: cfg.enable_direct_ml,
+                    direct_ml_device_id: 0,
+                },
+                ctl,
+            )
+            .map_err(|e| format!("准确模式初始化失败：{e}"))?;
+        let session_id = session.session_id;
+        let result: Result<(), String> = (|| {
+            let infer = |indices: &[usize], fractions: &[f64]| {
+                let targets: Vec<_> = indices
+                    .iter()
+                    .map(|&i| (&items[i].source_path, metadata[i].duration_seconds))
+                    .collect();
+                self.predict_frames(&targets, fractions, session_id, cfg, ctl)
+            };
+            for chunk in videos.chunks(8) {
+                let predictions = infer(chunk, &[0.5])?;
+                let mut deep = Vec::new();
+                let mut first_frames = Vec::new();
+                for (&index, first) in chunk.iter().zip(predictions) {
+                    let Some(first) = first else { continue };
+                    let rotation = metadata[index].rotation;
+                    let decision = self
+                        .backend
+                        .call::<OrientDecideFirst>(
+                            &OrientDecideFirstRequest {
+                                prediction: first.clone(),
+                                expected_raw_sideways: Some(matches!(rotation, 90 | 270)),
+                                frames_used: Some(1),
+                            },
+                            ctl,
+                        )
+                        .map_err(|e| e.to_string())?;
+                    if decision.deep || decision.conflict {
+                        deep.push(index);
+                        first_frames.push((first, decision.conflict));
+                    } else {
+                        content[index] = decision.result;
+                    }
+                }
+                if deep.is_empty() {
+                    continue;
+                }
+                let extra = infer(&deep, &[0.2, 0.8])?;
+                for ((index, (first, force_vote)), pair) in deep
+                    .into_iter()
+                    .zip(first_frames)
+                    .zip(extra.chunks_exact(2))
                 {
-                    let offset = tensor_buf.len();
-                    tensor_buf.extend_from_slice(&bytes);
-                    onnx_items.push(SorterOnnxBatchItem {
-                        index: index_map.len(),
-                        offset_bytes: offset,
-                        length_bytes: TENSOR_BYTES,
-                    });
-                    index_map.push(targets[fr_idx].0);
+                    let [Some(second), Some(third)] = pair else {
+                        continue;
+                    };
+                    let vote = self
+                        .backend
+                        .call::<OrientDecideVote>(
+                            &OrientDecideVoteRequest {
+                                first,
+                                second: Some(second.clone()),
+                                third: Some(third.clone()),
+                                force_vote,
+                                frames_used: Some(3),
+                            },
+                            ctl,
+                        )
+                        .map_err(|e| e.to_string())?;
+                    content[index] = Some(vote.result);
                 }
             }
+            Ok(())
+        })();
+        let close = self
+            .backend
+            .call::<SorterOnnxClose>(&SorterOnnxCloseRequest { session_id }, &CallControl::new());
+        result?;
+        close.map(|_| ()).map_err(|e| e.to_string())
+    }
 
-            if !onnx_items.is_empty()
-                && let Ok(preds) = self.backend.call_binary::<SorterOnnxBatch>(
-                    &SorterOnnxBatchRequest {
-                        session_id: session.session_id,
-                        items: onnx_items,
+    fn predict_frames(
+        &self,
+        targets: &[(&String, f64)],
+        fractions: &[f64],
+        session_id: u64,
+        cfg: &SorterScanConfig,
+        ctl: &CallControl<'_>,
+    ) -> Result<Vec<Option<SorterOnnxPrediction>>, String> {
+        const TENSOR_BYTES: usize = 3 * 384 * 384 * 4;
+        let stage = self
+            .platform
+            .paths
+            .test_root
+            .clone()
+            .unwrap_or_else(std::env::temp_dir)
+            .join(format!("mt-sorter-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&stage).map_err(|e| e.to_string())?;
+        let result = (|| {
+            let count = fractions.len();
+            let paths: Vec<_> = (0..targets.len() * count)
+                .map(|n| {
+                    stage
+                        .join(format!("{n}.bin"))
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .collect();
+            let items = targets
+                .iter()
+                .enumerate()
+                .map(|(i, (path, duration))| SorterFramesBatchItem {
+                    index: i,
+                    path: (*path).clone(),
+                    duration_seconds: *duration,
+                    fractions: fractions.to_vec(),
+                    output_paths: paths[i * count..(i + 1) * count].to_vec(),
+                    use_hardware: Some(cfg.enable_direct_ml),
+                    decoder_threads: Some(2),
+                })
+                .collect();
+            let frames = self
+                .backend
+                .call::<SorterFramesBatch>(
+                    &SorterFramesBatchRequest {
+                        ffmpeg_path: cfg.ffmpeg_path.clone(),
+                        hardware_device: if cfg.enable_direct_ml { 0 } else { -1 },
+                        decode_workers: Some(4),
+                        items,
                     },
-                    &tensor_buf,
                     ctl,
                 )
-            {
-                for p_item in preds.items {
-                    let p_idx = p_item.index;
-                    if let ItemOutcome::Done(pred) = p_item.into_outcome()
-                        && let Some(&item_idx) = index_map.get(p_idx)
-                    {
-                        let it = &mut items[item_idx];
-                        let decided = self
-                            .backend
-                            .call::<OrientDecideFirst>(
-                                &OrientDecideFirstRequest {
-                                    prediction: pred.clone(),
-                                    expected_raw_sideways: Some(it.slot == CategorySlot::Vertical),
-                                    frames_used: Some(1),
-                                },
-                                ctl,
-                            )
-                            .ok();
-                        if let Some(d) = decided
-                            && let Some(res) = d.result
-                        {
-                            it.probe_source = format!("onnx:{}", pred.execution_provider);
-                            if res.sideways == Some(true) {
-                                it.slot = CategorySlot::Vertical;
-                            } else if res.sideways == Some(false) {
-                                it.slot = CategorySlot::Horizontal;
-                            } else if !res.error.is_empty() {
-                                it.slot = CategorySlot::Review;
-                                it.reason = res.error;
-                            }
-                            it.target_path = orientation_target_path(
-                                root,
-                                &it.group_name,
-                                it.slot,
-                                cfg,
-                                &it.file_name,
-                            );
-                        }
+                .map_err(|e| format!("准确模式抽帧失败：{e}"))?;
+            let mut buffer = Vec::new();
+            let mut batch = Vec::new();
+            let mut indices = Vec::new();
+            let mut predictions = vec![None; paths.len()];
+            for entry in frames.items {
+                let i = entry.index;
+                let ItemOutcome::Done(data) = entry.into_outcome() else {
+                    continue;
+                };
+                if i >= targets.len()
+                    || data.frames_ok.len() != count
+                    || !data.frames_ok.iter().all(|ok| *ok)
+                {
+                    continue;
+                }
+                for (n, path) in paths.iter().enumerate().skip(i * count).take(count) {
+                    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+                    if bytes.len() != TENSOR_BYTES {
+                        return Err("准确模式抽帧数据长度异常".into());
+                    }
+                    batch.push(SorterOnnxBatchItem {
+                        index: batch.len(),
+                        offset_bytes: buffer.len(),
+                        length_bytes: TENSOR_BYTES,
+                    });
+                    buffer.extend_from_slice(&bytes);
+                    indices.push(n);
+                }
+            }
+            if !batch.is_empty() {
+                let response = self
+                    .backend
+                    .call_binary::<SorterOnnxBatch>(
+                        &SorterOnnxBatchRequest {
+                            session_id,
+                            items: batch,
+                        },
+                        &buffer,
+                        ctl,
+                    )
+                    .map_err(|e| format!("准确模式识别失败：{e}"))?;
+                for entry in response.items {
+                    let index = *indices.get(entry.index).ok_or("ONNX 返回无效索引")?;
+                    if let ItemOutcome::Done(prediction) = entry.into_outcome() {
+                        predictions[index] = Some(prediction);
                     }
                 }
             }
-        }
-
-        let _ = std::fs::remove_dir_all(&stage_dir);
-        let _ = self.backend.call::<SorterOnnxClose>(
-            &SorterOnnxCloseRequest {
-                session_id: session.session_id,
-            },
-            &CallControl::new(),
-        );
+            Ok(predictions)
+        })();
+        let _ = std::fs::remove_dir_all(stage);
+        result
     }
 
-    /// 执行整理（复制/移动入分类目录并生成报告与可撤销清单）。
+    fn state_call(&self, op: &str, request: Value) -> Result<Value, String> {
+        self.backend
+            .call_raw(op, request, &[], &CallControl::new())
+            .map_err(|e| format!("{op}：{e}"))
+    }
+
+    /// DLL 先记 Pending，再执行无覆盖移动或复制并复核 SHA-256，最后记 Applied。
     pub fn execute_sort(
         &self,
         root: &str,
@@ -594,117 +702,175 @@ impl SorterService {
         cfg: &SorterScanConfig,
         cancel: CancelToken,
     ) -> Result<SorterRunResult, String> {
-        let mut organized = 0usize;
-        let mut skipped = 0usize;
-        let mut review = 0usize;
+        let mut organized = 0;
+        let mut skipped = 0;
+        let mut review = 0;
         let mut cancelled = false;
-        let mut outcomes = Vec::new();
-
-        for item in items.iter_mut() {
-            if cancel.status() != 0 {
-                cancelled = true;
-                break;
-            }
-            if item.slot == CategorySlot::Review {
-                review += 1;
-                continue;
-            }
-            let src = Path::new(&item.source_path);
-            let dst = Path::new(&item.target_path);
-            if src.eq(dst) {
-                skipped += 1;
-                continue;
-            }
-            if let Some(parent) = dst.parent()
-                && let Err(e) = std::fs::create_dir_all(parent)
-            {
-                item.slot = CategorySlot::Review;
-                item.reason = format!("创建分类目录失败：{e}");
-                review += 1;
-                continue;
-            }
-            let final_dst = unique_destination(dst);
-            let copy_ok = if cfg.mode == SorterMode::Extension {
-                // 后缀模式优先同卷改名，跨卷回退复制
-                std::fs::rename(src, &final_dst).or_else(|_| {
-                    std::fs::copy(src, &final_dst)?;
-                    std::fs::remove_file(src)
-                })
-            } else {
-                // 方向模式默认保留原件，开启校验后删除才删原件
-                std::fs::copy(src, &final_dst).map(|copied| {
-                    if cfg.delete_originals_after_verify && copied == item.size_bytes {
-                        let _ = std::fs::remove_file(src);
-                    }
-                })
-            };
-
-            match copy_ok {
-                Ok(()) => {
-                    item.organized = true;
-                    item.target_path = final_dst.to_string_lossy().into_owned();
-                    organized += 1;
-                    outcomes.push(json!({
-                        "source": item.source_path,
-                        "target": item.target_path,
-                        "copied": cfg.mode != SorterMode::Extension,
-                        "error": ""
-                    }));
+        let mut manifest_path = None;
+        let mut session_id = None;
+        let run: Result<(), String> = (|| {
+            for item in items.iter_mut() {
+                if cancel.status() != 0 {
+                    cancelled = true;
+                    break;
                 }
-                Err(e) => {
-                    item.slot = CategorySlot::Review;
-                    item.reason = format!("整理写入失败：{e}");
+                if item.slot == CategorySlot::Review {
                     review += 1;
-                    outcomes.push(json!({
-                        "source": item.source_path,
-                        "target": item.target_path,
-                        "copied": false,
-                        "error": item.reason
-                    }));
+                    continue;
                 }
+                if item.organized {
+                    skipped += 1;
+                    continue;
+                }
+                if item.mode != cfg.mode
+                    || item.group_mode != cfg.group_mode
+                    || source_stamp(Path::new(&item.source_path))? != item.stamp
+                {
+                    return Err(format!(
+                        "扫描后模式或素材已变化，请重新扫描：{}",
+                        item.source_path
+                    ));
+                }
+                if cfg.mode == SorterMode::OrientationAccurate
+                    && item.is_video
+                    && (item.plan["framesUsed"].as_u64().unwrap_or_default() < 1
+                        || !matches!(
+                            item.probe_source.as_str(),
+                            "onnx_agrees_metadata_v1" | "onnx_corrects_metadata_v1"
+                        ))
+                {
+                    return Err("准确模式缺少有效内容核验，请重新扫描".into());
+                }
+                let rotate = item.plan["requiresRotationFix"] == true;
+                let archive = cfg.mode == SorterMode::OrientationAccurate
+                    && (rotate || !(cfg.delete_originals_after_verify && item.is_video));
+                let mut targets = vec![item.target_path.as_str()];
+                if archive {
+                    targets.push(field(&item.plan, "archiveDestination")?);
+                }
+                let mut conflict = false;
+                for target in &targets {
+                    self.state_call(
+                        names::SORTSTATE_PATHS_CHECK_PATH,
+                        json!({"root":root,"path":target}),
+                    )?;
+                    if Path::new(target).try_exists().map_err(|e| e.to_string())? {
+                        conflict = true;
+                    }
+                }
+                if conflict {
+                    item.slot = CategorySlot::Review;
+                    item.reason = "目标已存在，原位保留".into();
+                    review += 1;
+                    continue;
+                }
+                let id = if let Some(id) = session_id {
+                    id
+                } else {
+                    let response = self.state_call(
+                        names::SORTSTATE_MANIFEST_CREATE,
+                        json!(SortStateRootCtxRequest {
+                            ctx: self.state_ctx(),
+                            root: root.into()
+                        }),
+                    )?;
+                    let id = response["sessionId"].as_u64().ok_or("整理会话无效")?;
+                    session_id = Some(id);
+                    manifest_path = Some(field(&response, "path")?.to_owned());
+                    id
+                };
+                let apply = |kind: &str, target: &str| {
+                    self.state_call(names::SORTSTATE_MANIFEST_APPLY,json!({"sessionId":id,"kind":kind,"source":item.source_path,"target":target}))
+                };
+                if archive {
+                    if rotate {
+                        // 只在清单的临时副本改旋转矩阵，原始字节由归档与撤销保留。
+                        let staged = self.state_call(
+                            names::SORTSTATE_MANIFEST_TRANSFORMED_PREPARE,
+                            json!({"sessionId":id,"source":item.source_path,"target":targets[0]}),
+                        )?;
+                        let source = field(&staged, "stagedSource")?;
+                        let target = field(&staged, "stagedTarget")?;
+                        let transformed = (|| {
+                            std::fs::rename(source, target).map_err(|e| e.to_string())?;
+                            self.state_call(
+                                names::ORIENT_ROTATION_APPLY,
+                                json!({"path":target,"edit":item.plan["rotationEdit"]}),
+                            )?;
+                            self.state_call(
+                                names::SORTSTATE_MANIFEST_TRANSFORMED_COMMIT,
+                                json!({"sessionId":id}),
+                            )
+                        })();
+                        let cleanup =
+                            self.state_call(names::SORTSTATE_MANIFEST_TRANSFORMED_CLEANUP, staged);
+                        transformed?;
+                        cleanup?;
+                    } else {
+                        apply("Copy", targets[0])?;
+                    }
+                    apply("Archive", targets[1])?;
+                    item.plan["rotationFixed"] = json!(rotate);
+                    item.plan["status"] = json!("original_archived");
+                } else {
+                    apply("Archive", targets[0])?;
+                    if cfg.mode != SorterMode::Extension {
+                        item.plan["status"] = json!("renamed");
+                    }
+                }
+                item.organized = true;
+                organized += 1;
             }
+            Ok(())
+        })();
+        let success = run.is_ok() && !cancelled && review == 0;
+        if let Some(id) = session_id {
+            let finish = self.state_call(
+                names::SORTSTATE_MANIFEST_FINISH,
+                json!({"sessionId":id,"success":success}),
+            );
+            let dispose =
+                self.state_call(names::SORTSTATE_MANIFEST_DISPOSE, json!({"sessionId":id}));
+            finish?;
+            dispose?;
         }
-
-        let report = self
-            .backend
-            .call::<SortPlanReportExtension>(
-                &json!({
-                    "root": root,
-                    "dryRun": false,
-                    "cancelled": cancelled,
-                    "success": review == 0 && !cancelled,
-                    "message": format!("已整理 {organized} 项，跳过 {skipped} 项，需处理 {review} 项"),
-                    "copied": organized,
-                    "skipped": skipped,
-                    "review": review,
-                    "outcomes": outcomes,
-                    "enumerationErrors": [],
-                    "generatedAt": "2026-12-31T00:00:00+08:00",
-                    "markdownTime": "2026-12-31 00:00:00"
-                }),
-                &CallControl::new(),
-            )
-            .ok();
-
-        let latest_manifest = self.find_latest_manifest(root);
+        run?;
         let msg = if cancelled {
             format!("已停止整理：已处理 {organized} 项")
         } else {
             format!("整理完成：成功 {organized} 项 · 跳过 {skipped} 项 · 需处理 {review} 项")
         };
+        let now = crate::format_convert::now_iso8601_utc8();
+        let mut request = json!({"root":root,"success":success,"dryRun":false,"cancelled":cancelled,"generatedAt":now,"markdownTime":now});
+        let report=if cfg.mode==SorterMode::Extension {
+            request["message"]=json!(msg);
+            request["copied"]=json!(organized);
+            request["skipped"]=json!(skipped);
+            request["review"]=json!(review);
+            request["locationRecordPath"]=json!(manifest_path.as_deref().unwrap_or_default());
+            request["outcomes"]=Value::Array(items.iter().map(|item|json!({"source":item.source_path,"target":item.target_path,"copied":item.organized,"archive":if item.organized {item.target_path.as_str()} else {""},"error":item.reason})).collect());
+            self.backend.call::<SortPlanReportExtension>(&request,&CallControl::new())
+        }else{
+            request["options"]=options(cfg);
+            request["manifestPath"]=json!(manifest_path.as_deref().unwrap_or_default());
+            request["resultMessage"]=json!(msg);
+            request["resultVerified"]=json!(organized);
+            request["plans"]=Value::Array(items.iter().map(|item|{
+                let mut plan=item.plan.clone();
+                plan["wasCopied"]=json!(item.organized);
+                if item.slot==CategorySlot::Review {plan["category"]=json!("review");plan["review"]=json!(true);plan["error"]=json!(item.reason);}
+                plan
+            }).collect());
+            self.backend.call::<SortPlanReportOrientation>(&request,&CallControl::new())
+        }.map_err(|e|format!("生成整理报告失败：{e}"))?;
         Ok(SorterRunResult {
             organized_count: organized,
             skipped_count: skipped,
             review_count: review,
             cancelled,
-            manifest_path: latest_manifest,
-            markdown_report: report
-                .as_ref()
-                .map(|r| r.markdown.clone())
-                .unwrap_or_else(|| format!("# 素材整理报告\n\n- 目录：{root}\n- {msg}\n")),
-            json_report: report.map(|r| r.json).unwrap_or_else(|| {
-                json!({ "root": root, "organized": organized, "review": review }).to_string()
-            }),
+            manifest_path,
+            markdown_report: report.markdown,
+            json_report: report.json,
             message: msg,
         })
     }
@@ -752,71 +918,68 @@ impl SorterService {
                 .map_err(|e| format!("后缀整理撤销失败：{e}"))?;
             return Ok(ext.result);
         }
-        if let Some(res_val) = begin.get("result")
-            && let Ok(res) = serde_json::from_value::<SortUndoResult>(res_val.clone())
-        {
-            return Ok(res);
+        if begin["done"] == true {
+            return undo_result(&begin);
         }
-        Ok(SortUndoResult {
-            success: true,
-            message: "已执行撤销".to_string(),
-            ..Default::default()
-        })
-    }
-}
-
-fn classify_dimensions(w: i32, h: i32) -> CategorySlot {
-    if w <= 0 || h <= 0 {
-        return CategorySlot::Review;
-    }
-    let ratio = w as f64 / h as f64;
-    if (ratio - 1.0).abs() <= 0.08 {
-        CategorySlot::Square
-    } else if w > h {
-        CategorySlot::Horizontal
-    } else {
-        CategorySlot::Vertical
-    }
-}
-
-fn orientation_target_path(
-    root: &str,
-    group_name: &str,
-    slot: CategorySlot,
-    cfg: &SorterScanConfig,
-    file_name: &str,
-) -> String {
-    let bucket = match slot {
-        CategorySlot::Horizontal => cfg.horizontal_folder.as_str(),
-        CategorySlot::Vertical => cfg.vertical_folder.as_str(),
-        CategorySlot::Square => "方版素材",
-        CategorySlot::Image => "图片",
-        CategorySlot::Review => "需处理",
-    };
-    let folder = if group_name.is_empty() || group_name == "默认分组" {
-        PathBuf::from(root).join(bucket)
-    } else {
-        PathBuf::from(root).join(format!("{group_name}_{bucket}"))
-    };
-    folder.join(file_name).to_string_lossy().into_owned()
-}
-
-fn unique_destination(path: &Path) -> PathBuf {
-    if !path.exists() {
-        return path.to_path_buf();
-    }
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| format!(".{e}"))
-        .unwrap_or_default();
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    for idx in 1..10_000usize {
-        let cand = parent.join(format!("{stem}_{idx}{ext}"));
-        if !cand.exists() {
-            return cand;
+        let session_id = begin["sessionId"].as_u64().ok_or("未取得撤销会话")?;
+        let mut request = json!({"sessionId":session_id});
+        loop {
+            let step = match self
+                .backend
+                .call::<SortStateUndoAdvance>(&request, &CallControl::new())
+            {
+                Ok(step) => step,
+                Err(err) => {
+                    let failed = self.state_call(
+                        names::SORTSTATE_UNDO_FAIL,
+                        json!({"sessionId":session_id,"message":err.to_string()}),
+                    )?;
+                    return undo_result(&failed);
+                }
+            };
+            if step["done"] == true {
+                return undo_result(&step);
+            }
+            let entry = &step["waiting"]["entry"];
+            let result = match step["action"].as_str() {
+                Some("archive") => restore_archive(entry),
+                _ => Err("无法安全执行此撤销动作，已停止".into()),
+            };
+            request = json!({"sessionId":session_id,"callbackOk":result.is_ok(),"callbackError":result.err(),"callbackStage":"apply"});
         }
     }
-    path.to_path_buf()
+}
+
+fn field<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
+    value[key]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("整理响应缺少 {key}"))
+}
+
+fn undo_result(response: &Value) -> Result<SortUndoResult, String> {
+    serde_json::from_value(response["result"].clone()).map_err(|e| format!("撤销结果无效：{e}"))
+}
+
+fn restore_archive(entry: &Value) -> Result<(), String> {
+    let source = field(entry, "source")?;
+    let target = field(entry, "target")?;
+    // DLL 已预检身份并锁定本批次。先原子创建无覆盖链接，成功后才移除分类路径。
+    std::fs::hard_link(target, source).map_err(|e| format!("恢复原位失败：{e}"))?;
+    std::fs::remove_file(target).map_err(|e| format!("原件已恢复，移除分类链接失败：{e}"))
+}
+
+fn source_stamp(path: &Path) -> Result<(u64, std::time::SystemTime), String> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|e| format!("读取素材失败：{e}"))?;
+    if !metadata.is_file() {
+        return Err(format!("无效素材文件：{}", path.display()));
+    }
+    Ok((
+        metadata.len(),
+        metadata.modified().map_err(|e| e.to_string())?,
+    ))
+}
+
+fn options(cfg: &SorterScanConfig) -> Value {
+    json!({"groupMode":cfg.group_mode as i32,"orientationMode":i32::from(cfg.mode==SorterMode::OrientationAccurate),"horizontalFolderName":cfg.horizontal_folder,"verticalFolderName":cfg.vertical_folder,"enableDirectMl":cfg.enable_direct_ml,"deleteOriginalsAfterVerify":cfg.delete_originals_after_verify})
 }
