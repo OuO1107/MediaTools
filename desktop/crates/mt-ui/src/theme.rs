@@ -91,11 +91,31 @@ pub fn apply(tokens: Tokens, cx: &mut App) {
         theme.radius_lg = px(radius::CARD);
         // 保持 16px 作为组件库 rem 基准，正文字号 13.5px 在窗口根节点显式设置
         theme.font_size = px(16.0);
-        theme.font_family = fonts::UI.into();
+        if theme.font_family.is_empty() {
+            theme.font_family = fonts::UI.into();
+        }
         theme.mono_font_family = fonts::MONO.into();
     });
 
     cx.set_global(tokens);
+}
+
+/// 更新界面字体（空字符串恢复默认 `Segoe UI Variable Text`）。
+pub fn apply_ui_font(font_family: &str, cx: &mut App) {
+    let trimmed = font_family.trim();
+    let target = if trimmed.is_empty() {
+        fonts::UI.to_string()
+    } else {
+        trimmed.to_string()
+    };
+    Theme::update(cx, |theme| {
+        theme.font_family = target.into();
+    });
+}
+
+/// 同步系统关闭动画设置到 GPUI（FOUNDATION §3.5）。
+pub fn sync_reduce_motion(reduced: bool, cx: &mut App) {
+    cx.set_reduce_motion(reduced);
 }
 
 /// 初始化 `mt-ui`（组件库 + 中文文案 + 默认浅色令牌）。

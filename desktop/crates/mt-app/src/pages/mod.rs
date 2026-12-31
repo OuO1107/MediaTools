@@ -1,6 +1,14 @@
+pub mod format_convert;
+pub mod photo_layout;
+pub mod settings;
+
+pub use format_convert::FormatConvertPage;
+pub use photo_layout::PhotoLayoutPage;
+pub use settings::SettingsPage;
+
 use gpui_kit::{
-    App, Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div,
-    px,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Window, div, px,
 };
 use mt_ui::{
     ActiveTokens as _, Badge, BadgeTone, Card, EmptyState, Icon, PageInsetSpec, PageScaffold,
@@ -8,7 +16,7 @@ use mt_ui::{
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// 页面导航附带参数（如从首页更新条直达设置页更新区）。
+/// 页面导航附带参数（如从首页或格式转换页直达设置页外部工具区）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NavParam {
     Section(SharedString),
@@ -120,7 +128,9 @@ impl PageId {
     }
 
     pub fn from_key(key: &str) -> Option<Self> {
-        NAV_ORDER.into_iter().find(|p| p.key() == key)
+        NAV_ORDER
+            .into_iter()
+            .find(|p| p.key().eq_ignore_ascii_case(key))
     }
 
     pub const fn title(self) -> &'static str {
@@ -226,9 +236,83 @@ pub trait StudioPage: Render {
     }
 }
 
+/// 外壳页面槽位：首次打开按页面类型懒创建并长驻，切页不重建实体。
+#[derive(Clone)]
+pub enum PageSlot {
+    FormatConvert(Entity<FormatConvertPage>),
+    Settings(Entity<SettingsPage>),
+    PhotoLayout(Entity<PhotoLayoutPage>),
+    Placeholder(Entity<PlaceholderPage>),
+}
+
+impl PageSlot {
+    pub fn create(page: PageId, window: &mut Window, cx: &mut App) -> Self {
+        match page {
+            PageId::FormatConvert => {
+                Self::FormatConvert(cx.new(|cx| FormatConvertPage::new(window, cx)))
+            }
+            PageId::Settings => Self::Settings(cx.new(|cx| SettingsPage::new(window, cx))),
+            PageId::PhotoLayout => Self::PhotoLayout(cx.new(|cx| PhotoLayoutPage::new(window, cx))),
+            other => Self::Placeholder(cx.new(|_| PlaceholderPage::new(other))),
+        }
+    }
+
+    pub fn on_enter(&self, param: Option<NavParam>, window: &mut Window, cx: &mut App) {
+        match self {
+            Self::FormatConvert(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
+            Self::Settings(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
+            Self::PhotoLayout(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
+            Self::Placeholder(e) => e.update(cx, |p, cx| p.on_enter(param, window, cx)),
+        }
+    }
+
+    pub fn on_leave(&self, cx: &mut App) {
+        match self {
+            Self::FormatConvert(e) => e.update(cx, |p, cx| p.on_leave(cx)),
+            Self::Settings(e) => e.update(cx, |p, cx| p.on_leave(cx)),
+            Self::PhotoLayout(e) => e.update(cx, |p, cx| p.on_leave(cx)),
+            Self::Placeholder(e) => e.update(cx, |p, cx| p.on_leave(cx)),
+        }
+    }
+
+    pub fn blocks_shell_shortcuts(&self, cx: &App) -> bool {
+        match self {
+            Self::FormatConvert(e) => e.read(cx).blocks_shell_shortcuts(cx),
+            Self::Settings(e) => e.read(cx).blocks_shell_shortcuts(cx),
+            Self::PhotoLayout(e) => e.read(cx).blocks_shell_shortcuts(cx),
+            Self::Placeholder(e) => e.read(cx).blocks_shell_shortcuts(cx),
+        }
+    }
+
+    pub fn entity_id(&self) -> gpui_kit::EntityId {
+        match self {
+            Self::FormatConvert(e) => e.entity_id(),
+            Self::Settings(e) => e.entity_id(),
+            Self::PhotoLayout(e) => e.entity_id(),
+            Self::Placeholder(e) => e.entity_id(),
+        }
+    }
+
+    pub fn placeholder(&self) -> Option<Entity<PlaceholderPage>> {
+        match self {
+            Self::Placeholder(e) => Some(e.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn into_any_element(self) -> AnyElement {
+        match self {
+            Self::FormatConvert(e) => e.into_any_element(),
+            Self::Settings(e) => e.into_any_element(),
+            Self::PhotoLayout(e) => e.into_any_element(),
+            Self::Placeholder(e) => e.into_any_element(),
+        }
+    }
+}
+
 static NEXT_INSTANCE_ID: AtomicUsize = AtomicUsize::new(1);
 
-/// 地基阶段占位页（记录实例编号与进入次数，验证切页不重建实体）。
+/// 尚未迁移页面的占位视图（记录实例编号与进入次数，验证切页不重建实体）。
 pub struct PlaceholderPage {
     page: PageId,
     instance_id: usize,
@@ -285,7 +369,7 @@ impl Render for PlaceholderPage {
                         .child(EmptyState::new(
                             page.icon(),
                             format!("{} — 尚未迁移", page.title()),
-                            "当前处于阶段 1 外壳与地基验证，业务页面将在阶段 2/3 按图纸接入。",
+                            "当前处于阶段 2 样板页验证，其余页面将在阶段 3 按图纸接入。",
                         ))
                         .child(
                             div()

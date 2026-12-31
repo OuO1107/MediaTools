@@ -7,7 +7,7 @@ pub mod toast;
 
 use crate::app_state::AppState;
 use crate::commands::*;
-use crate::pages::{NavParam, PageId, PlaceholderPage, StudioPage};
+use crate::pages::{NavParam, PageId, PageSlot, PlaceholderPage};
 use crate::shell::palette::{render_command_palette, render_shortcuts_overlay};
 use crate::shell::shortcuts::{SHELL_KEY_CONTEXT, page_for_shortcut_index};
 use crate::shell::sidebar::render_sidebar;
@@ -34,7 +34,7 @@ pub enum OverlayMode {
 
 pub struct AppShell {
     active_page: PageId,
-    pages: HashMap<PageId, Entity<PlaceholderPage>>,
+    pages: HashMap<PageId, PageSlot>,
     sidebar_open: bool,
     hovered_dock: Option<usize>,
     overlay: OverlayMode,
@@ -50,8 +50,11 @@ pub struct AppShell {
 
 impl AppShell {
     pub fn new(initial_page: PageId, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let weak_shell = cx.entity().downgrade();
+        cx.global_mut::<AppState>().register_shell(weak_shell);
+
         let mut pages = HashMap::new();
-        let first = cx.new(|_| PlaceholderPage::new(initial_page));
+        let first = PageSlot::create(initial_page, window, cx);
         pages.insert(initial_page, first);
 
         let palette_input = cx.new(|cx| InputState::new(window, cx).placeholder("搜索页面或命令…"));
@@ -156,7 +159,11 @@ impl AppShell {
     }
 
     pub fn page_entity(&self, page: PageId) -> Option<Entity<PlaceholderPage>> {
-        self.pages.get(&page).cloned()
+        self.pages.get(&page).and_then(PageSlot::placeholder)
+    }
+
+    pub fn page_slot(&self, page: PageId) -> Option<&PageSlot> {
+        self.pages.get(&page)
     }
 
     pub fn sync_tasks_now(&mut self, cx: &mut Context<Self>) {
@@ -180,27 +187,40 @@ impl AppShell {
         }
         if target == self.active_page {
             if let Some(p) = self.pages.get(&target).cloned() {
-                p.update(cx, |page, cx| page.on_enter(param, window, cx));
+                p.on_enter(param, window, cx);
             }
             cx.notify();
             return;
         }
 
         if let Some(prev) = self.pages.get(&self.active_page).cloned() {
-            prev.update(cx, |page, cx| page.on_leave(cx));
+            prev.on_leave(cx);
         }
 
         let is_new = !self.pages.contains_key(&target);
         let next = self
             .pages
             .entry(target)
-            .or_insert_with(|| cx.new(|_| PlaceholderPage::new(target)))
+            .or_insert_with(|| PageSlot::create(target, window, cx))
             .clone();
-        if !is_new {
-            next.update(cx, |page, cx| page.on_enter(param, window, cx));
+        if !is_new || param.is_some() {
+            next.on_enter(param, window, cx);
         }
 
         self.active_page = target;
+        // 记忆上次访问页（仅在非隔离/可写模式下后台落盘，避免阻塞切页）
+        let settings = cx.global::<AppState>().settings.clone();
+        let key = target.key().to_string();
+        if settings.read_only_error().is_none() {
+            cx.background_spawn(async move {
+                let mut doc = settings.snapshot();
+                if doc.last_page() != key {
+                    doc.set_last_page(&key);
+                    let _ = settings.commit(doc);
+                }
+            })
+            .detach();
+        }
         if f32::from(window.viewport_size().width) < layout::SIDEBAR_OVERLAY_BREAKPOINT {
             self.sidebar_open = false;
         }
@@ -217,12 +237,30 @@ impl AppShell {
     }
 
     pub fn toggle_theme(&mut self, cx: &mut Context<Self>) {
-        let next = match cx.global::<AppState>().preferred_scheme {
+        let next = match cx.global::<AppState>().resolve_effective_scheme() {
             Scheme::Dark => Scheme::Light,
             Scheme::Light | Scheme::HighContrast => Scheme::Dark,
         };
-        cx.global_mut::<AppState>().preferred_scheme = next;
+        let mode_str = if next == Scheme::Dark {
+            "Dark"
+        } else {
+            "Light"
+        };
+        {
+            let state = cx.global_mut::<AppState>();
+            state.theme_mode = mode_str.to_string();
+            state.preferred_scheme = next;
+        }
         AppState::apply_appearance(cx);
+        let settings = cx.global::<AppState>().settings.clone();
+        if settings.read_only_error().is_none() {
+            cx.background_spawn(async move {
+                let mut doc = settings.snapshot();
+                doc.set_theme_mode(mode_str);
+                let _ = settings.commit(doc);
+            })
+            .detach();
+        }
         cx.notify();
     }
 
@@ -280,7 +318,7 @@ impl AppShell {
             return true;
         }
         if let Some(page) = self.pages.get(&self.active_page)
-            && page.read(cx).blocks_shell_shortcuts(cx)
+            && page.blocks_shell_shortcuts(cx)
         {
             return true;
         }
@@ -354,7 +392,11 @@ impl Render for AppShell {
             })
         };
 
-        let active_view = self.pages.get(&self.active_page).cloned();
+        let active_view = self
+            .pages
+            .get(&self.active_page)
+            .cloned()
+            .map(PageSlot::into_any_element);
         let current_scheme = tokens.scheme;
 
         let titlebar = render_titlebar(

@@ -333,3 +333,11 @@ pub fn find_dll_path() -> Result<PathBuf, BackendError> {
         )))
     }
 }
+
+impl NativeBackend {
+    /// 安全封装：加载指定路径的 `rust_lut_backend.dll` 并校验 ABI 版本等于 2。
+    pub fn load_verified(path: &Path) -> Result<Self, BackendError> {
+        // SAFETY: 本模块负责校验 ABI=2 与导出符号签名，外部 crate 无需直接写 unsafe。
+        unsafe { Self::load(path) }
+    }
+}

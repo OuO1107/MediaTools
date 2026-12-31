@@ -10,12 +10,16 @@ workspace = true
 
 [dependencies]
 gpui-kit.workspace = true
+image.workspace = true
 mt-backend = { path = "../mt-backend" }
 mt-contract = { path = "../mt-contract" }
+mt-platform = { path = "../mt-platform" }
+mt-services = { path = "../mt-services" }
 mt-ui = { path = "../mt-ui" }
 serde.workspace = true
 serde_json.workspace = true
 smol.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 gpui-kit = { version = "=1.2.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11", "test-support"] }

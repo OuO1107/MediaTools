@@ -9,7 +9,7 @@ pub use components::*;
 pub use icons::Icon;
 pub use layout::{PageInsetSpec, PageInsets, SETTINGS_CONTENT_WIDTH, WidthClass};
 pub use motion::{Curve, LoopKeyframe, LoopKeyframes, PRESS_OFFSET, apply_button_press};
-pub use theme::{ActiveTokens, apply, init};
+pub use theme::{ActiveTokens, apply, apply_ui_font, init, sync_reduce_motion};
 pub use tokens::{
     ACCENT_PRESETS, CANVAS_BG_PRESETS, ColorPreset, DEFAULT_ACCENT_RGB, GradientPair, Scheme,
     SystemColors, Tokens, argb, font_size, fonts, format_hex_rgb, height, line_height, opacity,
