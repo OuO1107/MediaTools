@@ -1,0 +1,40 @@
+{
+  "worker": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\release\\MediaTools.DecryptWorker.exe",
+  "bytes": 250368,
+  "no_args": {
+    "code": 2,
+    "stdout_bytes": 0,
+    "stderr_bytes": 0
+  },
+  "bad_args": {
+    "code": 2
+  },
+  "decrypt": {
+    "input": "D:/muse/jianying-tool/test-fixtures/drafts/roundtrip-111-20261225/24旗舰店2026年度回顾/draft_content.json",
+    "input_bytes": 400756,
+    "dll_dir": "D:\\muse\\jianying-tool\\vendor-dll\\11.1.0.14287-runtime",
+    "status": 0,
+    "detail": "decrypt(flag) ok=True len=300515",
+    "plaintext_bytes": 300515,
+    "plaintext_sha256": "8d9fc02601ffd911a4ab5f06ed63f51ab65b91500376d54af8b1c1f66a6869fd",
+    "first16_hex": "7b226964223a2237353041423145422d",
+    "json_object": true,
+    "json_top_fields": 18,
+    "parse_error": null,
+    "exit_code": 0,
+    "stdout_bytes": 152,
+    "stderr_bytes": 0
+  },
+  "bad_dir": {
+    "status": 2,
+    "detail": "组件目录里没有 videoeditor.dll",
+    "plaintext_bytes": 0,
+    "exit_code": 0
+  },
+  "tiny_payload": {
+    "status": 1,
+    "detail": "decrypt(flag) ok=False len=0，decrypt(plain) len=4 non-json",
+    "plaintext_bytes": 4,
+    "exit_code": 0
+  }
+}

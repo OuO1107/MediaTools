@@ -1,0 +1,159 @@
+{
+  "agent": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\release\\MediaTools.BossKeyAgent.exe",
+  "bytes": 936448,
+  "elevated": true,
+  "pid": 68264,
+  "steps": {
+    "hello": {
+      "Id": 1,
+      "Kind": "status",
+      "Registered": true,
+      "Suspended": false,
+      "Hidden": false,
+      "Ok": true,
+      "Error": 0,
+      "Detail": "热键已注册；按一次藏好，再按一次回来。",
+      "HiddenCount": 0,
+      "Modifiers": 3,
+      "Key": 72,
+      "pages": 1,
+      "binding_count": 1
+    },
+    "enumerate": {
+      "Ok": true,
+      "Error": 0,
+      "Detail": "已取得 32 个候选窗口。",
+      "candidates": 32,
+      "pages": 2
+    },
+    "foreground": {
+      "Ok": true,
+      "Error": 0,
+      "Detail": "已取得当前前台窗口。",
+      "candidates": 1
+    },
+    "pipe_toggle_hide": {
+      "Hidden": true,
+      "HiddenCount": 1,
+      "Ok": true,
+      "Error": 0,
+      "Detail": "已确认隐藏 1/1 个窗口；本次待恢复 1 个。",
+      "window_visible": false,
+      "window_visible_after_200ms": false
+    },
+    "pipe_restore": {
+      "Hidden": false,
+      "HiddenCount": 0,
+      "Ok": true,
+      "Error": 0,
+      "Detail": "本次隐藏已恢复。",
+      "window_visible": true,
+      "window_visible_after_100ms": true
+    },
+    "hotkey_hide": {
+      "detected": true,
+      "Hidden": true,
+      "HiddenCount": 1,
+      "Ok": true,
+      "Error": 0,
+      "Detail": "已请求隐藏 1 个窗口。",
+      "window_visible": false,
+      "polls": 1
+    },
+    "hotkey_restore": {
+      "detected": true,
+      "Hidden": false,
+      "HiddenCount": 0,
+      "Ok": true,
+      "Error": 0,
+      "Detail": "本次隐藏已恢复。",
+      "window_visible": true,
+      "polls": 1
+    },
+    "settled": {
+      "Registered": true,
+      "Suspended": false,
+      "Hidden": false,
+      "HiddenCount": 0,
+      "Ok": true,
+      "Error": 0,
+      "Detail": "本次隐藏已恢复。"
+    },
+    "suspend": {
+      "Registered": false,
+      "Suspended": true,
+      "Hidden": false,
+      "Ok": true,
+      "Error": 0,
+      "Detail": "录制期间热键已暂停；取消或离页时恢复。"
+    },
+    "suspended_hotkey_ignored": {
+      "Hidden": false,
+      "window_visible": true
+    },
+    "resume": {
+      "Registered": true,
+      "Suspended": false,
+      "Hidden": false,
+      "Ok": true,
+      "Error": 0,
+      "Detail": "热键已注册；按一次藏好，再按一次回来。"
+    },
+    "apply_new_chord": {
+      "Registered": true,
+      "Suspended": false,
+      "Hidden": false,
+      "Ok": true,
+      "Error": 0,
+      "Detail": "热键已注册；按一次藏好，再按一次回来。",
+      "Modifiers": 3,
+      "Key": 74
+    },
+    "old_chord_ignored": {
+      "Hidden": false,
+      "window_visible": true
+    },
+    "new_chord_hide": {
+      "detected": true,
+      "Hidden": true,
+      "HiddenCount": 1,
+      "Done": "已请求隐藏 1 个窗口。",
+      "window_visible": false
+    },
+    "stop": {
+      "Id": 500,
+      "Kind": "status",
+      "Hidden": false,
+      "HiddenCount": 0,
+      "Ok": true,
+      "Error": 0,
+      "Detail": "本次隐藏已恢复。"
+    },
+    "window_visible_after_stop": true,
+    "scheduled_task_registered": true,
+    "task_has_handoff_dir": true,
+    "diagnostics_files": [
+      "bosskey-task-20261231-232928-p6792.log"
+    ],
+    "task_log_content": [
+      "2026-12-31T23:29:28.6647337+08:00\n计划任务已按最高权限注册，下次开机自启可用。已更新计划任务（F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\release\\MediaTools.BossKeyAgent.exe）。"
+    ],
+    "invalid_args_exit": 5,
+    "startup_diagnostics": [
+      "2026-12-31T23:29:32.5929275+08:00\n启动拒绝：定位参数无效，参数数量=1，未启动窗口控制或管道连接。"
+    ],
+    "pre_hello_eof_exit": 3,
+    "pre_hello_diagnostic_present": true
+  },
+  "target": {
+    "hwnd": 4133800,
+    "pid": 33216,
+    "ticks": 639343277682377294,
+    "class": "MediaToolsRustE2ETarget-6bf80f9a",
+    "title": "MediaTools Rust Agent E2E Target",
+    "path": "C:\\Users\\Administrator\\AppData\\Local\\Programs\\Python\\Python311\\python.exe"
+  },
+  "eof_after_stop": true,
+  "stop_exit_code": 0,
+  "ok": true
+}

@@ -1,0 +1,357 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.23s
+     Running `target\debug\xtask.exe ci`
+==> fmt: cargo fmt --all -- --check
+==> clippy: cargo clippy --workspace --all-targets -- -D warnings
+    Checking mt-bosskey-agent v0.1.0 (F:\muse\orca-workspaces\MediaTools-debug\gpui-frontend\desktop\crates\mt-bosskey-agent)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 10.49s
+==> windows check: cargo check --workspace --target x86_64-pc-windows-msvc
+    Checking mt-bosskey-agent v0.1.0 (F:\muse\orca-workspaces\MediaTools-debug\gpui-frontend\desktop\crates\mt-bosskey-agent)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.67s
+==> test: cargo test --workspace
+   Compiling mt-bosskey-agent v0.1.0 (F:\muse\orca-workspaces\MediaTools-debug\gpui-frontend\desktop\crates\mt-bosskey-agent)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.30s
+     Running unittests src\lib.rs (target\debug\build\mt-app/6927a1a15d0eb7e3\out\mt_app-6927a1a15d0eb7e3.exe)
+
+running 6 tests
+test pages::split_lut::player::tests::real_mpv_lut_render_images_play_pause_seek_and_stop ... ignored, 需 MT_BACKEND_DLL、MT_MPV_DLL、MT_TEST_VIDEO、MT_TEST_CUBE 和 D3D11 GPU
+test shell::dock::tests::center_nav_layout_matches_winui_calculator ... ok
+test shell::dock::tests::dock_geometry_and_stable_hit_test_match_winui_motion ... ok
+test shell::toast::tests::queue_shows_sequentially_and_caps_pending_at_eight ... ok
+test task_hub::tests::task_lifecycle_install_lock_and_capsule_formatting ... ok
+test task_hub::tests::stop_cancels_shutdown_token_and_waits_for_drain ... ok
+
+test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src\main.rs (target\debug\build\mt-app/a6af24edf254765f\out\mt_app-a6af24edf254765f.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\asset_parser_page.rs (target\debug\build\mt-app/73e1b407b8af75c7\out\asset_parser_page-73e1b407b8af75c7.exe)
+
+running 3 tests
+test asset_parser_page_renders_sources_persist_and_auto_targets ... ok
+test asset_parser_account_modal_login_save_clear_and_home ... ok
+test asset_parser_filters_quick_select_and_history_persist ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests\home_page.rs (target\debug\build\mt-app/34301820a8d0e24d\out\home_page-34301820a8d0e24d.exe)
+
+running 3 tests
+test home_nine_tile_loops_vary_and_reduce_motion_returns_resting ... ok
+test home_lifecycle_hover_and_on_leave_stop_all_timers ... ok
+test home_renders_greeting_clock_workflow_and_nine_tiles ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests\mcp_stdio.rs (target\debug\build\mt-app/a4a4717c83ea3f26\out\mcp_stdio-a4a4717c83ea3f26.exe)
+
+running 6 tests
+test ai_access_disabled_rejects_tool_calls ... ignored, 需要 ABI 2 真实 DLL 的 automation.* 操作，设置 MT_BACKEND_DLL
+test invalid_arguments_and_basic_tool_paths ... ignored, 需要 ABI 2 真实 DLL 的 automation.* 操作，设置 MT_BACKEND_DLL
+test protocol_initialize_list_ping_and_errors ... ignored, 需要 ABI 2 真实 DLL 的 automation.* 操作，设置 MT_BACKEND_DLL
+test config_dir_argument_and_mcp_flag_resolution ... ok
+test presence_round_trip_supports_winui_and_gpui ... ok
+test stdio_session_writes_only_json_lines_and_clears_presence ... ok
+
+test result: ok. 3 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\phase3a_pages.rs (target\debug\build\mt-app/44a54732a43199a5\out\phase3a_pages-44a54732a43199a5.exe)
+
+running 4 tests
+test split_lut_page_covers_modes_sliders_keyboard_hold_and_d4_no_mpv_static_rule ... ok
+test sorter_page_scans_directory_and_filters_t9_five_slots ... ok
+test ingest_page_lists_drives_resolves_destination_and_navigates_to_sorter ... ok
+test boss_key_page_records_hotkey_blocks_shell_shortcuts_and_manages_presets ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\shell.rs (target\debug\build\mt-app/65c26852f788624b\out\shell-65c26852f788624b.exe)
+
+running 3 tests
+test task_capsule_and_toast_queue_behave_per_spec ... ok
+test alt_shortcuts_follow_t10_order_and_respect_input_focus ... ok
+test dock_and_sidebar_navigate_all_11_pages_without_recreating_entities ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+
+     Running tests\template_pages.rs (target\debug\build\mt-app/e28240da41fea2d8\out\template_pages-e28240da41fea2d8.exe)
+
+running 5 tests
+test photo_layout_keyboard_focus_receives_space_and_undo_redo_via_shell ... ok
+test format_convert_covers_empty_partial_failure_cancel_and_backend_error ... ok
+test photo_layout_covers_mixed_import_modes_reorder_undo_and_export_outcomes ... ok
+test template_pages_survive_100_150_200_dpi_scales_and_narrow_wide_resizes ... ok
+test settings_covers_theme_accent_jump_rail_mcp_and_readonly_guard ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+
+     Running tests\timeline_page.rs (target\debug\build\mt-app/2637e75a24570bcb\out\timeline_page-2637e75a24570bcb.exe)
+
+running 3 tests
+test timeline_conversion_success_cancel_copy_and_open_output ... ok
+test timeline_page_renders_search_filter_timecode_and_advanced ... ok
+test timeline_board_renders_multitrack_and_detail_filters ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+     Running tests\watermark_page.rs (target\debug\build\mt-app/31de2f9b7bdb139a\out\watermark_page-31de2f9b7bdb139a.exe)
+
+running 3 tests
+test watermark_empty_state_and_preset_panel_render_without_text_or_tiled_controls ... ok
+test watermark_mode_anchor_slider_and_preset_persistence ... ok
+test watermark_import_override_and_batch_export_flow ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running unittests src\lib.rs (target\debug\build\mt-backend/6db3fbd466558b82\out\mt_backend-6db3fbd466558b82.exe)
+
+running 3 tests
+test control::tests::first_stop_reason_wins ... ok
+test fake::tests::unknown_operation_matches_real_backend_message ... ok
+test fake::tests::on_steps_reports_progress_and_honors_cancel ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\abi.rs (target\debug\build\mt-backend/9f1d6149272598d5\out\abi-9f1d6149272598d5.exe)
+
+running 1 test
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.26s
+
+thread '<unnamed>' (41460) panicked at crates\mt-backend\tests\abi.rs:140:9:
+intentional callback panic across FFI
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread '<unnamed>' (49484) panicked at crates\mt-backend\tests\abi.rs:140:9:
+intentional callback panic across FFI
+
+thread '<unnamed>' (59116) panicked at crates\mt-backend\tests\abi.rs:140:9:
+intentional callback panic across FFI
+
+thread '<unnamed>' (19204) panicked at crates\mt-backend\tests\abi.rs:140:9:
+intentional callback panic across FFI
+test ffi_five_hard_rules_and_zero_buffer_leak ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+     Running tests\real_dll.rs (target\debug\build\mt-backend/55c95ffe9b0df3cf\out\real_dll-55c95ffe9b0df3cf.exe)
+
+running 1 test
+test real_dll_six_point_roundtrip ... ignored, 需要真实 rust_lut_backend.dll（设置 MT_BACKEND_DLL）
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\build\mt-bosskey-agent/163687638572198d\out\mt_bosskey_agent-163687638572198d.exe)
+
+running 16 tests
+test diagnostics::tests::formats_known_offset ... ok
+test protocol::tests::chord_validation_matches ... ok
+test launch::tests::legacy_validation ... ok
+test launch::tests::task_command_extraction ... ok
+test targets::tests::resolve_exact_and_single_fallback ... ok
+test recovery::tests::placement_size_matches ... ok
+test protocol::tests::null_collections_use_chinese_validation_messages ... ok
+test protocol::tests::invalid_more_candidates ... ok
+test protocol::tests::unknown_field_rejected ... ok
+test targets::tests::resolve_all_claims_exact_first_and_conflicts ... ok
+test protocol::tests::packet_roundtrip_pascal_case ... ok
+test protocol::tests::request_cannot_carry_candidates ... ok
+test recovery::tests::recovery_document_validation_and_roundtrip ... ok
+test diagnostics::tests::timestamp_shape ... ok
+test protocol::tests::status_pagination ... ok
+test launch::tests::params_file_roundtrip_and_safety ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\build\mt-contract/285e8fa02b97fd46\out\mt_contract-285e8fa02b97fd46.exe)
+
+running 4 tests
+test error::tests::splits_all_known_settings_error_codes ... ok
+test format::tests::published_convert_result_beats_cancel ... ok
+test format::tests::history_entry_roundtrips_integer_category ... ok
+test batch::tests::batch_item_maps_all_four_outcomes ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\build\mt-decrypt-worker/4c8ecd2990578094\out\MediaTools_DecryptWorker-4c8ecd2990578094.exe)
+
+running 20 tests
+test native::tests::disguised_target_name_restores_dll_extension ... ok
+test native::tests::msvc_string_heap_layout_roundtrip ... ok
+test native::tests::msvc_string_read_rejects_invalid_layouts ... ok
+test protocol::tests::decrypt_request_empty_directory_and_payload_roundtrip ... ok
+test protocol::tests::decrypt_request_wire_layout_and_roundtrip ... ok
+test protocol::tests::quit_request_wire_layout_and_roundtrip ... ok
+test native::tests::path_helpers_match_dotnet_behavior ... ok
+test native::tests::msvc_string_sso_layout_roundtrip ... ok
+test protocol::tests::decrypt_request_rejects_oversized_directory ... ok
+test protocol::tests::looks_like_json_handles_bom_whitespace_and_prefixes ... ok
+test tests::net_int_parsing_matches_dotnet_number_styles_integer ... ok
+test tests::parses_pipe_and_parent_pid_arguments ... ok
+test protocol::tests::response_empty_detail_and_plaintext_roundtrip ... ok
+test protocol::tests::read_response_rejects_bad_frames ... ok
+test protocol::tests::response_roundtrip_and_wire_layout ... ok
+test protocol::tests::try_read_request_rejects_invalid_lengths ... ok
+test protocol::tests::try_read_request_rejects_bad_frames ... ok
+test tests::ignores_missing_or_invalid_argument_values ... ok
+test protocol::tests::response_truncates_detail_to_64k ... ok
+test native::tests::has_component_checks_plain_and_disguised_names ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\build\mt-fake-dll/d576db5a1f4415f1\out\mt_fake_dll-d576db5a1f4415f1.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\build\mt-gallery/1dc6553fc128afc8\out\mt_gallery-1dc6553fc128afc8.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\build\mt-platform/61c203abcb9802d3\out\mt_platform-61c203abcb9802d3.exe)
+
+running 6 tests
+test shell_ops::tests::native_path_prefixes_local_and_unc_like_backend ... ok
+test tests::fake_bundle_and_dpapi_roundtrip ... ok
+test shell_ops::tests::restore_file_rejects_tampered_backup_before_rename ... ok
+test shell_ops::tests::restore_file_refuses_to_overwrite_existing_original ... ok
+test shell_ops::tests::restore_file_handles_long_paths_for_both_names ... ok
+test tests::win32_appearance_fonts_dpapi_and_d3d11_lut_work_on_real_host ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running unittests src\lib.rs (target\debug\build\mt-services/249252f157525342\out\mt_services-249252f157525342.exe)
+
+running 12 tests
+test photo_layout::tests::split_orientation_puts_square_into_landscape ... ok
+test format_convert::tests::encrypted_music_recognizes_single_and_double_extensions ... ok
+test sorter_service::tests::prepare_rotation_undo_accepts_valid_record ... ok
+test sorter_service::tests::prepare_rotation_undo_rejects_invalid_matrix_and_rotations ... ok
+test sorter_service::tests::prepare_rotation_undo_rejects_changed_rotation_marker ... ok
+test sorter_service::tests::prepare_rotation_undo_rejects_missing_fingerprint_fields ... ok
+test settings_service::tests::settings_document_preserves_unknown_fields ... ok
+test tools_service::tests::external_tools_catalog_loads_all_six_entries ... ok
+test sorter_service::tests::prepare_rotation_undo_rejects_fingerprint_mismatch ... ok
+test tools_service::tests::verify_file_sha256_starts_from_file_beginning ... ok
+test watermark_service::tests::watermark_save_preserves_extensions_by_id_and_drops_deleted_presets ... ok
+test settings_service::tests::first_launch_backs_up_existing_settings_once ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\real_batch_pages.rs (target\debug\build\mt-services/21c5a04efda1fa90\out\real_batch_pages-21c5a04efda1fa90.exe)
+
+running 3 tests
+test real_parser_dpapi_roundtrip ... ignored, 需真实 DLL、Windows DPAPI 与独立测试目录
+test real_timeline_discover_parse_and_convert_plain_draft ... ignored, 需真实 DLL、隔离目录及测试库的明文 normal 工程与 ffprobe
+test real_watermark_two_slots_export_png ... ignored, 需真实 DLL、隔离目录及测试库的透明 PNG 与照片
+
+test result: ok. 0 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\real_ingest.rs (target\debug\build\mt-services/1320185799c1998d\out\real_ingest-1320185799c1998d.exe)
+
+running 3 tests
+test real_conflict_cancel_and_failed_scan ... ignored, 需要 MT_BACKEND_DLL 和 perf-test-lib
+test real_copy_verify_restore_and_repair ... ignored, 需要 MT_BACKEND_DLL 和 perf-test-lib
+test real_destination_persists_root_only ... ignored, 需要 MT_BACKEND_DLL 和 perf-test-lib
+
+test result: ok. 0 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\real_services.rs (target\debug\build\mt-services/b4c54a13ec40347a\out\real_services-b4c54a13ec40347a.exe)
+
+running 5 tests
+test real_format_convert_service_converts_wav_and_persists_history ... ignored, 需真实 rust_lut_backend.dll 与 D:\muse\perf-test-lib 素材
+test real_lut_export_checks_rgb_point_counts ... ignored, 需要 ABI 2 DLL 与 warm-grade.cube 测试样本
+test real_lut_service_gpu_matches_cpu_and_computes_delta_scope ... ignored, 需真实 rust_lut_backend.dll、RTX GPU 与 D:\muse\perf-test-lib\_perf\warm-grade.cube
+test real_photo_layout_service_probes_computes_and_exports ... ignored, 需真实 rust_lut_backend.dll 与 D:\muse\perf-test-lib\SorterInput\images\photos
+test real_settings_service_preserves_unknown_fields_and_roundtrips_backup ... ignored, 需真实 rust_lut_backend.dll 与测试素材库，运行：cargo test -p mt-services --test real_services -- --ignored
+
+test result: ok. 0 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\real_sorter.rs (target\debug\build\mt-services/9fc681b6513815ea\out\real_sorter-9fc681b6513815ea.exe)
+
+running 1 test
+test real_sorter_roundtrip ... ignored, 需真实 DLL、perf-test-lib 及 ONNX Runtime
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\build\mt-ui/227af5978e197348\out\mt_ui-227af5978e197348.exe)
+
+running 10 tests
+test components::canvas_surface::tests::canvas_viewport_zoom_keeps_anchor_fixed_and_fits_bounds ... ok
+test components::media_stage::tests::fitted_image_rect_preserves_aspect_and_centers ... ok
+test motion::tests::crisp_curve_reaches_endpoints_and_leads_early ... ok
+test tokens::tests::light_and_dark_window_brightness_match_foundation_bounds ... ok
+test tokens::tests::accent_text_lifts_dark_system_accent_and_darkens_bright_light_accent ... ok
+test tokens::tests::argb_converts_alpha_and_channels_accurately ... ok
+test tokens::tests::high_contrast_t8_mapping_holds ... ok
+test motion::tests::loop_keyframes_sample_loops_and_respects_delay_and_reduce_motion ... ok
+test tokens::tests::accent_on_text_luminance_threshold_works ... ok
+test icons::tests::every_icon_exists_in_bundled_all_assets ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\components.rs (target\debug\build\mt-ui/b56a70212843b7d5\out\components-b56a70212843b7d5.exe)
+
+running 3 tests
+test theme_separates_primary_accent_from_bw_button_primary ... ok
+test phase2_template_components_handle_interactions_accurately ... ok
+test buttons_switches_and_interactive_controls_behave_accurately ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running unittests src\main.rs (target\debug\build\xtask/8279289ef5a83a70\out\xtask-8279289ef5a83a70.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mt_app
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mt_backend
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mt_bosskey_agent
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mt_contract
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mt_platform
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mt_services
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mt_ui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+xtask contract: 通过（20 模块 / 481 操作 / 172 个类型化操作，0 缺失）
+xtask rules: 全部架构规则检查通过
+==> xtask ci 全部通过

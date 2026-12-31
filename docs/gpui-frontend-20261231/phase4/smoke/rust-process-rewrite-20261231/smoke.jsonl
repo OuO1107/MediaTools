@@ -1,0 +1,80 @@
+{"time": "2026-12-31T23:31:45+08:00", "event": "start", "command": ["desktop/target/gpui-preview-smoke.py", "desktop/target/gpui-preview-20261231-rust-processes", "logs-desktop-rust-processes"], "cwd": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes", "exe": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\app\\MediaTools.WinUI.exe", "exe_sha256": "b2d758caa269c64d274660dacb523c574453ff3410a720294debd280771f5b39", "isolation": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\isolated", "desktop": "GPUI_ae0161afd6f6403fae7283b77fab1e4a", "path": "C:\\Program Files\\Git\\mingw64\\bin;C:\\Program Files\\Git\\usr\\bin;C:\\Users\\Administrator\\bin;C:\\Users\\Administrator\\AppData\\Local\\Programs\\CodexTools\\ImageMagick;C:\\Program Files (x86)\\Common Files\\Intel\\Shared Libraries\\redist\\intel64\\compiler;C:\\WINDOWS\\system32;C:\\WINDOWS;C:\\WINDOWS\\System32\\Wbem;C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\;C:\\WINDOWS\\System32\\OpenSSH\\;C:\\Program Files\\dotnet\\;C:\\Program Files (x86)\\NVIDIA Corporation\\PhysX\\Common;C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\NvDLISR;C:\\Program Files\\Bandizip\\;C:\\Program Files\\Git\\cmd;C:\\Program Files\\nodejs\\;C:\\Program Files\\GitHub CLI\\;C:\\Program Files\\Tailscale\\;C:\\Users\\Administrator\\.local\\share\\jimeng-novel\\releases\\jimeng-novel-1.0.26-windows-amd64-afc6264d5a2a;C:\\Users\\Administrator\\.cargo\\bin;C:\\Users\\Administrator\\.herdr\\packages\\standalone\\releases\\0.9.5-x86_64-pc-windows-msvc;C:\\Users\\Administrator\\AppData\\Local\\cursor-agent;C:\\Users\\Administrator\\AppData\\Local\\agy\\bin;C:\\Program Files\\Git\\usr\\bin;C:\\Program Files\\Git\\mingw64\\bin;C:\\Program Files\\Git\\bin;C:\\Users\\Administrator\\AppData\\Local\\Programs\\orca\\resources\\ripgrep\\win32-x64;C:\\Users\\Administrator\\.local\\bin;C:\\Users\\Administrator\\bin;C:\\Users\\Administrator\\WorkBuddy\\2026-11-04-16-15-12\\downloads;C:\\Users\\Administrator\\AppData\\Local\\Programs\\CodexTools\\bin;C:\\Users\\Administrator\\AppData\\Local\\Programs\\Python\\Python311\\Scripts\\;C:\\Users\\Administrator\\AppData\\Local\\Programs\\Python\\Python311\\;C:\\Users\\Administrator\\AppData\\Local\\Microsoft\\WindowsApps;C:\\Users\\Administrator\\.dotnet\\tools;C:\\Users\\Administrator\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-8.1.1-full_build\\bin;C:\\Users\\Administrator\\AppData\\Roaming\\npm;C:\\Users\\Administrator\\AppData\\Local\\PowerToys\\DSCModules\\;C:\\Users\\Administrator\\AppData\\Local\\GPT Image Playground\\bin;C:\\Users\\Administrator\\AppData\\Local\\Programs\\magpie;C:\\Users\\Administrator\\.local/share/ego\\active_version_dir;C:\\Users\\Administrator\\.npm-global;C:\\Users\\Administrator\\AppData\\Local\\Programs\\TokenGoCLI\\bin;C:\\Users\\Administrator\\AppData\\Local\\Programs\\orca\\resources\\bin;D:\\muse\\jdk17\\bin;D:\\muse\\jdk17\\bin;D:\\muse\\android-sdk\\platform-tools;C:\\Program Files\\7-Zip;C:\\Users\\Administrator\\AppData\\Local\\Microsoft\\WinGet\\Links;C:\\Users\\Administrator\\AppData\\Local\\Alma\\bin;C:\\Users\\Administrator\\AppData\\Local\\Programs\\herdr-core"}
+{"time": "2026-12-31T23:31:45+08:00", "event": "check", "name": "GPUI window", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "GPUI clean close and nonblank capture", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "backup preserved", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "process", "args": ["F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\app\\MediaTools.EncryptedMusicHelper.exe"], "code": 2, "stdout_bytes": 283, "stderr_bytes": 0}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "helper exit", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "helper usage JSON", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "process", "args": ["F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\app\\decrypt-worker\\MediaTools.DecryptWorker.exe"], "code": 2, "stdout_bytes": 0, "stderr_bytes": 0}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "worker exit", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "agent files", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "process", "args": ["C:\\Users\\Administrator\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-8.1.1-full_build\\bin\\ffmpeg.EXE", "-version"], "code": 0, "stdout_bytes": 2298, "stderr_bytes": 0}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "ffmpeg exit", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "ffmpeg version", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "process", "args": ["C:\\Users\\Administrator\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-8.1.1-full_build\\bin\\ffprobe.EXE", "-version"], "code": 0, "stdout_bytes": 2271, "stderr_bytes": 0}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "ffprobe exit", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "ffprobe version", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "process", "args": ["F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\app\\MediaTools.WinUI.exe", "--mcp"], "code": 0, "stdout_bytes": 578, "stderr_bytes": 0}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "disabled exit", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "disabled RPC order and notification silence", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "disabled presence cleared", "passed": true}
+{"time": "2026-12-31T23:31:50+08:00", "event": "response", "id": 1, "ok": false, "tool": "get_ingest_status", "errorCode": "AI_ACCESS_DISABLED", "msg": "AI 客户端访问当前已关闭。请在 MediaTools「设置 → AI 访问」中开启“允许 AI 客户端访问”后重试。"}
+{"time": "2026-12-31T23:31:50+08:00", "event": "check", "name": "AI disabled", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "process", "args": ["F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\app\\MediaTools.WinUI.exe", "--mcp", "--config-dir", "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\isolated\\Local\\MediaTools.WinUI"], "code": 0, "stdout_bytes": 36629, "stderr_bytes": 0}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "enabled exit", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "enabled RPC order and notification silence", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "enabled presence cleared", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "response", "id": 4, "ok": true, "tool": "get_ingest_status", "errorCode": null, "msg": ""}
+{"time": "2026-12-31T23:31:52+08:00", "event": "response", "id": 5, "ok": true, "tool": "convert_format", "errorCode": null, "msg": "已完成 1 个文件转换。"}
+{"time": "2026-12-31T23:31:52+08:00", "event": "response", "id": 6, "ok": true, "tool": "create_photo_layout", "errorCode": null, "msg": "已导出 1 张拼版成品。"}
+{"time": "2026-12-31T23:31:52+08:00", "event": "response", "id": 7, "ok": true, "tool": "split_lut", "errorCode": null, "msg": "LUT 网格尺寸：33³（35937 个采样点）。"}
+{"time": "2026-12-31T23:31:52+08:00", "event": "response", "id": 8, "ok": true, "tool": "split_lut", "errorCode": null, "msg": "已导出 1 个 LUT 文件。"}
+{"time": "2026-12-31T23:31:52+08:00", "event": "response", "id": 9, "ok": true, "tool": "apply_watermark", "errorCode": null, "msg": "已完成 1 张图片批量水印导出。"}
+{"time": "2026-12-31T23:31:52+08:00", "event": "response", "id": 10, "ok": true, "tool": "convert_timeline", "errorCode": null, "msg": "已发现 1 个剪映工程（共 1 条时间线）。"}
+{"time": "2026-12-31T23:31:52+08:00", "event": "response", "id": 11, "ok": true, "tool": "convert_timeline", "errorCode": null, "msg": "转换完成：F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\isolated\\TimelineO"}
+{"time": "2026-12-31T23:31:52+08:00", "event": "response", "id": 12, "ok": false, "tool": null, "errorCode": "INVALID_URL", "msg": "未能提取有效的 http/https 链接，请检查输入文本。"}
+{"time": "2026-12-31T23:31:52+08:00", "event": "response", "id": 13, "ok": true, "tool": "sort_media", "errorCode": null, "msg": "已扫描 1 项（横 0 · 竖 0 · 方 0 · 图 1 · 需处理 0）"}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "initialize", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "ping", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "list", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "tool #4", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "tool #5", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "tool #6", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "tool #7", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "tool #8", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "tool #9", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "tool #10", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "tool #11", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "tool #13", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "external tools ready", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "FLAC header", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "layout output", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "LUT data", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "watermark PNG", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "timeline result", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "draft timestamp", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "destination bytes", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "offline parser refusal", "passed": true}
+{"time": "2026-12-31T23:31:52+08:00", "event": "check", "name": "dry run keeps bytes", "passed": true}
+{"time": "2026-12-31T23:31:53+08:00", "event": "process", "args": ["F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\app\\MediaTools.WinUI.exe", "--mcp"], "code": 0, "stdout_bytes": 3853, "stderr_bytes": 0}
+{"time": "2026-12-31T23:31:53+08:00", "event": "check", "name": "sort exit", "passed": true}
+{"time": "2026-12-31T23:31:53+08:00", "event": "check", "name": "sort RPC order and notification silence", "passed": true}
+{"time": "2026-12-31T23:31:53+08:00", "event": "check", "name": "sort presence cleared", "passed": true}
+{"time": "2026-12-31T23:31:53+08:00", "event": "response", "id": 14, "ok": true, "tool": "sort_media", "errorCode": null, "msg": "整理完成：成功 1 项 · 跳过 0 项 · 需处理 0 项"}
+{"time": "2026-12-31T23:31:53+08:00", "event": "check", "name": "sort manifest", "passed": true}
+{"time": "2026-12-31T23:31:53+08:00", "event": "process", "args": ["F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\app\\MediaTools.WinUI.exe", "--mcp"], "code": 0, "stdout_bytes": 1180, "stderr_bytes": 0}
+{"time": "2026-12-31T23:31:53+08:00", "event": "check", "name": "undo exit", "passed": true}
+{"time": "2026-12-31T23:31:53+08:00", "event": "check", "name": "undo RPC order and notification silence", "passed": true}
+{"time": "2026-12-31T23:31:53+08:00", "event": "check", "name": "undo presence cleared", "passed": true}
+{"time": "2026-12-31T23:31:53+08:00", "event": "response", "id": 15, "ok": true, "tool": "undo_sort", "errorCode": null, "msg": "撤销完成：本次恢复 1 个原件，确认 1 项逆操作。"}
+{"time": "2026-12-31T23:31:53+08:00", "event": "check", "name": "undo via shared settings", "passed": true}
+{"time": "2026-12-31T23:31:53+08:00", "event": "sort_digest", "before": "914eb1f4d23b83014b82f5c7e162cd54fa8b5212940bc28efaf1111483d5e37d", "after": "914eb1f4d23b83014b82f5c7e162cd54fa8b5212940bc28efaf1111483d5e37d"}
+{"time": "2026-12-31T23:31:53+08:00", "event": "check", "name": "unknown preserved", "passed": true}
+{"time": "2026-12-31T23:31:53+08:00", "event": "output", "path": "isolated\\out\\copied.cube", "size": 177036, "sha256": "6d72f556a22dd671edb36889fd6d253bcd9d6de0ffbf604b6ada30dc93a576d4"}
+{"time": "2026-12-31T23:31:53+08:00", "event": "output", "path": "isolated\\out\\audio\\wave.flac", "size": 15966, "sha256": "f9018edd5cede8509852107561ca9c6c66d0b70d346ea9e856f6b7e978dcfd86"}
+{"time": "2026-12-31T23:31:53+08:00", "event": "output", "path": "isolated\\out\\layout\\拼版01.jpg", "size": 55031, "sha256": "8dfdc42525e99cd6b589b6c30801e5a0a3f66f2ec3390024c44ac726b7e885cb"}
+{"time": "2026-12-31T23:31:53+08:00", "event": "output", "path": "isolated\\out\\watermark\\样片 A.png", "size": 3922159, "sha256": "0140fb3205e4d4e9208e2a8e8b299180a093f0812dabf7f7fe8e42b80387b4d3"}
+{"time": "2026-12-31T23:31:53+08:00", "event": "output", "path": "isolated\\TimelineOutput\\normal_20261231-233151_65269975\\normal_resolve.report.txt", "size": 2546, "sha256": "cc89678fcff236136617500215222e24206bb481b64d00315a95763479920369"}
+{"time": "2026-12-31T23:31:53+08:00", "event": "output", "path": "isolated\\TimelineOutput\\normal_20261231-233151_65269975\\normal_resolve_summary.json", "size": 1067, "sha256": "d90c6c3fb3702ff6d2bc55a73457c2758f199dcdfcd3e817ff1a18aee40c1002"}
+{"time": "2026-12-31T23:31:53+08:00", "event": "output", "path": "isolated\\TimelineOutput\\normal_20261231-233151_65269975\\normal_resolve_带音频_DF最终版.xml", "size": 233282, "sha256": "ba980829ab3c0b05bc239e66ed2bbf57da63f57b96369768b5dc8a58149764a5"}
+{"time": "2026-12-31T23:31:53+08:00", "event": "complete", "errors": [], "exit_code": 0}

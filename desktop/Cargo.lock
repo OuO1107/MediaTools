@@ -4423,11 +4423,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "mt-bosskey-agent"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "uuid",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "mt-contract"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "mt-decrypt-worker"
+version = "0.1.0"
+dependencies = [
+ "windows 0.62.2",
 ]
 
 [[package]]

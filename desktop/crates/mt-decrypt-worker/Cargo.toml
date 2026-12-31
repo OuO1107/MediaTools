@@ -1,0 +1,29 @@
+[package]
+name = "mt-decrypt-worker"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# 稳定版 Cargo/rustc 禁止 bin 目标名含 '.'（会原样作为 --crate-name 传给 rustc），
+# 因此这里使用合法 crate 名 MediaTools_DecryptWorker；release 构建后复制为
+# desktop/target/release/MediaTools.DecryptWorker.exe（见交付说明）。
+[[bin]]
+name = "MediaTools_DecryptWorker"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+] }

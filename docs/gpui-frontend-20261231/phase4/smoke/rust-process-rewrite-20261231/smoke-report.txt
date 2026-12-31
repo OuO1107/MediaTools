@@ -1,0 +1,83 @@
+start {'command': ['desktop/target/gpui-preview-smoke.py', 'desktop/target/gpui-preview-20261231-rust-processes', 'logs-desktop-rust-processes'], 'cwd': WindowsPath('F:/muse/orca-workspaces/MediaT
+check {'name': 'GPUI window', 'passed': True}
+preview 0x0
+check {'name': 'GPUI clean close and nonblank capture', 'passed': True}
+check {'name': 'backup preserved', 'passed': True}
+process {'args': ['F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\app\\MediaTools.EncryptedMusicHelper.exe'], 'code': 2, 'stdout_b
+check {'name': 'helper exit', 'passed': True}
+check {'name': 'helper usage JSON', 'passed': True}
+process {'args': ['F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\app\\decrypt-worker\\MediaTools.DecryptWorker.exe'], 'code': 2, 
+check {'name': 'worker exit', 'passed': True}
+check {'name': 'agent files', 'passed': True}
+process {'args': ['C:\\Users\\Administrator\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-8.1.1-full_build\\bin\\ffmpeg.EXE', '-version'], '
+check {'name': 'ffmpeg exit', 'passed': True}
+check {'name': 'ffmpeg version', 'passed': True}
+process {'args': ['C:\\Users\\Administrator\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-8.1.1-full_build\\bin\\ffprobe.EXE', '-version'], 
+check {'name': 'ffprobe exit', 'passed': True}
+check {'name': 'ffprobe version', 'passed': True}
+process {'args': ['F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\app\\MediaTools.WinUI.exe', '--mcp'], 'code': 0, 'stdout_bytes':
+check {'name': 'disabled exit', 'passed': True}
+check {'name': 'disabled RPC order and notification silence', 'passed': True}
+check {'name': 'disabled presence cleared', 'passed': True}
+response {'id': 1, 'ok': False, 'tool': 'get_ingest_status', 'errorCode': 'AI_ACCESS_DISABLED', 'msg': 'AI 客户端访问当前已关闭。请在 MediaTools「设置 → AI 访问」中开启“允许 AI 客户端访问”后重试。'}
+check {'name': 'AI disabled', 'passed': True}
+process {'args': ['F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\app\\MediaTools.WinUI.exe', '--mcp', '--config-dir', 'F:\\muse\\
+check {'name': 'enabled exit', 'passed': True}
+check {'name': 'enabled RPC order and notification silence', 'passed': True}
+check {'name': 'enabled presence cleared', 'passed': True}
+response {'id': 4, 'ok': True, 'tool': 'get_ingest_status', 'errorCode': None, 'msg': ''}
+response {'id': 5, 'ok': True, 'tool': 'convert_format', 'errorCode': None, 'msg': '已完成 1 个文件转换。'}
+response {'id': 6, 'ok': True, 'tool': 'create_photo_layout', 'errorCode': None, 'msg': '已导出 1 张拼版成品。'}
+response {'id': 7, 'ok': True, 'tool': 'split_lut', 'errorCode': None, 'msg': 'LUT 网格尺寸：33³（35937 个采样点）。'}
+response {'id': 8, 'ok': True, 'tool': 'split_lut', 'errorCode': None, 'msg': '已导出 1 个 LUT 文件。'}
+response {'id': 9, 'ok': True, 'tool': 'apply_watermark', 'errorCode': None, 'msg': '已完成 1 张图片批量水印导出。'}
+response {'id': 10, 'ok': True, 'tool': 'convert_timeline', 'errorCode': None, 'msg': '已发现 1 个剪映工程（共 1 条时间线）。'}
+response {'id': 11, 'ok': True, 'tool': 'convert_timeline', 'errorCode': None, 'msg': '转换完成：F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-pro
+response {'id': 12, 'ok': False, 'tool': None, 'errorCode': 'INVALID_URL', 'msg': '未能提取有效的 http/https 链接，请检查输入文本。'}
+response {'id': 13, 'ok': True, 'tool': 'sort_media', 'errorCode': None, 'msg': '已扫描 1 项（横 0 · 竖 0 · 方 0 · 图 1 · 需处理 0）'}
+check {'name': 'initialize', 'passed': True}
+check {'name': 'ping', 'passed': True}
+check {'name': 'list', 'passed': True}
+check {'name': 'tool #4', 'passed': True}
+check {'name': 'tool #5', 'passed': True}
+check {'name': 'tool #6', 'passed': True}
+check {'name': 'tool #7', 'passed': True}
+check {'name': 'tool #8', 'passed': True}
+check {'name': 'tool #9', 'passed': True}
+check {'name': 'tool #10', 'passed': True}
+check {'name': 'tool #11', 'passed': True}
+check {'name': 'tool #13', 'passed': True}
+check {'name': 'external tools ready', 'passed': True}
+check {'name': 'FLAC header', 'passed': True}
+check {'name': 'layout output', 'passed': True}
+check {'name': 'LUT data', 'passed': True}
+check {'name': 'watermark PNG', 'passed': True}
+check {'name': 'timeline result', 'passed': True}
+check {'name': 'draft timestamp', 'passed': True}
+check {'name': 'destination bytes', 'passed': True}
+check {'name': 'offline parser refusal', 'passed': True}
+check {'name': 'dry run keeps bytes', 'passed': True}
+process {'args': ['F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\app\\MediaTools.WinUI.exe', '--mcp'], 'code': 0, 'stdout_bytes':
+check {'name': 'sort exit', 'passed': True}
+check {'name': 'sort RPC order and notification silence', 'passed': True}
+check {'name': 'sort presence cleared', 'passed': True}
+response {'id': 14, 'ok': True, 'tool': 'sort_media', 'errorCode': None, 'msg': '整理完成：成功 1 项 · 跳过 0 项 · 需处理 0 项'}
+check {'name': 'sort manifest', 'passed': True}
+process {'args': ['F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\app\\MediaTools.WinUI.exe', '--mcp'], 'code': 0, 'stdout_bytes':
+check {'name': 'undo exit', 'passed': True}
+check {'name': 'undo RPC order and notification silence', 'passed': True}
+check {'name': 'undo presence cleared', 'passed': True}
+response {'id': 15, 'ok': True, 'tool': 'undo_sort', 'errorCode': None, 'msg': '撤销完成：本次恢复 1 个原件，确认 1 项逆操作。'}
+check {'name': 'undo via shared settings', 'passed': True}
+sort_digest {'before': '914eb1f4d23b83014b82f5c7e162cd54fa8b5212940bc28efaf1111483d5e37d', 'after': '914eb1f4d23b83014b82f5c7e162cd54fa8b5212940bc28efaf1111483d5e37d'}
+check {'name': 'unknown preserved', 'passed': True}
+output {'path': WindowsPath('isolated/out/copied.cube'), 'size': 177036, 'sha256': '6d72f556a22dd671edb36889fd6d253bcd9d6de0ffbf604b6ada30dc93a576d4'}
+output {'path': WindowsPath('isolated/out/audio/wave.flac'), 'size': 15966, 'sha256': 'f9018edd5cede8509852107561ca9c6c66d0b70d346ea9e856f6b7e978dcfd86'}
+output {'path': WindowsPath('isolated/out/layout/拼版01.jpg'), 'size': 55031, 'sha256': '8dfdc42525e99cd6b589b6c30801e5a0a3f66f2ec3390024c44ac726b7e885cb'}
+output {'path': WindowsPath('isolated/out/watermark/样片 A.png'), 'size': 3922159, 'sha256': '0140fb3205e4d4e9208e2a8e8b299180a093f0812dabf7f7fe8e42b80387b4d3'}
+output {'path': WindowsPath('isolated/TimelineOutput/normal_20261231-233151_65269975/normal_resolve.report.txt'), 'size': 2546, 'sha256': 'cc89678fcff236136617500215222e24206bb481b64d00315a95763479
+output {'path': WindowsPath('isolated/TimelineOutput/normal_20261231-233151_65269975/normal_resolve_summary.json'), 'size': 1067, 'sha256': 'd90c6c3fb3702ff6d2bc55a73457c2758f199dcdfcd3e817ff1a18ae
+output {'path': WindowsPath('isolated/TimelineOutput/normal_20261231-233151_65269975/normal_resolve_带音频_DF最终版.xml'), 'size': 233282, 'sha256': 'ba980829ab3c0b05bc239e66ed2bbf57da63f57b96369768b5dc8
+complete {'errors': [], 'exit_code': 0}
+SMOKE_EXIT=0
+DONE

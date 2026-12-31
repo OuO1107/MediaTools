@@ -50,7 +50,10 @@ def run(command,stdin=b'',prefix='process',expected=0):
 for name,exe_name in [('helper','MediaTools.EncryptedMusicHelper.exe'),('worker','decrypt-worker/MediaTools.DecryptWorker.exe')]:
     raw=run([str(exe.parent/exe_name)],prefix=name,expected=2)
     if name=='helper':check('helper usage JSON',bool(raw) and isinstance(json.loads(raw),dict))
-check('agent files',all((exe.parent/('bosskey/MediaTools.BossKeyAgent.'+ext)).is_file() for ext in ('exe','dll','deps.json','runtimeconfig.json')))
+def rust_process_only(rel,name):
+    folder=exe.parent/rel
+    return folder.is_dir() and sorted(p.name for p in folder.iterdir())==[name] and (folder/name).stat().st_size>0
+check('agent files',rust_process_only('bosskey','MediaTools.BossKeyAgent.exe') and rust_process_only('decrypt-worker','MediaTools.DecryptWorker.exe') and not (exe.parent/'bosskey/MediaTools.BossKeyAgent.dll').exists() and not (exe.parent/'bosskey/MediaTools.BossKeyAgent.runtimeconfig.json').exists())
 for name in ('ffmpeg','ffprobe'):
     located=shutil.which(name)
     assert located and not Path(located).is_relative_to(exe.parent), (name,located)

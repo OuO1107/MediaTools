@@ -2,8 +2,13 @@
 
 External tools (ffmpeg, ffprobe, libmpv, orientation model, ONNX runtime) are
 resolved at runtime from WinGet / %LocalAppData%\\MediaTools\\Dependencies in
-line with the WinUI build and must not be shipped in the archive. Only the app
-itself and bundled parse-video remain in the package.
+line with the WinUI build and must not be shipped in the archive.
+
+The legacy .NET self-contained `bosskey/` and `decrypt-worker/` publish
+directories are replaced wholesale by the Rust binaries from
+`desktop/target/release/`; only `MediaTools.WinUI.exe`, bundled parse-video,
+the still-.NET EncryptedMusicHelper plus its shared root runtime, and those
+two Rust executables are packed.
 """
 from pathlib import Path
 import zipfile, hashlib, datetime, sys, json, subprocess
@@ -39,11 +44,22 @@ def excluded(rel):
 
 exe = base / 'release' / 'mt-app.exe'
 name = 'MediaTools.WinUI.exe'
+rust_dirs = tuple(manifest['rustRuntimeDirectories'])
+rust_bins = {entry['path']: base / entry['source'] for entry in manifest['rustBinaries']}
+assert set(rust_bins) == {
+    'bosskey/MediaTools.BossKeyAgent.exe',
+    'decrypt-worker/MediaTools.DecryptWorker.exe',
+}, 'unexpected Rust process layout'
 all_stage = {f.relative_to(stage).as_posix(): f for f in stage.rglob('*') if f.is_file() and f.suffix.lower() not in {'.pdb', '.ilk'}}
+replaced_runtime = {rel: f for rel, f in all_stage.items() if rel.startswith(rust_dirs)}
+all_stage = {rel: f for rel, f in all_stage.items() if not rel.startswith(rust_dirs)}
 files = {rel: f for rel, f in all_stage.items() if not excluded(rel)}
 excluded_files = {rel: f for rel, f in all_stage.items() if excluded(rel)}
 assert not any(excluded(rel) for rel in files), 'excluded path leaked into package'
 files[name] = exe
+for dest, source in rust_bins.items():
+    assert source.is_file() and source.stat().st_size > 0, source
+    files[dest] = source
 must = [
     name, 'MediaTools.WinUI.dll', 'MediaTools.WinUI.deps.json', 'MediaTools.WinUI.runtimeconfig.json',
     'rust_lut_backend.dll', 'MediaTools.EncryptedMusicHelper.exe',
@@ -59,7 +75,15 @@ must_not = [
 ]
 for rel in must_not:
     assert not any(k == rel or k.startswith(rel + '/') for k in files), rel
-assert not any(f.lower().endswith(('settings.json', 'auth.dpapi', 'history.json', 'mcp-state.json')) for f in files)
+# The two process directories contain exactly one native .NET-free executable
+# each; no old apphost assemblies, runtimeconfig/deps JSON, CLR or private DLLs.
+for rel in files:
+    if rel.startswith(rust_dirs):
+        assert rel in rust_bins, f'stale runtime file leaked into package: {rel}'
+assert not any(
+    f.lower().endswith(('settings.json', 'auth.dpapi', 'history.json', 'mcp-state.json'))
+    for f in files
+)
 for entry in manifest['bundled']:
     assert sha(files[entry['path']]).upper() == entry['sha256'].upper(), entry['path']
 commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=base).decode().strip()
@@ -67,6 +91,9 @@ log(
     'pack', command=sys.argv, code_commit=commit, release_source=exe, stage=stage,
     file_count=len(files), uncompressed=sum(f.stat().st_size for f in files.values()),
     excluded_file_count=len(excluded_files), excluded_bytes=sum(f.stat().st_size for f in excluded_files.values()),
+    replaced_runtime_file_count=len(replaced_runtime),
+    replaced_runtime_bytes=sum(f.stat().st_size for f in replaced_runtime.values()),
+    rust_binaries=[dict(path=dest, source=str(source), bytes=source.stat().st_size) for dest, source in rust_bins.items()],
     zip_method='ZIP_DEFLATED level 1', clean_dir=app, initial_files=len(list(app.iterdir())),
 )
 archive = run / 'MediaTools-1.0.140-gpui-preview-win-x64.zip'

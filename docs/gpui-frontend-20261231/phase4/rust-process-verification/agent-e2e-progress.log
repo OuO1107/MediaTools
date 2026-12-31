@@ -1,0 +1,4 @@
+1798730968.175 start
+1798730968.237 window hwnd=11800454
+1798730968.593 spawn F:\muse\orca-workspaces\MediaTools-debug\gpui-frontend\desktop\target\release\MediaTools.BossKeyAgent.exe
+1798730968.600 spawned

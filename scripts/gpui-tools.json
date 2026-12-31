@@ -18,12 +18,20 @@
     "Tools/ffmpeg.exe",
     "Tools/ffprobe.exe",
     "Tools/libmpv-2.dll",
-    "Tools/FFmpeg-LICENSE.txt",
-    "bosskey/DirectML.dll",
-    "bosskey/DirectML.Debug.dll",
-    "bosskey/onnxruntime.dll",
-    "bosskey/onnxruntime_providers_shared.dll",
-    "bosskey/onnxruntime.lib",
-    "bosskey/Microsoft.ML.OnnxRuntime.dll"
+    "Tools/FFmpeg-LICENSE.txt"
+  ],
+  "rustRuntimeDirectories": [
+    "bosskey/",
+    "decrypt-worker/"
+  ],
+  "rustBinaries": [
+    {
+      "source": "release/MediaTools.BossKeyAgent.exe",
+      "path": "bosskey/MediaTools.BossKeyAgent.exe"
+    },
+    {
+      "source": "release/MediaTools.DecryptWorker.exe",
+      "path": "decrypt-worker/MediaTools.DecryptWorker.exe"
+    }
   ]
 }

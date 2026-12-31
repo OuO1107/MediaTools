@@ -1,0 +1,1 @@
+{"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "sort_media", "arguments": {"directory": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-rust-processes\\isolated\\SorterInput", "mode": "extension", "dryRun": false}}}
