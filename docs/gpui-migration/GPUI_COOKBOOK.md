@@ -177,6 +177,7 @@ if let Some(old) = page.previews.insert(path, next) {
 
 #### 配方 G：画布交互、坐标换算、拖拽重排与撤销重做（样板 3 `pages/photo_layout/canvas.rs`）
 
+- **键盘焦点必接 `FocusHandle` + `.track_focus(&self.focus_handle)`**：凡在页根绑了 `on_key_down` / `on_key_up`（如空格平移、方向键微调、`Ctrl+Z`/`Ctrl+Y`）的页面，必须持有 `focus_handle: FocusHandle`、实现 `Focusable`、在根 `div` 挂 `.track_focus(&self.focus_handle)`，并在页面 `new`、`on_enter` 以及点击画布空白/条目时调 `window.focus(&self.focus_handle, cx)`，否则焦点留在外壳时按键不会下发到页面。
 - 视口变换全部交给 `mt_ui::CanvasViewport`（`world_to_screen` / `screen_to_world` / `zoom_at` / `fit_bounds`）与 `CanvasSurface`（自动处理滚轮光标锚点缩放、中键/空格+左键平移、悬浮缩放条、外部拖入和 `Bounds` 采集）。
 - 拖拽槽位重排：鼠标按下记录 `start_x/y`，移动超过 5px 才激活 `drag.active = true`（避免误触点击）；实时把窗口坐标减去 `last_stage_bounds.origin` 转局部坐标，再 `screen_to_world` 算最近槽位并绘制 4px `accent.base` 插入指示线；松手调 `PhotoLayoutService::move_index` 并压栈撤销快照。
 - 撤销/重做（上限 80 步）：任何改动前调用 `push_undo_snapshot`，再改状态与持久化；撤销/重做直接走 `photo.layout.workspace.apply-history`。
@@ -206,6 +207,7 @@ if let Some(old) = page.previews.insert(path, next) {
 - **程序化滚动（`ScrollHandle::set_offset`）要配 `.overflow_y_scroll()`，不要配 `.overflow_y_scrollbar()`。** `ScrollableElement::overflow_y_scrollbar()` 内部会创建独立 `ScrollHandle`，覆盖外层 `.track_scroll(...)` 导致跳栏定位失效。
 - **`AsyncWindowContext` 上起后台任务用 `cx.background_executor().spawn(...)`**，且 `cx.update(|window, cx| ...)` 是双参闭包；`Context<T>` 上可以直接 `cx.background_spawn(...)`（需 `use gpui_kit::AppContext as _;`）。
 - **`mt-ui` 组件回调参数统一传 `&T`**（如 `Fn(&f64, &mut Window, &mut App)`），这样页面可以直接把 `cx.listener(|this, val: &f64, window, cx| ...)` 传进去，不用手写 `entity.clone()` 样板代码。
+- **页内键盘事件必须配合 `.track_focus(&self.focus_handle)`。** 仅在根 `div` 绑 `on_key_down`/`on_key_up` 而不挂 `track_focus` 并于 `new`/`on_enter`/点击画布时 `window.focus`，焦点停在外壳上会导致按键完全不触发。外壳在 `AppShell::navigate` 切页前已统一先把焦点收回外壳，再由新页接管，避免旧页卸载残留孤立焦点。
 - **不要在按钮 `on_key_down` 里手动调 `on_click`。** GPUI 的 `.on_click` 已经处理 Space/Enter 键盘触发，手动再调会导致一次按键触发两次点击。
 - **不要在 `mt-ui` 以外的任何文件写 `#RRGGBB` 字符串**（包括 placeholder 或错误示例文案），`xtask rules` 会拦截；统一引用 `mt_ui::ACCENT_PRESETS` / `CANVAS_BG_PRESETS`。
 

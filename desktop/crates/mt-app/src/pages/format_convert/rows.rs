@@ -3,7 +3,7 @@ use gpui_kit::{
     AnyElement, Context, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _,
     div, prelude::FluentBuilder as _, px,
 };
-use mt_contract::format::{FormatConvertHistoryEntry, FormatMediaCategory};
+use mt_contract::format::{FormatConvertHistoryEntry, FormatMediaCategory, StreamInfo};
 use mt_ui::{
     ActiveTokens as _, Badge, BadgeTone, Icon, IconButton, ProgressLine, Select, font_size, radius,
     space,
@@ -37,6 +37,54 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
+fn format_duration(seconds: f64) -> Option<String> {
+    if !seconds.is_finite() || seconds <= 0.5 {
+        return None;
+    }
+    let total = seconds.round() as u64;
+    let h = total / 3600;
+    let m = (total % 3600) / 60;
+    let s = total % 60;
+    if h > 0 {
+        Some(format!("{h:02}:{m:02}:{s:02}"))
+    } else {
+        Some(format!("{m:02}:{s:02}"))
+    }
+}
+
+fn format_stream_summary(info: &StreamInfo) -> Option<String> {
+    if !info.probed {
+        return None;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if info.has_video {
+        let vc = info.video_codec.trim().to_ascii_uppercase();
+        if !vc.is_empty() && info.width > 0 && info.height > 0 {
+            parts.push(format!("{vc} {}×{}", info.width, info.height));
+        } else if !vc.is_empty() {
+            parts.push(vc);
+        } else if info.width > 0 && info.height > 0 {
+            parts.push(format!("{}×{}", info.width, info.height));
+        }
+    }
+    if info.has_audio {
+        let ac = info.audio_codec.trim().to_ascii_uppercase();
+        if !ac.is_empty() && info.audio_bits_per_sample > 0 {
+            parts.push(format!("{ac} {}-bit", info.audio_bits_per_sample));
+        } else if !ac.is_empty() {
+            parts.push(ac);
+        }
+    }
+    if let Some(dur) = format_duration(info.duration_seconds) {
+        parts.push(dur);
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" · "))
+    }
+}
+
 pub fn render_queue_row(
     item: &QueueItem,
     is_converting: bool,
@@ -62,14 +110,20 @@ pub fn render_queue_row(
     };
 
     let size_text = format_bytes(item.file_bytes);
+    let stream_text = item.stream_info.as_ref().and_then(format_stream_summary);
     let sub_line = if !item.error_message.is_empty() {
         item.error_message.clone()
     } else if !item.stage_text.is_empty() && item.status != FormatItemStatus::Pending {
         item.stage_text.clone()
-    } else if !size_text.is_empty() {
-        format!("{} · {}", item.source_badge, size_text)
     } else {
-        item.source_badge.clone()
+        let mut parts = vec![item.source_badge.clone()];
+        if !size_text.is_empty() {
+            parts.push(size_text);
+        }
+        if let Some(stream) = stream_text {
+            parts.push(stream);
+        }
+        parts.join(" · ")
     };
 
     let select_id: SharedString = format!("FormatItemTarget-{}", item.id).into();

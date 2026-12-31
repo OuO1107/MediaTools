@@ -90,6 +90,7 @@ pub struct FormatConvertPage {
     active_run: Option<ActiveRun>,
     scan_task: Option<Task<()>>,
     probe_task: Option<Task<()>>,
+    stream_probe_task: Option<Task<()>>,
     dialog_task: Option<Task<()>>,
 }
 
@@ -117,6 +118,7 @@ impl FormatConvertPage {
             active_run: None,
             scan_task: None,
             probe_task: None,
+            stream_probe_task: None,
             dialog_task: None,
         };
         page.refresh_runtime_state(window, cx);
@@ -150,11 +152,12 @@ impl FormatConvertPage {
                 })
                 .await;
 
-            let _ = this.update(cx, |page, cx| {
+            let _ = this.update_in(cx, |page, window, cx| {
                 page.ffmpeg_path = ff_path;
                 page.ffprobe_path = fp_path;
                 page.ffmpeg_missing = page.ffmpeg_path.is_empty();
                 page.history = history;
+                page.schedule_stream_probing(window, cx);
                 cx.notify();
             });
         });
@@ -380,6 +383,7 @@ impl FormatConvertPage {
             );
         } else {
             self.status_banner = None;
+            self.schedule_stream_probing(window, cx);
             AppState::toast(
                 ToastSpec::new(
                     format!("已加入 {added} 个文件到转换队列"),
@@ -388,6 +392,63 @@ impl FormatConvertPage {
                 cx,
             );
         }
+    }
+
+    pub fn schedule_stream_probing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ffprobe_path.trim().is_empty() {
+            return;
+        }
+        let pending: Vec<(String, String)> = self
+            .items
+            .iter()
+            .filter(|item| {
+                item.stream_info.is_none()
+                    && matches!(
+                        item.category,
+                        FormatMediaCategory::Audio | FormatMediaCategory::Video
+                    )
+            })
+            .map(|item| (item.id.clone(), item.source_path.clone()))
+            .collect();
+        if pending.is_empty() {
+            return;
+        }
+        let svc = cx.global::<AppState>().format_convert.clone();
+        let ffprobe = self.ffprobe_path.clone();
+        let task = cx.spawn_in(window, async move |this, cx| {
+            for (item_id, src) in pending {
+                let svc_bg = svc.clone();
+                let fp_bg = ffprobe.clone();
+                let src_bg = src.clone();
+                let probed = cx
+                    .background_executor()
+                    .spawn(async move { svc_bg.probe_stream(&src_bg, &fp_bg, CancelToken::new()) })
+                    .await;
+                let Some(info) = probed else {
+                    continue;
+                };
+                if !info.probed {
+                    continue;
+                }
+                let svc_ui = svc.clone();
+                let keep = this.update(cx, |page, cx| {
+                    if let Some(item) = page.items.iter_mut().find(|i| i.id == item_id) {
+                        item.needs_transcode = svc_ui.needs_transcode(
+                            item.category,
+                            &item.source_path,
+                            &item.selected_target_id,
+                            Some(&info),
+                        );
+                        item.stream_info = Some(info);
+                        cx.notify();
+                    }
+                });
+                if keep.is_err() {
+                    break;
+                }
+            }
+        });
+        self.stream_probe_task = Some(task);
     }
 
     fn on_item_target_selected(&mut self, item_id: &str, row: usize, cx: &mut Context<Self>) {

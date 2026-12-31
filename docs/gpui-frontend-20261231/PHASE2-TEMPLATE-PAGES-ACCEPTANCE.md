@@ -59,10 +59,10 @@
 
 | 旧版交互端点 | 新实现状态与去向 |
 |---|---|
-| 顶部媒体解析账号状态卡 + 缩略图缓存统计与一键清理 | 已搬：复用 `SettingsService` + DPAPI 凭据状态探测 + `ConfirmDialog` |
+| 顶部媒体解析账号状态卡 + 缩略图缓存统计与一键清理 | 缓存统计与清理已搬（`SettingsService` + `ConfirmDialog`）；DPAPI 凭据状态探测已搬；「管理账号」按钮当前为阶段 3b 占位跳转（完整账号登录页于阶段 3b 媒体解析页接入） |
 | 左侧 172px 粘性 7 节跳栏（<840px 自动隐藏）与 T1 800px 正文限宽 | 已搬：`ScrollHandle` + `.overflow_y_scroll()` 实测精确滚动定位 |
 | 应用更新（检查更新、稳定/预览通道、启动检查、静默下载、检查周期） | 已搬：标注 GPUI 预览版独立尝鲜通道，不自动覆盖 WinUI 正式版 |
-| 外观与常规（浅/深/跟随系统卡片、跟随系统强调色、6 预设+自定义色、DirectWrite 字体、减弱动画、关闭到托盘、开机自启） | 已搬：`syncing_inputs` 防回路 + 即时生效 + 失败自动回滚 |
+| 外观与常规（浅/深/跟随系统卡片、跟随系统强调色、6 预设+自定义色、DirectWrite 字体、系统级减弱动画只读跟随、关闭到托盘配置、开机自启） | 外观/字体/开机自启已搬（`syncing_inputs` 防回路 + 即时生效 + 失败自动回滚）；减弱动画只读跟随 Windows 系统设置（`sync_reduce_motion`，无应用内独立开关）；「关闭到托盘」阶段 2 仅持久化配置，实际隐藏到托盘行为于阶段 3a 系统集成接入 |
 | 外部工具 6 项（FFmpeg、FFprobe、libmpv 按需下载 D5、ONNX 方向模型、ExifTool、yt-dlp）定位/校验/下载/打开目录 | 已搬：按需下载含 SHA-256 与进/取消支持（libmpv 保持按需不随包） |
 | 工作区与命名（收卡根目录、路径模板实时后端校验、分类文件夹名实时后端校验） | 已搬：`ingest.template.resolve` + `sortstate.naming.normalize-folder-name` 错词即显不落坏值 |
 | 配置备份导出、导入（自动留存回滚快照）、一键回滚最近快照 | 已搬：走 `settings.backup.*` + 首次启动自动生成 `settings.before-gpui-*.json` |
@@ -98,7 +98,7 @@
 - `cargo clippy --workspace --all-targets -- -D warnings`：通过（0 警告）
 - `cargo check --workspace --target x86_64-pc-windows-msvc`：通过
 - `cargo test --workspace`：**39 passed / 0 failed**
-  - `mt-contract`：3 passed
+  - `mt-contract`：4 passed
   - `mt-backend`（含 `tests/abi.rs`）：4 passed
   - `mt-platform`：2 passed（真实 Win10 DirectWrite / DWM / DPAPI / 路径隔离）
   - `mt-services`：5 passed
@@ -171,3 +171,4 @@ MediaTools.EncryptedMusicHelper -> ...\bin\Release\net10.0\win-x64\MediaTools.En
 4. **Win11 Snap Layout 悬停浮层**：本机为 Windows 10 Pro 19045，无该系统能力，待 Win11 真机补验。
 5. **真实联网工具下载 / 应用更新下载安装 / 真实加密音频样例还原**：受测试库无版权加密音频样本且避免在自动验收阶段外网拉大包影响，`ToolsService` 下载/更新流与 D2 辅助进程仅验证了构建、CLI JSON 协议与逻辑路径，真实外网下载与真实 `.ncm/.qmc` 文件还原待阶段 4 预览包真机联调补验。
 6. **主桌面纯键盘走通主流程 & WinUI 同素材产物逐项比对**：键盘焦点/快捷键与单引擎端到端转换/拼版导出已通过自动化与真实 DLL 集成测试，主桌面人工级键盘穿行与 WinUI 成品并排对比归阶段 4 预览包验收统一收口。
+7. **飞解析账号管理（阶段 3b 占位）与关闭到托盘实际行为（阶段 3a 接入）**：设置页顶部「管理账号」按钮当前仅跳转到媒体解析占位页（待阶段 3b 实现账号登录与凭据写入）；「关闭到托盘」开关当前仅持久化 `settings.json`，实际最小化到系统托盘图标与菜单于阶段 3a 系统集成落地并验收。

@@ -214,7 +214,8 @@ pub fn render_photo_canvas(
         if !space_held {
             tile = tile.on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                    window.focus(&this.focus_handle, cx);
                     if this.active_mode() == LayoutMode::Grid && ev.click_count >= 2 {
                         this.editing_crop_index = if this.editing_crop_index == Some(idx) {
                             None
@@ -359,6 +360,12 @@ pub fn render_photo_canvas(
         .id("PhotoLayoutStageBoardWrap")
         .relative()
         .size_full()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                window.focus(&this.focus_handle, cx);
+            }),
+        )
         .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
             if let Some((idx, sx, sy, base_ox, base_oy)) = this.crop_pan_drag {
                 if ev.pressed_button != Some(MouseButton::Left) {

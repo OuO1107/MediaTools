@@ -197,6 +197,10 @@ impl AppShell {
             prev.on_leave(cx);
         }
 
+        // 先将焦点收回到外壳，避免旧页卸载后残留孤立焦点导致全局快捷键失效；
+        // 新页若有页内键盘快捷键，会在创建或 on_enter 时主动聚焦自身 FocusHandle。
+        window.focus(&self.focus_handle, cx);
+
         let is_new = !self.pages.contains_key(&target);
         let next = self
             .pages

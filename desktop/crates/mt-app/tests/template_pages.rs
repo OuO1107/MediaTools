@@ -1,15 +1,15 @@
 #![allow(clippy::unwrap_used)]
 
-use gpui_kit::test::TestWindowExt;
+use gpui_kit::test::{TestEventExt, TestWindowExt};
 use gpui_kit::{
-    App, AppContext as _, Bounds, TestAppContext, VisualTestContext, WindowBounds, WindowOptions,
-    px, size,
+    App, AppContext as _, Bounds, Focusable as _, TestAppContext, VisualTestContext, WindowBounds,
+    WindowOptions, px, size,
 };
 use mt_app::app_state::AppState;
 use mt_app::pages::format_convert::{FormatConvertPage, FormatFilter, FormatItemStatus};
 use mt_app::pages::photo_layout::PhotoLayoutPage;
 use mt_app::pages::settings::{SettingsPage, SettingsSection};
-use mt_app::pages::{NavParam, PageId};
+use mt_app::pages::{NavParam, PageId, PageSlot};
 use mt_app::shell::AppShell;
 use mt_app::shell::shortcuts::bind_shell_keys;
 use mt_backend::{BackendError, FakeBackend};
@@ -50,7 +50,9 @@ async fn format_convert_covers_empty_partial_failure_cancel_and_backend_error(
 ) {
     let root = fresh_dir("fmt");
     let fake_ffmpeg = root.join("ffmpeg.exe");
+    let fake_ffprobe = root.join("ffprobe.exe");
     std::fs::write(&fake_ffmpeg, b"stub").unwrap();
+    std::fs::write(&fake_ffprobe, b"stub").unwrap();
     let wav1 = root.join("a.wav");
     let wav2 = root.join("b.wav");
     let ncm1 = root.join("c.ncm");
@@ -97,6 +99,19 @@ async fn format_convert_covers_empty_partial_failure_cancel_and_backend_error(
     });
     backend.on(names::FORMAT_CATALOG_DEFAULT, |_| {
         Ok(json!({ "targetId": "flac" }))
+    });
+    backend.on(names::FORMAT_PROBE, |_| {
+        Ok(json!({
+            "probed": true,
+            "durationSeconds": 12.4,
+            "videoCodec": "",
+            "audioCodec": "pcm_s16le",
+            "hasVideo": false,
+            "hasAudio": true,
+            "audioBitsPerSample": 16,
+            "width": 0,
+            "height": 0
+        }))
     });
     backend.on(FormatPathOutputDir::NAME, {
         let r = root.clone();
@@ -211,9 +226,10 @@ async fn format_convert_covers_empty_partial_failure_cancel_and_backend_error(
             Some((PageId::Settings, Some(NavParam::Section("tools".into()))))
         );
 
-        // 注入可用 ffmpeg 并导入 2 个 WAV + 1 个 NCM 加密音乐
+        // 注入可用 ffmpeg/ffprobe 并导入 2 个 WAV + 1 个 NCM 加密音乐
         page.update(cx, |p, cx| {
             p.ffmpeg_path = fake_ffmpeg.to_string_lossy().into_owned();
+            p.ffprobe_path = fake_ffprobe.to_string_lossy().into_owned();
             p.ffmpeg_missing = false;
             p.enqueue_paths(vec![wav1.clone(), wav2.clone(), ncm1.clone()], window, cx);
         });
@@ -221,10 +237,21 @@ async fn format_convert_covers_empty_partial_failure_cancel_and_backend_error(
     .unwrap();
     cx.run_until_parked();
 
-    // 2. 验证分类筛选计数与过滤
+    // 2. 验证分类筛选计数、逐项流信息探测（FORMAT_PROBE）与过滤
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(page.read(cx).category_counts(), (3, 2, 0, 0, 1));
+        let first_stream = page.read(cx).items[0]
+            .stream_info
+            .clone()
+            .expect("音频入队后应后台调用 probe_stream 填充 stream_info");
+        assert!(first_stream.probed);
+        assert_eq!(first_stream.audio_codec, "pcm_s16le");
+        assert_eq!(first_stream.audio_bits_per_sample, 16);
+        assert!(
+            page.read(cx).items[2].stream_info.is_none(),
+            "加密音乐项不调用 ffprobe"
+        );
         window.click("FormatFilterEncrypted", cx);
         assert_eq!(page.read(cx).filter, FormatFilter::Encrypted);
         assert_eq!(page.read(cx).filtered_indices().len(), 1);
@@ -657,6 +684,104 @@ async fn template_pages_survive_100_150_200_dpi_scales_and_narrow_wide_resizes(
             }
         }
     }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui_kit::test]
+async fn photo_layout_keyboard_focus_receives_space_and_undo_redo_via_shell(
+    cx: &mut TestAppContext,
+) {
+    let root = fresh_dir("pl-keys");
+    let img_a = root.join("a.png");
+    let img_b = root.join("b.png");
+    write_tiny_png(&img_a, 80, 50);
+    write_tiny_png(&img_b, 80, 50);
+
+    let backend = Arc::new(FakeBackend::new());
+    cx.update(|cx| init_app_with(backend, root.clone(), cx));
+
+    let (handle, shell) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1240.0), px(860.0)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| AppShell::new(PageId::Home, window, cx)),
+            )
+        })
+        .await
+        .unwrap();
+
+    // 焦点先落在外壳上，再切到照片拼版页（验证焦点自动转交到 PhotoLayoutPage）
+    let pl_entity = cx
+        .update_window(handle, |_, window, cx| {
+            let shell_fh = shell.read(cx).focus_handle(cx);
+            window.focus(&shell_fh, cx);
+            window.render_frame(cx);
+
+            shell.update(cx, |s, cx| {
+                s.navigate(PageId::PhotoLayout, None, window, cx);
+            });
+            window.render_frame(cx);
+
+            match shell.read(cx).page_slot(PageId::PhotoLayout) {
+                Some(PageSlot::PhotoLayout(e)) => e.clone(),
+                _ => panic!("PhotoLayout slot missing"),
+            }
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    // 导入 2 张图并执行一次重排以形成撤销历史
+    cx.update_window(handle, |_, window, cx| {
+        pl_entity.update(cx, |p, cx| {
+            p.import_paths(vec![img_a.clone(), img_b.clone()], window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(pl_entity.read(cx).landscape.len(), 2);
+        let first_before = pl_entity.read(cx).landscape[0].source_path.clone();
+        pl_entity.update(cx, |p, cx| p.reorder_photo(0, 2, window, cx));
+        let first_after = pl_entity.read(cx).landscape[0].source_path.clone();
+        assert_ne!(first_after, first_before);
+
+        // 1. 真实 Space 按下/抬起分发：触发 space_held 切换并屏蔽外壳快捷键
+        window.key_down("space", false, cx);
+        assert!(
+            pl_entity.read(cx).space_held,
+            "Space key_down 必须触发 PhotoLayoutPage.space_held"
+        );
+        window.key_up("space", cx);
+        assert!(
+            !pl_entity.read(cx).space_held,
+            "Space key_up 必须复位 PhotoLayoutPage.space_held"
+        );
+
+        // 2. 真实 Ctrl+Z / Ctrl+Y 按键分发：必须执行撤销与重做
+        window.press("ctrl-z", cx);
+        assert_eq!(
+            pl_entity.read(cx).landscape[0].source_path,
+            first_before,
+            "Ctrl+Z 必须通过真实键盘焦点分发触发撤销"
+        );
+        window.press("ctrl-y", cx);
+        assert_eq!(
+            pl_entity.read(cx).landscape[0].source_path,
+            first_after,
+            "Ctrl+Y 必须通过真实键盘焦点分发触发重做"
+        );
+    })
+    .unwrap();
 
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -2,8 +2,8 @@ use crate::app_state::AppState;
 use crate::pages::{NavParam, PageId, StudioPage};
 use crate::shell::toast::{ToastSeverity, ToastSpec};
 use gpui_kit::{
-    AppContext as _, Bounds, Context, Entity, Pixels, RenderImage, SharedString, Subscription,
-    Task, Window,
+    AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, Pixels, RenderImage,
+    SharedString, Subscription, Task, Window,
 };
 use mt_backend::CancelToken;
 use mt_contract::photo_layout::{
@@ -73,6 +73,7 @@ pub struct PhotoLayoutPage {
     export_cancel: Option<CancelToken>,
 
     // 受控输入（构造时创建，回填时以 syncing_inputs 阻断回路）
+    pub focus_handle: FocusHandle,
     pub bg_color_input: Entity<InputState>,
     pub bg_color_error: Option<SharedString>,
     syncing_inputs: bool,
@@ -107,6 +108,7 @@ impl PhotoLayoutPage {
             }),
         );
 
+        let focus_handle = cx.focus_handle();
         let mut page = Self {
             layout: LayoutModeState::default(),
             landscape: Vec::new(),
@@ -136,6 +138,7 @@ impl PhotoLayoutPage {
             is_exporting: false,
             status_banner: None,
             export_cancel: None,
+            focus_handle: focus_handle.clone(),
             bg_color_input,
             bg_color_error: None,
             syncing_inputs: false,
@@ -144,6 +147,7 @@ impl PhotoLayoutPage {
             decode_task: None,
             export_task: None,
         };
+        window.focus(&focus_handle, cx);
         page.load_initial_state(window, cx);
         page
     }
@@ -998,8 +1002,15 @@ impl PhotoLayoutPage {
     }
 }
 
+impl Focusable for PhotoLayoutPage {
+    fn focus_handle(&self, _cx: &gpui_kit::App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
 impl StudioPage for PhotoLayoutPage {
     fn on_enter(&mut self, _param: Option<NavParam>, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus_handle, cx);
         self.schedule_preview_decoding(window, cx);
     }
 

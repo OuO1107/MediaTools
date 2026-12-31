@@ -776,6 +776,7 @@ impl Render for PhotoLayoutPage {
 
         div()
             .id("PhotoLayoutPage")
+            .track_focus(&self.focus_handle)
             .test_support()
             .accessibility_id("PhotoLayoutPage")
             .relative()
