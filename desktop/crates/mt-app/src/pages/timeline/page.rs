@@ -20,13 +20,7 @@ use std::rc::Rc;
 
 pub const DEFAULT_TIMECODE: &str = "01:00:00:00";
 pub const SORT_LABELS: [&str; 4] = ["最近修改优先", "名称 A-Z", "时长最长优先", "片段数最多优先"];
-pub const OUTPUT_LABELS: [&str; 4] = [
-    "FCP7 XML 时间线",
-    "FCPXML 时间线",
-    "音频对齐 DF（audio_df）",
-    "音频对齐 NDF（audio_comp）",
-];
-pub const OUTPUT_VALUES: [&str; 4] = ["fcp7_xml", "fcpxml", "audio_df", "audio_comp"];
+pub const OUTPUT_LABELS: [&str; 2] = ["带音频 XML", "纯视频 XML"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DraftFilter {
@@ -293,7 +287,7 @@ impl TimelinePage {
                 if matches!(ev, SelectEvent::Confirm(_))
                     && let Some(idx) = state.read(cx).selected_index(cx)
                 {
-                    this.output_type = idx.row.min(OUTPUT_VALUES.len() - 1);
+                    this.output_type = idx.row.min(OUTPUT_LABELS.len() - 1);
                     cx.notify();
                 }
             },
@@ -1063,11 +1057,13 @@ impl TimelinePage {
             );
             return;
         }
-        let output_types = OUTPUT_VALUES
-            .get(self.output_type.min(OUTPUT_VALUES.len() - 1))
-            .copied()
-            .unwrap_or("fcp7_xml")
-            .to_string();
+        let output_types = if self.output_type == 1 {
+            "video_df"
+        } else if self.timecode_mode == 1 {
+            "audio_comp"
+        } else {
+            "audio_df"
+        };
         let hub = cx.global::<AppState>().task_hub.clone();
         let task_handle = match hub.begin(PageId::Timeline, "转换时间线 XML", true) {
             Ok(h) => h,
@@ -1084,7 +1080,6 @@ impl TimelinePage {
         let path_bg = draft.json_path.clone();
         let out_bg = out_dir.clone();
         let out_ui = out_dir.clone();
-        let types_bg = output_types;
         let cancel_bg = cancel.clone();
         let work = cx.background_executor().spawn(async move {
             let ffprobe = tools
@@ -1095,7 +1090,7 @@ impl TimelinePage {
             let res = svc.run_conversion(
                 &path_bg,
                 &out_bg,
-                &types_bg,
+                output_types,
                 &ffprobe,
                 None,
                 cancel_bg,
@@ -1277,7 +1272,10 @@ impl StudioPage for TimelinePage {
 }
 
 pub fn fps_supports_df(fps: f64) -> bool {
-    (fps - 29.97).abs() < 0.06 || (fps - 59.94).abs() < 0.06
+    // 与 DLL 的 FrameRate::from_fps 一致，排除整数 30 / 60 fps。
+    [30.0, 60.0]
+        .iter()
+        .any(|rate| (fps - rate * 1000.0 / 1001.0).abs() < 0.02)
 }
 
 pub fn timecode_to_seconds(tc: &str, fps: f64) -> f64 {

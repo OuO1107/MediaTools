@@ -1,7 +1,7 @@
 use crate::photo_layout::DecodedPreview;
 use crate::settings_service::{SettingsDocument, SettingsService};
-use mt_backend::{Backend, BackendExt as _, CallControl, CancelToken};
-use mt_contract::batch::ItemOutcome;
+use mt_backend::{Backend, BackendError, BackendExt as _, CallControl, CancelToken};
+use mt_contract::batch::{Batch, ItemOutcome};
 use mt_contract::photo_layout::{
     ThumbnailImageBatch, ThumbnailImageBatchItem, ThumbnailImageBatchRequest,
 };
@@ -25,8 +25,23 @@ use mt_contract::watermark::{
 };
 use mt_platform::PlatformBundle;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+
+// ABI 2 中单项失败会令整个信封失败，逐项结果仍在 partial 里。取消和超时仍按整批处理。
+fn recover_batch<T: serde::de::DeserializeOwned>(
+    err: BackendError,
+) -> Result<Batch<T>, BackendError> {
+    match err {
+        BackendError::Failed {
+            partial: Some(payload),
+            ..
+        } => serde_json::from_value(payload)
+            .map_err(|e| BackendError::Protocol(format!("水印批次结果无效：{e}"))),
+        other => Err(other),
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ProbedWatermarkImage {
@@ -90,7 +105,7 @@ impl WatermarkService {
     ) -> Result<(), String> {
         let mut doc = settings.snapshot();
         if let Some(obj) = doc.raw_mut().as_object_mut() {
-            obj.insert("Watermark".to_string(), options_to_pascal(options));
+            update_options(obj.entry("Watermark").or_insert(Value::Null), options);
         }
         settings.commit(doc).map(|_| ())
     }
@@ -175,12 +190,20 @@ impl WatermarkService {
                 Some(ItemOutcome::Failed(err)) => return Err(err),
                 _ => return Err("水印 PNG 校验失败".to_string()),
             },
-            Err(_) => {
-                // 假后端测试回落
-                let (iw, ih) =
-                    image::image_dimensions(png_path).map_err(|e| format!("读取 PNG 失败：{e}"))?;
-                (iw as i32, ih as i32)
+            Err(BackendError::Failed { partial: None, .. }) => {
+                // 未提供缩略图操作的后端也必须检查透明度和可见性。
+                let image = image::open(png_path)
+                    .map_err(|e| format!("读取 PNG 失败：{e}"))?
+                    .into_rgba8();
+                if image.pixels().all(|p| p[3] == 255) {
+                    return Err("水印必须是带透明区域的 PNG。".into());
+                }
+                if image.pixels().all(|p| p[3] == 0) {
+                    return Err("水印完全透明，请选择可见的 PNG。".into());
+                }
+                (image.width() as i32, image.height() as i32)
             }
+            Err(err) => return Err(err.to_string()),
         };
 
         let next = self
@@ -324,13 +347,17 @@ impl WatermarkService {
             .collect();
 
         let mut out = Vec::new();
-        if let Ok(batch) = self.backend.call::<ThumbnailImageBatch>(
-            &ThumbnailImageBatchRequest {
-                max_edge: None,
-                items: probe_items,
-            },
-            &CallControl::new(),
-        ) {
+        if let Ok(batch) = self
+            .backend
+            .call::<ThumbnailImageBatch>(
+                &ThumbnailImageBatchRequest {
+                    max_edge: None,
+                    items: probe_items,
+                },
+                &CallControl::new(),
+            )
+            .or_else(recover_batch)
+        {
             for item in batch.items {
                 if let Some(entry) = expanded.get(item.index)
                     && let ItemOutcome::Done(d) = item.into_outcome()
@@ -529,12 +556,16 @@ impl WatermarkService {
             });
         }
 
-        let batch = match self.backend.call::<WatermarkRenderBatch>(
-            &WatermarkRenderBatchRequest {
-                items: plan.request,
-            },
-            &CallControl::with_cancel(cancel),
-        ) {
+        let batch = match self
+            .backend
+            .call::<WatermarkRenderBatch>(
+                &WatermarkRenderBatchRequest {
+                    items: plan.request,
+                },
+                &CallControl::with_cancel(cancel),
+            )
+            .or_else(recover_batch)
+        {
             Ok(b) => b,
             Err(mt_backend::BackendError::Cancelled { .. }) => {
                 cleanup();
@@ -743,30 +774,121 @@ fn slot_to_pascal(s: &WatermarkSlotState) -> Value {
     })
 }
 
-fn options_to_pascal(opt: &WatermarkOptionsState) -> Value {
+fn update_fields(current: &mut Value, fields: Value) {
+    match (current, fields) {
+        (Value::Object(object), Value::Object(updates)) => {
+            for (key, value) in updates {
+                update_fields(object.entry(key).or_insert(Value::Null), value);
+            }
+        }
+        (target, value) => *target = value,
+    }
+}
+
+fn update_options(current: &mut Value, opt: &WatermarkOptionsState) {
+    // 只继承同一 Id 的扩展字段。列表顺序和成员完全由当前编辑结果决定。
+    let mut previous = HashMap::new();
+    if let Some(Value::Array(presets)) = current.get_mut("Presets") {
+        for preset in presets.drain(..) {
+            if let Some(id) = preset["Id"].as_str().filter(|id| !id.is_empty()) {
+                previous.insert(id.to_ascii_lowercase(), preset);
+            }
+        }
+    }
     let presets: Vec<Value> = opt
         .presets
         .iter()
         .map(|p| {
-            json!({
-                "Id": p.id,
-                "Name": p.name,
-                "OverlayMode": p.overlay_mode,
-                "FullFrameFit": p.full_frame_fit,
-                "Opacity": p.opacity,
-                "LandscapeSlot": slot_to_pascal(&p.landscape_slot),
-                "PortraitSlot": slot_to_pascal(&p.portrait_slot),
-            })
+            let mut preset = previous
+                .remove(&p.id.to_ascii_lowercase())
+                .unwrap_or_default();
+            for key in ["LandscapeSlot", "PortraitSlot"] {
+                if let Some(Value::Object(slot)) = preset.get_mut(key) {
+                    slot.remove("PendingPath");
+                }
+            }
+            update_fields(
+                &mut preset,
+                json!({
+                    "Id": p.id,
+                    "Name": p.name,
+                    "OverlayMode": p.overlay_mode,
+                    "FullFrameFit": p.full_frame_fit,
+                    "Opacity": p.opacity,
+                    "LandscapeSlot": slot_to_pascal(&p.landscape_slot),
+                    "PortraitSlot": slot_to_pascal(&p.portrait_slot),
+                }),
+            );
+            preset
         })
         .collect();
-    json!({
-        "ActivePresetId": opt.active_preset_id,
-        "Presets": presets,
-        "UseCustomOutputDirectory": opt.use_custom_output_directory,
-        "CustomOutputDirectory": opt.custom_output_directory,
-        "OutputFormat": opt.output_format,
-        "JpegQuality": opt.jpeg_quality,
-        "KeepMetadata": opt.keep_metadata,
-        "OpenOutputAfterExport": opt.open_output_after_export,
-    })
+    update_fields(
+        current,
+        json!({
+            "ActivePresetId": opt.active_preset_id,
+            "Presets": presets,
+            "UseCustomOutputDirectory": opt.use_custom_output_directory,
+            "CustomOutputDirectory": opt.custom_output_directory,
+            "OutputFormat": opt.output_format,
+            "JpegQuality": opt.jpeg_quality,
+            "KeepMetadata": opt.keep_metadata,
+            "OpenOutputAfterExport": opt.open_output_after_export,
+        }),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mt_backend::FakeBackend;
+    use mt_contract::ops::names;
+
+    #[test]
+    fn watermark_save_preserves_extensions_by_id_and_drops_deleted_presets() {
+        let backend = Arc::new(FakeBackend::new());
+        backend.on(names::SETTINGS_STORE_COMMIT, |request| {
+            Ok(json!({"json": request["candidateJson"]}))
+        });
+        let platform =
+            PlatformBundle::fake(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        let settings = SettingsService::new(backend.clone(), platform.clone());
+        let service = WatermarkService::new(backend, platform);
+        let mut doc = settings.snapshot();
+        doc.raw_mut()["Watermark"] = json!({
+            "Future": {"values": [1,2]},
+            "Presets": [
+                {"Id": "a", "Extra": "first"},
+                {"Id": "b", "Extra": "deleted"},
+                {"Id": "C", "Extra": "third",
+                 "LandscapeSlot": {"PendingPath": "stale", "FutureSlot": true},
+                 "PortraitSlot": {"LocalPlacement": {"FutureAnchor": 42}}}
+            ]
+        });
+        let loaded = settings.commit(doc).expect("写入旧版配置");
+        let mut options = service.load_options(&loaded);
+        options.presets.remove(1);
+        options.presets.reverse();
+        options.presets[0].id = "c".into();
+        options.presets[0].portrait_slot.local_placement.anchor = 2;
+        options.presets.push(WatermarkPresetState {
+            id: "d".into(),
+            ..Default::default()
+        });
+        service.save_options(&settings, &options).expect("保存预设");
+        let saved = settings.snapshot();
+        let watermark = &saved.raw()["Watermark"];
+        assert_eq!(watermark["Future"]["values"], json!([1, 2]));
+        let presets = watermark["Presets"].as_array().expect("预设列表");
+        assert_eq!(presets.len(), 3);
+        assert_eq!(presets[0]["Extra"], "third");
+        assert_eq!(presets[0]["LandscapeSlot"]["FutureSlot"], true);
+        assert!(presets[0]["LandscapeSlot"].get("PendingPath").is_none());
+        let placement = &presets[0]["PortraitSlot"]["LocalPlacement"];
+        assert_eq!(placement["FutureAnchor"], 42);
+        assert_eq!(placement["Anchor"], 2);
+        assert_eq!(presets[1]["Extra"], "first");
+        assert_eq!(presets[2]["Id"], "d");
+        assert!(presets[2].get("Extra").is_none());
+        assert!(presets.iter().all(|p| p["Id"] != "b"));
+    }
 }
