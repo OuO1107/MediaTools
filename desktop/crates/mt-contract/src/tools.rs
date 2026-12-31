@@ -60,6 +60,18 @@ impl Operation for ToolsCatalogLoad {
 
 pub struct ToolsLocateFind;
 
+/// 与后端 `tools.locate.find` 的 `systemFolders` 对象逐字段对齐。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ToolsLocateSystemFolders {
+    pub program_files: String,
+    pub program_files_x86: String,
+    pub local_application_data: String,
+    pub user_profile: String,
+    pub common_application_data: String,
+    pub application_data: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolsLocateFindRequest {
@@ -68,9 +80,15 @@ pub struct ToolsLocateFindRequest {
     pub configured_path: Option<String>,
     pub base_directory: String,
     #[serde(default)]
-    pub cache_directories: Vec<String>,
+    pub dependency_cache_candidates: Vec<String>,
+    #[serde(default)]
+    pub system_folders: ToolsLocateSystemFolders,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub app_tools_directory: Option<String>,
+    pub path_env: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loaded_runtime_module: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub xaml_module_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

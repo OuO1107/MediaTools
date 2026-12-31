@@ -4,7 +4,7 @@ use mt_backend::{Backend, BackendExt as _, CallControl};
 use mt_contract::tools::{
     CommonToolLocate, CommonToolLocateRequest, ToolsInstallBegin, ToolsInstallBeginRequest,
     ToolsInstallCommit, ToolsInstallCommitRequest, ToolsLocateFind, ToolsLocateFindRequest,
-    ToolsLocateFolder, ToolsLocateFolderRequest,
+    ToolsLocateFolder, ToolsLocateFolderRequest, ToolsLocateSystemFolders,
 };
 use mt_contract::updates::{
     UpdatesAssetsSelect, UpdatesAssetsSelectRequest, UpdatesAtomCandidates,
@@ -166,6 +166,7 @@ impl ToolsService {
             Some(configured_path.trim().to_string())
         };
 
+        let host = mt_platform::ToolHostEnvironment::capture();
         let located = self
             .backend
             .call::<ToolsLocateFind>(
@@ -178,15 +179,18 @@ impl ToolsService {
                         .base_directory
                         .to_string_lossy()
                         .into_owned(),
-                    cache_directories: self.platform.paths.dependency_cache_candidates(),
-                    app_tools_directory: Some(
-                        self.platform
-                            .paths
-                            .app_folder
-                            .join("Tools")
-                            .to_string_lossy()
-                            .into_owned(),
-                    ),
+                    dependency_cache_candidates: self.platform.paths.dependency_cache_candidates(),
+                    system_folders: ToolsLocateSystemFolders {
+                        program_files: host.system_folders.program_files,
+                        program_files_x86: host.system_folders.program_files_x86,
+                        local_application_data: host.system_folders.local_application_data,
+                        user_profile: host.system_folders.user_profile,
+                        common_application_data: host.system_folders.common_application_data,
+                        application_data: host.system_folders.application_data,
+                    },
+                    path_env: host.path_env,
+                    loaded_runtime_module: host.loaded_runtime_module,
+                    xaml_module_path: host.xaml_module_path,
                 },
                 &CallControl::new(),
             )

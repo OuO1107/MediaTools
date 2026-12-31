@@ -6,6 +6,7 @@ pub mod dialogs;
 pub mod dpapi;
 pub mod drives;
 pub mod fonts;
+pub mod host_env;
 pub mod http;
 pub mod paths;
 pub mod pipes;
@@ -19,6 +20,7 @@ pub use dialogs::{FakeFileDialogs, FileDialogProvider, FileFilter};
 pub use dpapi::{DpapiStore, FakeDpapiStore};
 pub use drives::{DriveProvider, FakeDriveProvider, RemovableDriveInfo};
 pub use fonts::{FakeFontCatalog, FontCatalogProvider, UiFontOption};
+pub use host_env::{HostSystemFolders, ToolHostEnvironment};
 pub use http::{FakeHttpClient, HttpClient, HttpResponse};
 pub use paths::AppPaths;
 pub use pipes::{

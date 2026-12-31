@@ -1,0 +1,29 @@
+{
+  "bundled": [
+    {
+      "path": "Tools/parse-video.exe",
+      "sha256": "F204D2769BD1E1B66614C15DE849117592D211D53580ED06CBADACB262963A2F"
+    },
+    {
+      "path": "rust_lut_backend.dll",
+      "sha256": "9E948F343CAC3BD236F57CBC88EECAD19CCD8212031E5CDF030693576530B964"
+    }
+  ],
+  "excludedPrefixes": [
+    "ffmpeg-shared/",
+    "Assets/Models/",
+    "Dependencies/"
+  ],
+  "excludedPaths": [
+    "Tools/ffmpeg.exe",
+    "Tools/ffprobe.exe",
+    "Tools/libmpv-2.dll",
+    "Tools/FFmpeg-LICENSE.txt",
+    "bosskey/DirectML.dll",
+    "bosskey/DirectML.Debug.dll",
+    "bosskey/onnxruntime.dll",
+    "bosskey/onnxruntime_providers_shared.dll",
+    "bosskey/onnxruntime.lib",
+    "bosskey/Microsoft.ML.OnnxRuntime.dll"
+  ]
+}
