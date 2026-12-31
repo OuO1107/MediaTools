@@ -2,18 +2,21 @@ use crate::pages::timeline::board::{render_timeline_board, visible_lanes};
 use crate::pages::timeline::page::{
     DetailFilter, DetailKind, DraftCache, DraftFilter, TimelinePage, format_duration_meta,
 };
+use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::{
-    AnyElement, Context, CursorStyle, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement, Styled as _,
-    TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px,
+    Animation, AnimationExt, AnyElement, Context, CursorStyle, ElementId, FontWeight,
+    InteractiveElement, IntoElement, ParentElement as _, Render, Role, SharedString,
+    StatefulInteractiveElement, Styled as _, TestSupportExt as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use mt_contract::timeline::DiscoveredDraft;
 use mt_ui::{
     ActiveTokens as _, Badge, BadgeTone, Button, Card, Disclosure, EmptyState, Icon, InlineNotice,
-    PageScaffold, ProgressLine, QueueList, Select, Switch, TextField, Tokens, WidthClass,
-    font_size, layout, radius, space,
+    NoticeSeverity, PageScaffold, ProgressLine, QueueList, Select, Switch, TextField, Tokens,
+    WidthClass, font_size, layout, radius, space,
 };
 use std::path::Path;
+use std::time::Duration;
 
 #[derive(Clone)]
 struct DraftRow {
@@ -94,6 +97,12 @@ fn render_draft_row(
                 .when(draft.is_sub_timeline, |d| {
                     d.child(Badge::new("子时间线", BadgeTone::Info))
                 })
+                .when(
+                    row.cache
+                        .as_ref()
+                        .is_some_and(|cache| cache.parsed && !cache.ready),
+                    |d| d.child(Badge::new("FAILED", BadgeTone::Error)),
+                )
                 .child(
                     div()
                         .flex()
@@ -612,7 +621,6 @@ impl Render for TimelinePage {
                                 .child(
                                     Button::new("TimelineZoomOut", "－")
                                         .compact()
-                                        .secondary()
                                         .disabled(self.zoom <= 1.0)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.set_zoom(this.zoom - 0.5, cx);
@@ -627,7 +635,6 @@ impl Render for TimelinePage {
                                 .child(
                                     Button::new("TimelineZoomIn", "＋")
                                         .compact()
-                                        .secondary()
                                         .disabled(self.zoom >= 4.0)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.set_zoom(this.zoom + 0.5, cx);
@@ -636,7 +643,6 @@ impl Render for TimelinePage {
                                 .child(
                                     Button::new("TimelineExpandTracksButton", expand_label)
                                         .compact()
-                                        .secondary()
                                         .icon(Icon::Layers)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.toggle_expanded_tracks(cx);
@@ -645,19 +651,6 @@ impl Render for TimelinePage {
                         ),
                 )
                 .child(board_el)
-                .when(hidden_lanes > 0, |d| {
-                    d.child(
-                        div()
-                            .id("TimelineHiddenLanesHint")
-                            .test_support()
-                            .accessibility_id("TimelineHiddenLanesHint")
-                            .text_size(px(font_size::CAPTION))
-                            .text_color(tokens.text.tertiary)
-                            .child(format!(
-                                "另有 {hidden_lanes} 条轨道未显示（可点右上角展开全部）。"
-                            )),
-                    )
-                })
                 .child(
                     div()
                         .flex()
@@ -676,7 +669,6 @@ impl Render for TimelinePage {
                                 },
                             )
                             .compact()
-                            .secondary()
                             .icon(if self.detail_open {
                                 Icon::ChevronDown
                             } else {
@@ -694,7 +686,20 @@ impl Render for TimelinePage {
                                 .text_size(px(font_size::CAPTION))
                                 .text_color(tokens.text.secondary)
                                 .child(self.detail_summary()),
-                        ),
+                        )
+                        .when(hidden_lanes > 0, |d| {
+                            d.child(
+                                div()
+                                    .id("TimelineHiddenLanesHint")
+                                    .test_support()
+                                    .accessibility_id("TimelineHiddenLanesHint")
+                                    .text_size(px(font_size::CAPTION))
+                                    .text_color(tokens.text.tertiary)
+                                    .child(format!(
+                                        "另有 {hidden_lanes} 条轨道未显示（可点右上角展开全部）。"
+                                    )),
+                            )
+                        }),
                 )
                 .when(self.detail_open, |d| {
                     let (s_c, t_c, e_c, k_c) = self.detail_counts();
@@ -740,7 +745,7 @@ impl Render for TimelinePage {
                                 .items_center()
                                 .gap(px(space::SM))
                                 .px(px(8.0))
-                                .py(px(5.0))
+                                .py(px(1.0))
                                 .rounded(px(radius::TAG))
                                 .cursor(CursorStyle::PointingHand)
                                 .hover(move |s| s.bg(tokens.surface.hover))
@@ -788,7 +793,7 @@ impl Render for TimelinePage {
                         .test_support()
                         .accessibility_id("TimelineDetailList")
                         .w_full()
-                        .max_h(px(220.0))
+                        .max_h(px(68.0))
                         .overflow_y_scroll()
                         .flex()
                         .flex_col()
@@ -967,52 +972,81 @@ impl Render for TimelinePage {
         let convert_label = if self.is_converting {
             "转换中…"
         } else {
-            "开始转换"
+            "转换所选时间线"
         };
-        let notice_el = self.result_notice.as_ref().map(|(sev, title, msg)| {
-            div()
-                .id("TimelineNotice")
-                .test_support()
-                .accessibility_id("TimelineNotice")
-                .child(InlineNotice::new(*sev, title.clone(), msg.clone()))
-        });
+        let cancel_label = if self.is_parsing {
+            "取消解析"
+        } else if self.is_converting && self.is_cancelling {
+            "正在取消…"
+        } else {
+            "取消转换"
+        };
+        let notice_el = self
+            .result_notice
+            .as_ref()
+            .filter(|(sev, _, _)| {
+                !(matches!(sev, NoticeSeverity::Success) && self.done_output_path.is_some())
+            })
+            .map(|(sev, title, msg)| {
+                div()
+                    .id("TimelineNotice")
+                    .test_support()
+                    .accessibility_id("TimelineNotice")
+                    .child(InlineNotice::new(*sev, title.clone(), msg.clone()))
+            });
 
+        let reveal_card_motion = !cx.reduce_motion();
         let done_card = self.done_output_path.as_ref().map(|path| {
-            Card::new().padding(12.0).child(
+            let card = Card::new().padding(8.0).child(
                 div()
                     .flex()
-                    .flex_col()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
                     .gap(px(space::SM))
+                    .w_full()
                     .child(
                         div()
                             .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(space::SM))
+                            .flex_col()
+                            .gap(px(1.0))
+                            .flex_1()
+                            .min_w_0()
                             .child(
-                                Icon::Success
-                                    .element(14.0)
-                                    .text_color(tokens.status.success),
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .child(
+                                        Icon::Success
+                                            .element(14.0)
+                                            .text_color(tokens.status.success),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(font_size::COMPACT))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(tokens.text.primary)
+                                            .child("已生成达芬奇 XML"),
+                                    ),
                             )
                             .child(
                                 div()
-                                    .text_size(px(font_size::COMPACT))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(tokens.text.primary)
-                                    .child("已生成达芬奇 XML"),
+                                    .text_size(px(font_size::CAPTION))
+                                    .line_height(px(16.0))
+                                    .text_color(tokens.text.secondary)
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .child(path.clone()),
                             ),
                     )
                     .child(
                         div()
-                            .text_size(px(font_size::CAPTION))
-                            .text_color(tokens.text.secondary)
-                            .child(path.clone()),
-                    )
-                    .child(
-                        div()
                             .flex()
                             .flex_row()
                             .items_center()
+                            .flex_none()
                             .gap(px(space::SM))
                             .child(
                                 Button::new("TimelineDoneOpenOutputButton", "打开输出目录")
@@ -1033,34 +1067,108 @@ impl Render for TimelinePage {
                                     })),
                             ),
                     ),
-            )
+            );
+            if reveal_card_motion {
+                div()
+                    .relative()
+                    .w_full()
+                    .child(card)
+                    .with_animation(
+                        ElementId::Name(
+                            format!("TimelineDoneCardReveal-{}-{}", path, self.done_reveal_gen)
+                                .into(),
+                        ),
+                        Animation::new(Duration::from_millis(350))
+                            .with_easing(cubic_bezier(0.16, 1.0, 0.3, 1.0)),
+                        |el, t| el.opacity(t).top(px((1.0 - t) * 8.0)),
+                    )
+                    .into_any_element()
+            } else {
+                card.into_any_element()
+            }
         });
 
-        let action_card = Card::new().padding(12.0).child(
+        let action_card = Card::new().padding(8.0).child(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(space::SM))
+                .gap(px(6.0))
                 .w_full()
                 .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .gap(px(2.0))
+                        .flex_row()
+                        .items_end()
+                        .justify_between()
+                        .gap(px(space::MD))
+                        .w_full()
                         .child(
                             div()
-                                .text_size(px(font_size::BADGE))
-                                .text_color(tokens.text.tertiary)
-                                .child("输出路径预览"),
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .id("TimelineOutputPreviewText")
+                                        .test_support()
+                                        .accessibility_id("TimelineOutputPreviewText")
+                                        .text_size(px(font_size::CAPTION))
+                                        .line_height(px(16.0))
+                                        .text_color(tokens.text.primary)
+                                        .whitespace_nowrap()
+                                        .overflow_hidden()
+                                        .child(self.output_preview()),
+                                )
+                                .child(
+                                    div()
+                                        .id("TimelineStatusText")
+                                        .test_support()
+                                        .accessibility_id("TimelineStatusText")
+                                        .text_size(px(font_size::CAPTION))
+                                        .line_height(px(16.0))
+                                        .text_color(tokens.text.secondary)
+                                        .whitespace_nowrap()
+                                        .overflow_hidden()
+                                        .child(self.status_text.clone()),
+                                ),
                         )
                         .child(
                             div()
-                                .id("TimelineOutputPreviewText")
-                                .test_support()
-                                .accessibility_id("TimelineOutputPreviewText")
-                                .text_size(px(font_size::CAPTION))
-                                .text_color(tokens.text.primary)
-                                .child(self.output_preview()),
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .flex_none()
+                                .gap(px(space::SM))
+                                .child(
+                                    Button::new("TimelineCancelButton", cancel_label)
+                                        .secondary()
+                                        .icon(Icon::Square)
+                                        .busy(self.is_converting && self.is_cancelling)
+                                        .disabled(if self.is_parsing {
+                                            false
+                                        } else {
+                                            !self.is_converting || self.is_cancelling
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.cancel_conversion(cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("TimelineConvertButton", convert_label)
+                                        .cta()
+                                        .icon(Icon::Play)
+                                        .busy(self.is_converting)
+                                        .disabled(
+                                            self.is_converting
+                                                || self.is_parsing
+                                                || self.selected_draft.is_none(),
+                                        )
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.start_conversion(window, cx);
+                                        })),
+                                ),
                         ),
                 )
                 .child(div().w_full().child(ProgressLine::new(
@@ -1071,48 +1179,8 @@ impl Render for TimelinePage {
                         None
                     },
                 )))
-                .child(
-                    div()
-                        .id("TimelineStatusText")
-                        .test_support()
-                        .accessibility_id("TimelineStatusText")
-                        .text_size(px(font_size::CAPTION))
-                        .text_color(tokens.text.secondary)
-                        .child(self.status_text.clone()),
-                )
                 .when_some(notice_el, |d, n| d.child(n))
-                .when_some(done_card, |d, c| d.child(c))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(space::SM))
-                        .child(
-                            Button::new("TimelineConvertButton", convert_label)
-                                .cta()
-                                .primary()
-                                .icon(Icon::Play)
-                                .busy(self.is_converting)
-                                .disabled(
-                                    self.is_converting
-                                        || self.is_parsing
-                                        || self.selected_draft.is_none(),
-                                )
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.start_conversion(window, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("TimelineCancelButton", "取消转换")
-                                .secondary()
-                                .icon(Icon::Square)
-                                .disabled(!self.is_converting || self.is_cancelling)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.cancel_conversion(cx);
-                                })),
-                        ),
-                ),
+                .when_some(done_card, |d, c| d.child(c)),
         );
 
         let header_actions = [
@@ -1165,31 +1233,16 @@ impl Render for TimelinePage {
                             .id("TimelinePreviewScroll")
                             .flex()
                             .flex_col()
-                            .gap(px(12.0))
+                            .gap(px(6.0))
                             .w_full()
-                            .when(wide, |d| {
-                                d.h(px(row_h))
-                                    .min_h(px(0.0))
-                                    .overflow_y_scroll()
-                                    .pb(px(170.0))
-                                    .pr(px(4.0))
-                            })
                             .child(header_card)
                             .child(board_card)
+                            .child(action_card)
                             .child(advanced);
                         let right_col = div()
-                            .relative()
                             .w_full()
                             .when(wide, |d| d.flex_1().min_w_0())
-                            .child(right_scroll)
-                            .child(
-                                div()
-                                    .w_full()
-                                    .when(wide, |d| {
-                                        d.absolute().left(px(0.0)).right(px(0.0)).bottom(px(0.0))
-                                    })
-                                    .child(action_card),
-                            );
+                            .child(right_scroll);
                         div()
                             .flex()
                             .w_full()

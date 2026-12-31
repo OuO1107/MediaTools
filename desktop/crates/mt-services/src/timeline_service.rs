@@ -263,13 +263,11 @@ impl TimelineService {
     }
 
     fn locate_decrypt_worker(&self) -> Option<PathBuf> {
-        let base = &self.platform.paths.base_directory;
-        let cands = [
-            base.join("MediaTools.DecryptWorker.exe"),
-            base.join("decrypt-worker")
-                .join("MediaTools.DecryptWorker.exe"),
-        ];
-        cands.into_iter().find(|p| p.is_file())
+        crate::process_locate::locate_self_contained_process(
+            &self.platform.paths.base_directory,
+            "decrypt-worker",
+            "MediaTools.DecryptWorker.exe",
+        )
     }
 
     fn decrypt_via_worker(&self, encrypted: &[u8], cancel: &CancelToken) -> Result<String, String> {

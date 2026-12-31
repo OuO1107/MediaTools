@@ -1,12 +1,15 @@
 use crate::icons::Icon;
 use crate::theme::ActiveTokens;
 use crate::tokens::{font_size, height, radius};
+use gpui_kit::base::Spring;
+use gpui_kit::base::spring;
 use gpui_kit::{
     AnyElement, App, CursorStyle, ElementId, FontWeight, InteractiveElement, IntoElement,
     ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px,
+    TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px, radians,
 };
 use std::rc::Rc;
+use std::time::Duration;
 
 type ToggleHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
@@ -51,14 +54,24 @@ impl ParentElement for Disclosure {
 }
 
 impl RenderOnce for Disclosure {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = *cx.tokens();
         let next_open = !self.open;
-        let chevron = if self.open {
-            Icon::ChevronDown
-        } else {
-            Icon::ChevronRight
-        };
+        // M11：折叠箭头 180ms 旋转 0→90°（右箭头旋至向下），reduce_motion 由 spring 自动收敛。
+        let angle = spring(
+            (ElementId::Name(self.id.clone()), "chevron"),
+            if self.open {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                0.0
+            },
+            Spring::new(Duration::from_millis(180))
+                .with_damping(1.0)
+                .with_epsilon(0.01),
+            window,
+            cx,
+        );
+        let chevron = Icon::ChevronRight;
 
         let mut header = div()
             .id(ElementId::Name(self.id.clone()))
@@ -92,7 +105,12 @@ impl RenderOnce for Disclosure {
                     .items_center()
                     .justify_center()
                     .size(px(28.0))
-                    .child(chevron.element(14.0).text_color(tokens.text.secondary)),
+                    .child(
+                        chevron
+                            .element(14.0)
+                            .text_color(tokens.text.secondary)
+                            .rotate(radians(angle)),
+                    ),
             );
 
         if !self.disabled

@@ -63,6 +63,8 @@ pub struct PhotoLayoutPage {
     pub resolved_grid: (i32, i32),
     pub print_hint_text: String,
     pub watermark_open: bool,
+    /// 预览面板/导出结果 Reveal 动效代次（导入或导出结束后递增重放）。
+    pub reveal_gen: u64,
 
     pub undo_stack: Vec<String>,
     pub redo_stack: Vec<String>,
@@ -132,6 +134,7 @@ impl PhotoLayoutPage {
             resolved_grid: (0, 0),
             print_hint_text: String::new(),
             watermark_open: false,
+            reveal_gen: 0,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             is_importing: false,
@@ -388,6 +391,7 @@ impl PhotoLayoutPage {
             self.layout.portrait = false;
         }
         self.status_banner = None;
+        self.reveal_gen = self.reveal_gen.wrapping_add(1);
         self.recompute_layout_and_hints(true, window, cx);
         self.schedule_preview_decoding(window, cx);
         self.persist_canvas(cx);
@@ -395,6 +399,7 @@ impl PhotoLayoutPage {
             ToastSpec::new(format!("已导入 {added} 张照片"), ToastSeverity::Info),
             cx,
         );
+        cx.notify();
     }
 
     pub fn set_mode(&mut self, mode: LayoutMode, window: &mut Window, cx: &mut Context<Self>) {
@@ -546,6 +551,25 @@ impl PhotoLayoutPage {
         } else {
             self.viewport = CanvasViewport::default();
         }
+        cx.notify();
+    }
+
+    /// 缩放条按钮：围绕画布中心缩放并保持居中。
+    pub fn zoom_canvas_by(&mut self, factor: f32, cx: &mut Context<Self>) {
+        let w = f32::from(self.last_stage_bounds.size.width);
+        let h = f32::from(self.last_stage_bounds.size.height);
+        let (w, h) = if w > 10.0 && h > 10.0 {
+            (w, h)
+        } else {
+            (
+                self.canvas_bounds.width as f32,
+                self.canvas_bounds.height as f32,
+            )
+        };
+        if w <= 10.0 || h <= 10.0 {
+            return;
+        }
+        self.viewport = self.viewport.zoom_at(w * 0.5, h * 0.5, factor);
         cx.notify();
     }
 
@@ -856,6 +880,7 @@ impl PhotoLayoutPage {
                         AppState::toast(ToastSpec::new(err, ToastSeverity::Error), cx);
                     }
                 }
+                page.reveal_gen = page.reveal_gen.wrapping_add(1);
                 cx.notify();
             });
         });

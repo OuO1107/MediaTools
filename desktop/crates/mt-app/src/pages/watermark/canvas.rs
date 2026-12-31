@@ -4,7 +4,18 @@ use gpui_kit::{
     MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, ParentElement as _,
     StatefulInteractiveElement, Styled as _, StyledImage as _, TestSupportExt as _, div, img, px,
 };
-use mt_ui::{ActiveTokens as _, Button, CanvasSurface, DropZone, Icon, font_size, radius};
+use mt_ui::{
+    ActiveTokens as _, Button, CanvasSurface, CanvasViewport, DropZone, Icon, font_size, radius,
+};
+
+/// 水印预览只做以画布中心为锚点的缩放：忽略指针锚点平移，保证缩放后始终居中不偏移。
+fn centered_zoom_viewport(next: &CanvasViewport) -> CanvasViewport {
+    let mut vp = *next;
+    vp.zoom = vp.zoom.clamp(0.25, 8.0);
+    vp.pan_x = 0.0;
+    vp.pan_y = 0.0;
+    vp
+}
 
 pub fn render_preview(page: &WatermarkPage, cx: &mut Context<WatermarkPage>) -> AnyElement {
     let tokens = *cx.tokens();
@@ -66,9 +77,8 @@ pub fn render_preview(page: &WatermarkPage, cx: &mut Context<WatermarkPage>) -> 
                     }
                 }),
             )
-            .on_viewport_change(cx.listener(|this, vp: &mt_ui::CanvasViewport, _, cx| {
-                this.viewport = *vp;
-                this.viewport.zoom = this.viewport.zoom.clamp(0.25, 8.0);
+            .on_viewport_change(cx.listener(|this, vp: &CanvasViewport, _, cx| {
+                this.viewport = centered_zoom_viewport(vp);
                 cx.notify();
             }))
             .content(empty)
@@ -121,12 +131,16 @@ pub fn render_preview(page: &WatermarkPage, cx: &mut Context<WatermarkPage>) -> 
     let stage_h = page.stage_size.1.max(1.0);
     let iw = page.preview_dims.0.max(1) as f32;
     let ih = page.preview_dims.1.max(1) as f32;
-    let fit = ((stage_w - 24.0) / iw).min((stage_h - 24.0) / ih).max(0.01);
+    // 预留 5% 画布内边距（至少 12px），使 110% 档位仍完整落在舞台内；更高倍率以中心对称裁切。
+    let pad = (stage_w.min(stage_h) * 0.05).max(12.0);
+    let fit = ((stage_w - pad * 2.0) / iw)
+        .min((stage_h - pad * 2.0) / ih)
+        .max(0.01);
     let scale = fit * page.viewport.zoom.max(0.25);
     let disp_w = (iw * scale).max(4.0);
     let disp_h = (ih * scale).max(4.0);
-    let left = (stage_w - disp_w) * 0.5 + page.viewport.pan_x;
-    let top = (stage_h - disp_h) * 0.5 + page.viewport.pan_y;
+    let left = (stage_w - disp_w) * 0.5;
+    let top = (stage_h - disp_h) * 0.5;
 
     let preset = page.active_preset().cloned();
     let is_local = preset.as_ref().is_some_and(|p| p.overlay_mode == 1);
@@ -238,9 +252,8 @@ pub fn render_preview(page: &WatermarkPage, cx: &mut Context<WatermarkPage>) -> 
                 }
             }),
         )
-        .on_viewport_change(cx.listener(|this, vp: &mt_ui::CanvasViewport, _, cx| {
-            this.viewport = *vp;
-            this.viewport.zoom = this.viewport.zoom.clamp(0.25, 8.0);
+        .on_viewport_change(cx.listener(|this, vp: &CanvasViewport, _, cx| {
+            this.viewport = centered_zoom_viewport(vp);
             cx.notify();
         }))
         .content(content)

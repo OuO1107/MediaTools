@@ -1,24 +1,81 @@
 use crate::app_state::AppState;
 use crate::pages::split_lut::page::{LutListFilter, ReferenceMediaKind, SplitLutPage};
+use crate::pages::split_lut::stage::render_lut_stage;
 use crate::pages::{NavParam, PageId};
+use gpui_kit::base::{Spring, spring};
 use gpui_kit::{
-    Context, CursorStyle, Focusable as _, FontWeight, InteractiveElement, IntoElement,
-    KeyDownEvent, KeyUpEvent, MouseButton, ParentElement as _, Render, Role,
-    StatefulInteractiveElement, Styled as _, TestSupportExt as _, Window, div,
+    AnyElement, Context, CursorStyle, ElementId, Focusable as _, FontWeight, InteractiveElement,
+    IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, ParentElement as _, Render, Role,
+    SharedString, StatefulInteractiveElement, Styled as _, TestSupportExt as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 use mt_services::{BUILTIN_SLOG3_LC709, BUILTIN_SLOG3_REC709};
+use mt_ui::motion::{STATE_DURATION, apply_button_press};
+use mt_ui::tokens::mix_srgb;
 use mt_ui::{
-    ActiveTokens as _, Badge, BadgeTone, Button, Card, Disclosure, EmptyState, Icon, IconButton,
-    InlineNotice, MediaCompareMode, MediaFitMode, MediaStage, NumberField, PageScaffold,
-    ProgressLine, ScrollableElement as _, Segmented, Select, Slider, Switch, TextField, WidthClass,
-    font_size, radius, space,
+    ActiveTokens as _, Badge, BadgeTone, Button, Card, Disclosure, Icon, IconButton, InlineNotice,
+    MediaCompareMode, MediaFitMode, NumberField, ProgressLine, ScrollableElement as _, Segmented,
+    Select, Slider, Switch, TextField, WidthClass, font_size, radius, space,
 };
-use std::path::PathBuf;
+
+const STAR_OUTLINE_SVG: &[u8] = br##"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2\"/></svg>"##;
+const STAR_FILLED_SVG: &[u8] = br##"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2\"/></svg>"##;
+
+fn favorite_star_button(active: bool, cx: &mut Context<SplitLutPage>) -> AnyElement {
+    let tokens = *cx.tokens();
+    let reduce_motion = cx.reduce_motion();
+    let label: SharedString = if active {
+        "取消收藏".into()
+    } else {
+        "收藏此 LUT".into()
+    };
+    let icon_color = if active {
+        tokens.status.warning
+    } else {
+        tokens.status.warning.opacity(0.42)
+    };
+    let icon_data = if active {
+        STAR_FILLED_SVG
+    } else {
+        STAR_OUTLINE_SVG
+    };
+    let el = div()
+        .id("LutFavToggleButton")
+        .test_support()
+        .role(Role::Button)
+        .accessibility_id("LutFavToggleButton")
+        .aria_label(label)
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(28.0))
+        .rounded(px(radius::COMPACT))
+        .bg(tokens.control.button.to_background())
+        .border_1()
+        .border_color(tokens.border.strong)
+        .cursor(CursorStyle::PointingHand)
+        .hover(move |s| s.bg(tokens.control.button_hover.to_background()))
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_favorite_active(cx)))
+        .child(mt_ui::svg_data_element(icon_data, 14.0, icon_color));
+    apply_button_press(
+        el,
+        tokens.control.button_pressed.to_background(),
+        true,
+        false,
+        reduce_motion,
+    )
+    .into_any_element()
+}
 
 impl Render for SplitLutPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = *cx.tokens();
+        let reduce_motion = cx.reduce_motion();
+        let hovered_mode = self.hovered_mode.clone();
+        let hovered_capsule = self.hovered_capsule;
+        let state_policy = Spring::new(STATE_DURATION)
+            .with_damping(1.0)
+            .with_epsilon(0.005);
         let active_title = self
             .active_lut
             .as_ref()
@@ -53,18 +110,7 @@ impl Render for SplitLutPage {
                 IconButton::new("LutNextCubeButton", Icon::ChevronRight, "下一份 LUT")
                     .on_click(cx.listener(|this, _, window, cx| this.step_lut(1, window, cx))),
             )
-            .child(
-                IconButton::new(
-                    "LutFavToggleButton",
-                    Icon::Star,
-                    if active_is_fav {
-                        "取消收藏"
-                    } else {
-                        "收藏此 LUT"
-                    },
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_favorite_active(cx))),
-            )
+            .child(favorite_star_button(active_is_fav, cx))
             .child(
                 Button::new("LutPickLutButton", "打开 .cube")
                     .compact()
@@ -288,13 +334,14 @@ impl Render for SplitLutPage {
                         .compact()
                         .icon(Icon::Maximize)
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.fit_mode = match this.fit_mode {
-                                MediaFitMode::Fit => MediaFitMode::ActualSize,
-                                MediaFitMode::ActualSize => MediaFitMode::Fit,
-                            };
+                            this.toggle_fit_mode();
                             cx.notify();
                         })),
-                    ),
+                    )
+                    .child(Badge::new(
+                        format!("{}%", (self.zoom * 100.0).round() as i32),
+                        BadgeTone::Neutral,
+                    )),
             )
             .child(
                 div()
@@ -325,36 +372,27 @@ impl Render for SplitLutPage {
                     )),
             );
 
-        // 媒体对比舞台（MediaStage）
+        // 媒体对比舞台（页内自绘：确定高度 + 光标锚点缩放 + 分屏拖拽，避免共享舞台塌缩白屏）
         let stage_box = div()
             .flex_1()
             .min_h(px(320.0))
             .w_full()
-            .rounded(px(0.0))
-            .bg(tokens.surface.inset)
-            .child(
-                MediaStage::new("LutPreviewStage")
-                    .original(self.original_image.clone())
-                    .preview(self.preview_image.clone())
-                    .image_size(self.frame_size)
-                    .compare_mode(self.compare_mode)
-                    .fit_mode(self.fit_mode)
-                    .split_ratio(self.split_ratio)
-                    .holding_original(self.holding_original)
-                    .labels("原画面", "分离 LUT")
-                    .empty_placeholder(EmptyState::new(
-                        Icon::Lut,
-                        "拖入 .cube LUT 与参考图片/视频",
-                        "支持 3D LUT 色彩与光影独立分离；视频实时预览走 libmpv + D3D11 GPU 主路",
-                    ))
-                    .on_split_change(cx.listener(|this, r: &f32, _, cx| {
-                        this.split_ratio = *r;
-                        cx.notify();
-                    }))
-                    .on_drop_paths(cx.listener(|this, paths: &Vec<PathBuf>, window, cx| {
-                        this.handle_dropped_paths(paths, window, cx);
-                    })),
-            );
+            .flex()
+            .flex_col()
+            .child(render_lut_stage(
+                self.original_image.clone(),
+                self.preview_image.clone(),
+                self.frame_size,
+                self.compare_mode,
+                self.fit_mode,
+                self.holding_original,
+                self.split_ratio,
+                self.zoom,
+                self.pan_x,
+                self.pan_y,
+                window,
+                cx,
+            ));
 
         // 视频播放控制条（严格 D4：仅 libmpv 实时播放；缺失时只展示设置引导按钮）
         let video_bar = match self.media_kind {
@@ -554,12 +592,40 @@ impl Render for SplitLutPage {
         let is_original_mode = self.params.mode == "original";
         let color_enabled = !is_original_mode && self.params.mode != "light";
         let light_enabled = !is_original_mode && self.params.mode != "color";
-        let mode_card = |cx: &mut Context<Self>,
+        let mode_card = |window: &mut Window,
+                         cx: &mut Context<Self>,
                          mode: &'static str,
                          idx: usize,
                          title: &'static str,
                          desc: &'static str| {
             let selected = self.params.mode == mode;
+            let hovered = hovered_mode.as_deref() == Some(mode);
+            let hover_t = spring(
+                (
+                    ElementId::Name(format!("LutMode-{mode}-hover-bg").into()),
+                    "hover-color",
+                ),
+                if hovered { 1.0f32 } else { 0.0f32 },
+                if reduce_motion {
+                    state_policy.with_travel(false)
+                } else {
+                    state_policy
+                },
+                window,
+                cx,
+            );
+            let base_bg = if selected {
+                tokens.accent.subtle
+            } else {
+                tokens.surface.inset
+            };
+            let bg = mix_srgb(base_bg, tokens.surface.recessed, hover_t * 0.9);
+            let base_border = if selected {
+                tokens.accent.base
+            } else {
+                tokens.border.normal
+            };
+            let border = mix_srgb(base_border, tokens.accent.border, hover_t * 0.65);
             div()
                 .id(format!("LutMode-{mode}"))
                 .test_support()
@@ -574,17 +640,12 @@ impl Render for SplitLutPage {
                 .p(px(10.0))
                 .rounded(px(radius::CONTROL))
                 .border_1()
-                .border_color(if selected {
-                    tokens.accent.base
-                } else {
-                    tokens.border.normal
-                })
-                .bg(if selected {
-                    tokens.accent.subtle
-                } else {
-                    tokens.surface.inset
-                })
+                .border_color(border)
+                .bg(bg)
                 .cursor(CursorStyle::PointingHand)
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    this.set_hovered_mode(if *hovered { Some(mode) } else { None }, cx);
+                }))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.set_mode(mode, window, cx);
                 }))
@@ -614,8 +675,22 @@ impl Render for SplitLutPage {
                     .flex()
                     .flex_row()
                     .gap(px(7.0))
-                    .child(mode_card(cx, "color", 0, "保留色彩", "保持原片明暗"))
-                    .child(mode_card(cx, "light", 1, "保留明暗", "保持原片色彩")),
+                    .child(mode_card(
+                        window,
+                        cx,
+                        "color",
+                        0,
+                        "保留色彩",
+                        "保持原片明暗",
+                    ))
+                    .child(mode_card(
+                        window,
+                        cx,
+                        "light",
+                        1,
+                        "保留明暗",
+                        "保持原片色彩",
+                    )),
             )
             .child(
                 div()
@@ -623,14 +698,55 @@ impl Render for SplitLutPage {
                     .flex_row()
                     .gap(px(7.0))
                     .child(mode_card(
+                        window,
                         cx,
                         "rebuild",
                         2,
                         "色彩明暗混合",
                         "分别调节色彩与明暗比例",
                     ))
-                    .child(mode_card(cx, "original", 3, "原始效果", "直接套用原 LUT")),
+                    .child(mode_card(
+                        window,
+                        cx,
+                        "original",
+                        3,
+                        "原始效果",
+                        "直接套用原 LUT",
+                    )),
             );
+
+        let capsule = |window: &mut Window,
+                       cx: &mut Context<Self>,
+                       idx: u8,
+                       field: AnyElement|
+         -> AnyElement {
+            let hovered = hovered_capsule == Some(idx);
+            let hover_t = spring(
+                (
+                    ElementId::Name(format!("LutCapsuleHover-{idx}").into()),
+                    "hover-color",
+                ),
+                if hovered { 1.0f32 } else { 0.0f32 },
+                if reduce_motion {
+                    state_policy.with_travel(false)
+                } else {
+                    state_policy
+                },
+                window,
+                cx,
+            );
+            div()
+                .id(ElementId::Name(format!("LutCapsule-{idx}").into()))
+                .relative()
+                .rounded(px(radius::CONTROL))
+                .p(px(2.0))
+                .bg(tokens.accent.base.opacity(0.13 * hover_t))
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    this.set_hovered_capsule(if *hovered { Some(idx) } else { None }, cx);
+                }))
+                .child(field)
+                .into_any_element()
+        };
 
         let controls_panel = div()
             .flex()
@@ -681,8 +797,8 @@ impl Render for SplitLutPage {
                                                 .text_color(tokens.text.secondary)
                                                 .child("色彩强度"),
                                         )
-                                        .child(
-                                            NumberField::new(
+                                        .child({
+                                            let field = NumberField::new(
                                                 "LutColorEditor",
                                                 self.params.color_strength as f64,
                                                 0.0,
@@ -697,8 +813,10 @@ impl Render for SplitLutPage {
                                                     window,
                                                     cx,
                                                 );
-                                            })),
-                                        ),
+                                            }))
+                                            .into_any_element();
+                                            capsule(window, cx, 0, field)
+                                        }),
                                 )
                                 .child(
                                     Slider::new(
@@ -733,8 +851,8 @@ impl Render for SplitLutPage {
                                                 .text_color(tokens.text.secondary)
                                                 .child("光影强度"),
                                         )
-                                        .child(
-                                            NumberField::new(
+                                        .child({
+                                            let field = NumberField::new(
                                                 "LutLightEditor",
                                                 self.params.light_strength as f64,
                                                 0.0,
@@ -749,8 +867,10 @@ impl Render for SplitLutPage {
                                                     window,
                                                     cx,
                                                 );
-                                            })),
-                                        ),
+                                            }))
+                                            .into_any_element();
+                                            capsule(window, cx, 1, field)
+                                        }),
                                 )
                                 .child(
                                     Slider::new(
@@ -785,8 +905,8 @@ impl Render for SplitLutPage {
                                                 .text_color(tokens.text.secondary)
                                                 .child("极值与肤色保护"),
                                         )
-                                        .child(
-                                            NumberField::new(
+                                        .child({
+                                            let field = NumberField::new(
                                                 "LutProtectEditor",
                                                 self.params.protect as f64,
                                                 0.0,
@@ -797,8 +917,10 @@ impl Render for SplitLutPage {
                                             .disabled(is_original_mode)
                                             .on_change(cx.listener(|this, v: &f64, window, cx| {
                                                 this.set_protect(v.round() as i32, window, cx);
-                                            })),
-                                        ),
+                                            }))
+                                            .into_any_element();
+                                            capsule(window, cx, 2, field)
+                                        }),
                                 )
                                 .child(
                                     Slider::new(
@@ -971,6 +1093,10 @@ impl Render for SplitLutPage {
             .as_ref()
             .map(|(sev, title, msg)| InlineNotice::new(*sev, title.clone(), msg.clone()));
 
+        let viewport_w = f32::from(window.viewport_size().width);
+        let width_class = WidthClass::from_width(viewport_w);
+        let pad = PageId::Lut.insets().resolve(viewport_w);
+
         let left_stage_col = div()
             .flex_1()
             .min_w(px(360.0))
@@ -982,62 +1108,134 @@ impl Render for SplitLutPage {
             .when_some(video_bar, |d, vb| d.child(vb))
             .when_some(scope_card, |d, sc| d.child(sc));
 
-        let focus_handle = self.focus_handle.clone();
-        div()
-            .id("LutPage")
-            .track_focus(&focus_handle)
-            .size_full()
-            .overflow_y_scrollbar()
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                if !this.lut_search_input.focus_handle(cx).is_focused(window) {
-                    window.focus(&this.focus_handle, cx);
-                }
-            }))
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                this.handle_key_down(ev, window, cx);
-            }))
-            .on_key_up(cx.listener(|this, ev: &KeyUpEvent, window, cx| {
-                this.handle_key_up(ev, window, cx);
-            }))
+        let workspace: AnyElement = if width_class == WidthClass::Wide {
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_stretch()
+                .gap(px(14.0))
+                .child(left_stage_col.h_full().min_h_0())
+                .child(
+                    div()
+                        .id("LutControlsScroll")
+                        .w(px(344.0))
+                        .flex_shrink_0()
+                        .h_full()
+                        .min_h_0()
+                        .overflow_y_scrollbar()
+                        .child(controls_panel),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .id("LutStackedScroll")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scrollbar()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(space::MD))
+                        .child(left_stage_col)
+                        .child(controls_panel),
+                )
+                .into_any_element()
+        };
+
+        let header = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .w_full()
+            .gap(px(8.0))
             .child(
-                PageScaffold::new("分离 LUT")
-                    .subtitle("把 3D LUT 拆分为独立色彩与光影层，D3D11 GPU 实时对照并高精度回检导出 .cube")
-                    .badge(Badge::new(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(space::SM))
+                    .child(
+                        div()
+                            .text_size(px(font_size::TITLE))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(tokens.text.primary)
+                            .whitespace_nowrap()
+                            .child("分离 LUT"),
+                    )
+                    .child(Badge::new(
                         if self.mpv_available {
                             "libmpv + D3D11 GPU"
                         } else {
                             "静图 / D3D11 GPU"
                         },
                         BadgeTone::Accent,
-                    ))
-                    .insets(PageId::Lut.insets())
-                    .actions([header_actions.into_any_element()])
-                    .body(move |width| {
-                        let main_split = if width == WidthClass::Wide {
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_start()
-                                .gap(px(space::MD))
-                                .child(left_stage_col)
-                                .child(div().w(px(344.0)).flex_shrink_0().child(controls_panel))
-                        } else {
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(space::MD))
-                                .child(left_stage_col)
-                                .child(controls_panel)
-                        };
-
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(space::MD))
-                            .when_some(notice_el, |d, n| d.child(n))
-                            .when_some(switcher_card, |d, sw| d.child(sw))
-                            .child(main_split)
-                    }),
+                    )),
             )
+            .child(
+                div()
+                    .text_size(px(font_size::CAPTION))
+                    .text_color(tokens.text.tertiary)
+                    .whitespace_nowrap()
+                    .child("把 3D LUT 拆分为独立色彩与光影层，D3D11 GPU 实时对照并高精度回检导出 .cube"),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(space::SM))
+                    .child(header_actions),
+            );
+
+        let switcher_overlay = switcher_card.map(|sw| {
+            div()
+                .absolute()
+                .top(px(pad.top + 104.0))
+                .right(px(pad.right))
+                .w(px(520.0))
+                .occlude()
+                .child(sw)
+        });
+
+        let focus_handle = self.focus_handle.clone();
+        div()
+            .id("LutPage")
+            .track_focus(&focus_handle)
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .pl(px(pad.left))
+            .pr(px(pad.right))
+            .pt(px(pad.top))
+            .pb(px(pad.bottom))
+            .gap(px(12.0))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    if !this.lut_search_input.focus_handle(cx).is_focused(window) {
+                        window.focus(&this.focus_handle, cx);
+                    }
+                }),
+            )
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                this.handle_key_down(ev, window, cx);
+            }))
+            .on_key_up(cx.listener(|this, ev: &KeyUpEvent, window, cx| {
+                this.handle_key_up(ev, window, cx);
+            }))
+            .child(header)
+            .when_some(notice_el, |d, n| d.child(n))
+            .child(workspace)
+            .when_some(switcher_overlay, |d, sw| d.child(sw))
     }
 }

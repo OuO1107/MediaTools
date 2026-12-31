@@ -1,9 +1,11 @@
 use crate::pages::watermark::canvas::render_preview;
 use crate::pages::watermark::page::{NameModalMode, WatermarkModal, WatermarkPage};
+use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::{
-    Context, CursorStyle, ElementId, ExternalPaths, FontWeight, ImageSource, InteractiveElement,
-    IntoElement, ParentElement as _, Render, Role, StatefulInteractiveElement, Styled as _,
-    StyledImage as _, TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px,
+    Animation, AnimationExt, Context, CursorStyle, ElementId, ExternalPaths, FontWeight,
+    ImageSource, InteractiveElement, IntoElement, ParentElement as _, Render, Role,
+    StatefulInteractiveElement, Styled as _, StyledImage as _, TestSupportExt as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use mt_contract::watermark::{LocalPlacementState, WatermarkPresetState};
 use mt_ui::{
@@ -11,6 +13,7 @@ use mt_ui::{
     PageScaffold, ProgressLine, Segmented, Slider, TextField, font_size, layout, radius, space,
 };
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const ANCHOR_LABELS: [&str; 9] = [
     "左上", "上中", "右上", "左中", "居中", "右中", "左下", "下中", "右下",
@@ -747,7 +750,6 @@ impl Render for WatermarkPage {
                 .id("WatermarkQueueList")
                 .flex()
                 .flex_col()
-                .gap(px(2.0))
                 .h(px(96.0))
                 .overflow_y_scroll();
             for (idx, item) in self.queue.iter().enumerate() {
@@ -772,11 +774,15 @@ impl Render for WatermarkPage {
                     tokens.text.tertiary
                 };
                 let override_mode = item.override_mode.clamp(0, 3) as usize;
-                let thumb_img = if selected {
-                    self.preview_image.clone()
-                } else {
-                    None
-                };
+                // 所有队列行优先显示各自真实缩略图；缩略图尚未解码完成时，选中行先用大图预览兜底。
+                let thumb_img = self.thumbnails.get(&item.source_path).cloned().or_else(|| {
+                    if selected {
+                        self.preview_image.clone()
+                    } else {
+                        None
+                    }
+                });
+                let has_thumb = thumb_img.is_some();
                 let row_id = format!("WatermarkQueueRow-{idx}");
                 let mut row = div()
                     .id(ElementId::Name(format!("{row_id}-wrap").into()))
@@ -827,7 +833,7 @@ impl Render for WatermarkPage {
                                         .object_fit(gpui_kit::ObjectFit::Cover),
                                 )
                             })
-                            .when(!selected, |d| {
+                            .when(!has_thumb, |d| {
                                 d.child(Icon::Image.element(16.0).text_color(tokens.text.tertiary))
                             }),
                     )
@@ -1259,6 +1265,25 @@ impl Render for WatermarkPage {
                 )
             });
 
+        // M13：导出结果/反馈区每次导出结束后 300ms Reveal；系统开启减少动效时保持静态。
+        let bottom_stack: gpui_kit::AnyElement = if cx.reduce_motion() {
+            bottom_stack.into_any_element()
+        } else {
+            div()
+                .relative()
+                .w_full()
+                .child(bottom_stack)
+                .with_animation(
+                    ElementId::Name(
+                        format!("WatermarkResultReveal-{}", self.result_reveal_gen).into(),
+                    ),
+                    Animation::new(Duration::from_millis(300))
+                        .with_easing(cubic_bezier(0.16, 1.0, 0.3, 1.0)),
+                    |el, t| el.opacity(t).top(px((1.0 - t) * 8.0)),
+                )
+                .into_any_element()
+        };
+
         let inspector_width = if narrow { None } else { Some(324.0) };
         let inspector_card = Card::new().padding(0.0).child(
             div()
@@ -1359,7 +1384,8 @@ impl Render for WatermarkPage {
             .test_support()
             .accessibility_id("WatermarkPage")
             .relative()
-            .size_full()
+            .w_full()
+            .min_h_full()
             .child(page)
             .when_some(modal, |d, m| d.child(m))
     }

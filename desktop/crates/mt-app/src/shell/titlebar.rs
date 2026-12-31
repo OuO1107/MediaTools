@@ -156,6 +156,52 @@ pub fn render_titlebar(
             cx,
         );
 
+        // 先推进每项宽度与标签弹簧，再据“当前动画宽度”算出悬停胶囊位置，
+        // 保证快速点按/扫过间隙时悬停胶囊与项始终同帧对齐（G1）。
+        let item_widths: Vec<f32> = DOCK_ORDER
+            .iter()
+            .enumerate()
+            .map(|(ix, &page)| {
+                let id: SharedString = format!("Dock-{}", page.automation_id()).into();
+                let target_width = target.item_widths.get(ix).copied().unwrap_or(0.0) as f32;
+                spring(
+                    (ElementId::Name(id), "dock-w"),
+                    target_width,
+                    policy,
+                    window,
+                    cx,
+                )
+            })
+            .collect();
+        let item_label_ts: Vec<f32> = DOCK_ORDER
+            .iter()
+            .enumerate()
+            .map(|(ix, &page)| {
+                let id: SharedString = format!("Dock-{}", page.automation_id()).into();
+                spring(
+                    (ElementId::Name(id), "dock-lbl"),
+                    if expanded_ix == Some(ix) { 1.0 } else { 0.0 },
+                    policy,
+                    window,
+                    cx,
+                )
+            })
+            .collect();
+        let max_inner = dock_layout.max_inner_width as f32;
+        let item_gap = 2.0f32;
+        let animated_total: f32 = item_widths.iter().sum::<f32>()
+            + item_gap * (item_widths.len().saturating_sub(1) as f32);
+        let animated_start = 4.0 + ((max_inner - animated_total) / 2.0).max(0.0);
+        let hover_geom = target.show_hover_pill.then(|| {
+            let hover_ix = target.hovered_index.unwrap_or(0).min(item_widths.len() - 1);
+            let before: f32 =
+                item_widths.iter().take(hover_ix).sum::<f32>() + item_gap * hover_ix as f32;
+            (
+                animated_start + before,
+                item_widths.get(hover_ix).copied().unwrap_or(0.0),
+            )
+        });
+
         let mut row = div()
             .id("CenterNavCapsule")
             .occlude()
@@ -198,13 +244,13 @@ pub fn render_titlebar(
                     .border_color(tokens.topbar.active_pill_border),
             );
 
-        if target.show_hover_pill {
+        if let Some((hover_left, hover_width)) = hover_geom {
             row = row.child(
                 div()
                     .absolute()
                     .top(px(4.0))
-                    .left(px(4.0 + target.hover_pill_x as f32))
-                    .w(px(target.hover_pill_width as f32))
+                    .left(px(hover_left))
+                    .w(px(hover_width))
                     .h(px(32.0))
                     .rounded(px(radius::DOCK_ITEM))
                     .bg(tokens.topbar.item_hover),
@@ -213,25 +259,11 @@ pub fn render_titlebar(
 
         for (ix, &page) in DOCK_ORDER.iter().enumerate() {
             let is_active = active_dock_ix == Some(ix);
-            let is_expanded = expanded_ix == Some(ix);
             let on_select = props.on_select_page.clone();
             let on_hover = props.on_hover_dock.clone();
             let id: SharedString = format!("Dock-{}", page.automation_id()).into();
-            let target_width = target.item_widths.get(ix).copied().unwrap_or(0.0) as f32;
-            let width = spring(
-                (ElementId::Name(id.clone()), "dock-w"),
-                target_width,
-                policy,
-                window,
-                cx,
-            );
-            let label_t = spring(
-                (ElementId::Name(id.clone()), "dock-lbl"),
-                if is_expanded { 1.0 } else { 0.0 },
-                policy,
-                window,
-                cx,
-            );
+            let width = item_widths.get(ix).copied().unwrap_or(0.0);
+            let label_t = item_label_ts.get(ix).copied().unwrap_or(0.0);
             let label_opacity = ((label_t - 0.765) / (0.979 - 0.765)).clamp(0.0, 1.0);
             let label_left = -5.0 * (1.0 - label_t);
             let label_slot = dock_label_slot_width(page);
@@ -252,7 +284,9 @@ pub fn render_titlebar(
                 .h(px(32.0))
                 .flex_shrink_0()
                 .overflow_hidden()
-                .px(px(10.0))
+                // 与原版 MainWindow.xaml 模板一致：左侧 12（老板键 11.5），右侧留 4px 余量，
+                // 展开宽 = collapsed + 6 + label_width（ExpandedExtraPadding=0），两边对称。
+                .pl(px(if page == PageId::BossKey { 11.5 } else { 12.0 }))
                 .rounded(px(radius::DOCK_ITEM))
                 .flex()
                 .flex_row()
@@ -278,32 +312,27 @@ pub fn render_titlebar(
                         div()
                             .ml(px(5.0))
                             .flex_shrink_0()
-                            .size(px(5.0))
+                            .size(px(6.0))
                             .rounded(px(radius::FULL))
                             .bg(tokens.text.tertiary),
                     )
                 })
                 .child(
-                    div()
-                        .w(px(label_slot))
-                        .flex_shrink_0()
-                        .pl(px(6.0))
-                        .pr(px(8.0))
-                        .child(
-                            div()
-                                .relative()
-                                .left(px(label_left))
-                                .opacity(label_opacity)
-                                .text_size(px(font_size::COMPACT))
-                                .line_height(px(32.0))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(if is_active {
-                                    tokens.accent.text
-                                } else {
-                                    tokens.text.primary
-                                })
-                                .child(page.title()),
-                        ),
+                    div().w(px(label_slot)).flex_shrink_0().pl(px(6.0)).child(
+                        div()
+                            .relative()
+                            .left(px(label_left))
+                            .opacity(label_opacity)
+                            .text_size(px(font_size::COMPACT))
+                            .line_height(px(32.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if is_active {
+                                tokens.accent.text
+                            } else {
+                                tokens.text.primary
+                            })
+                            .child(page.title()),
+                    ),
                 );
             row = row.child(item);
         }

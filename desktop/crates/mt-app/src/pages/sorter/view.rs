@@ -178,18 +178,30 @@ impl Render for SorterPage {
                                 )
                                 .when(self.mode == SorterMode::OrientationAccurate, |d| {
                                     d.child(
-                                        Switch::new(
-                                            "SorterDirectMlSwitch",
-                                            self.enable_direct_ml,
-                                            "ONNX DirectML GPU 加速",
-                                        )
-                                        .disabled(busy)
-                                        .on_change(
-                                            cx.listener(|this, v: &bool, _, cx| {
-                                                this.enable_direct_ml = *v;
-                                                cx.notify();
-                                            }),
-                                        ),
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap(px(space::SM))
+                                            .child(
+                                                div()
+                                                    .text_size(px(13.0))
+                                                    .text_color(tokens.text.primary)
+                                                    .child("ONNX DirectML GPU 加速"),
+                                            )
+                                            .child(
+                                                Switch::new(
+                                                    "SorterDirectMlSwitch",
+                                                    self.enable_direct_ml,
+                                                    "",
+                                                )
+                                                .disabled(busy)
+                                                .on_change(cx.listener(|this, v: &bool, _, cx| {
+                                                    this.enable_direct_ml = *v;
+                                                    cx.notify();
+                                                })),
+                                            ),
                                     )
                                 })
                                 .child(

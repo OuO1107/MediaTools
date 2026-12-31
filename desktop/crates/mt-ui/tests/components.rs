@@ -324,6 +324,36 @@ async fn buttons_switches_and_interactive_controls_behave_accurately(cx: &mut Te
         window.click("TestInput", cx);
         window.input("摄影工具", cx);
         assert_eq!(window.find("TestInput").value(), Some("摄影工具"));
+
+        // S1：确认弹窗必须渲染确认/取消按钮，取消不触发回调。
+        window.click("TestDialogBtn", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("ok").label(), Some("确认删除"));
+        assert_eq!(window.find("cancel").label(), Some("保留预设"));
+        window.click("cancel", cx);
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).confirmed.get(), 0);
+    })
+    .unwrap();
+
+    // S1：等待初始焦点落定后，点击确认必须触发回调一次。
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("TestDialogBtn", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("ok", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, _, cx| {
+        assert_eq!(view.read(cx).confirmed.get(), 1);
     })
     .unwrap();
 }

@@ -1,8 +1,10 @@
 use crate::pages::PageId;
 use crate::pages::ingest::page::{IngestPage, IngestRowFilter};
+use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::{
-    Context, ExternalPaths, FontWeight, InteractiveElement, IntoElement, ParentElement as _,
-    Render, StatefulInteractiveElement, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    Animation, AnimationExt, Context, ElementId, ExternalPaths, FontWeight, InteractiveElement,
+    IntoElement, ParentElement as _, Render, StatefulInteractiveElement, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use mt_services::DiskSpaceLevel;
 use mt_ui::{
@@ -10,6 +12,7 @@ use mt_ui::{
     InlineNotice, NoticeSeverity, PageScaffold, PathField, ProgressLine, ScrollableElement as _,
     Segmented, Switch, TextField, WidthClass, font_size, fonts, radius, space,
 };
+use std::time::Duration;
 
 impl Render for IngestPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -653,6 +656,78 @@ impl Render for IngestPage {
             .as_ref()
             .map(|(sev, title, msg)| InlineNotice::new(*sev, title.clone(), msg.clone()));
 
+        // M13：收卡完成面板 350ms Reveal（原版 CompletionPanel）。
+        let completion_card: Option<gpui_kit::AnyElement> = self.last_summary.as_ref().map(|s| {
+            let title = if s.cancelled {
+                "收卡已取消".to_string()
+            } else if s.failed_count > 0 {
+                format!("收卡完成，{} 项失败", s.failed_count)
+            } else {
+                "收卡完成".to_string()
+            };
+            let detail = format!(
+                "已拷入 {} 项 · 失败 {} 项 · 跳过 XML {} / 缩略图 {} / 系统 {} · 用时 {:.1}s · 均速 {:.1} MB/s",
+                s.copied_count,
+                s.failed_count,
+                s.skipped_xml,
+                s.skipped_thumbnails,
+                s.skipped_system,
+                s.elapsed_secs,
+                s.avg_mb_s
+            );
+            let tone = if s.failed_count > 0 {
+                tokens.status.error
+            } else if s.cancelled {
+                tokens.status.warning
+            } else {
+                tokens.status.success
+            };
+            let reveal = Animation::new(Duration::from_millis(350))
+                .with_easing(cubic_bezier(0.16, 1.0, 0.3, 1.0));
+            div()
+                .relative()
+                .w_full()
+                .child(
+                    Card::new().child(
+                        div()
+                            .id("IngestCompletionPanel")
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .child(
+                                div()
+                                    .text_size(px(font_size::CARD_TITLE))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(tone)
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(font_size::CAPTION))
+                                    .text_color(tokens.text.secondary)
+                                    .child(detail),
+                            )
+                            .when(!s.manifest_path.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .text_size(px(font_size::CAPTION))
+                                        .text_color(tokens.text.tertiary)
+                                        .child(format!("清单：{}", s.manifest_path)),
+                                )
+                            }),
+                    ),
+                )
+                .with_animation(
+                    ElementId::Name(
+                        format!("IngestCompletionReveal-{}-{}", s.manifest_path, s.copied_count)
+                            .into(),
+                    ),
+                    reveal,
+                    |el, t| el.top(px((1.0 - t) * 8.0)),
+                )
+                .into_any_element()
+        });
+
         let focus_handle = self.focus_handle.clone();
         div()
             .id("IngestPage")
@@ -683,6 +758,7 @@ impl Render for IngestPage {
                                         .flex_col()
                                         .gap(px(12.0))
                                         .child(telemetry_card)
+                                        .when_some(completion_card, |d, c| d.child(c))
                                         .child(details_card),
                                 )
                         } else {
@@ -692,6 +768,7 @@ impl Render for IngestPage {
                                 .gap(px(12.0))
                                 .child(left_card)
                                 .child(telemetry_card)
+                                .when_some(completion_card, |d, c| d.child(c))
                                 .child(details_card)
                         };
 

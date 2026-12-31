@@ -15,6 +15,7 @@ use mt_backend::CancelToken;
 use mt_contract::parser::{ParserMediaItem, ParserParseResponse};
 use mt_services::{AssetParserService, ParserHistoryEntry, ParserLocalStoreData};
 use mt_ui::{InputEvent, InputState, NoticeSeverity};
+use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -147,10 +148,13 @@ pub struct AssetParserPage {
 
     pub history: Vec<ParserHistoryEntry>,
     pub local_data: ParserLocalStoreData,
+    /// WinUI 历史记录兼容解析出的封面 URL（按历史条目 id）。
+    pub history_cover_urls: HashMap<String, String>,
 
     pub thumbnails: HashMap<String, Arc<RenderImage>>,
     pub thumbnail_sizes: HashMap<String, (u32, u32)>,
     pub requested_thumbnails: HashSet<String>,
+    pub failed_thumbnails: HashSet<String>,
 
     pub parse_video_path: Option<PathBuf>,
     _subs: Vec<Subscription>,
@@ -172,7 +176,23 @@ impl AssetParserPage {
                 }),
             )
         };
-        let local_data = parser.load_local_store();
+        let history_compat = {
+            let paths = cx
+                .global::<AppState>()
+                .platform
+                .paths
+                .parser_history_candidates();
+            read_history_compat(&paths)
+        };
+        let mut local_data = parser.load_local_store();
+        merge_history_compat(&mut local_data.history, &history_compat);
+        let mut history_cover_urls = HashMap::new();
+        for entry in &local_data.history {
+            let cover = cover_url_for_entry(entry, history_compat.get(entry.id.trim()));
+            if !cover.is_empty() {
+                history_cover_urls.insert(entry.id.clone(), cover);
+            }
+        }
         let options = local_data.options.clone();
         let parse_source = parser.normalize_source(&options.parse_source);
         let download_mode = normalize_download_mode(&options.download_mode);
@@ -258,9 +278,11 @@ impl AssetParserPage {
             downloads: HashMap::new(),
             history,
             local_data,
+            history_cover_urls,
             thumbnails: HashMap::new(),
             thumbnail_sizes: HashMap::new(),
             requested_thumbnails: HashSet::new(),
+            failed_thumbnails: HashSet::new(),
             parse_video_path: initial_parse_video,
             _subs: subs,
             background_tasks: Vec::new(),
@@ -882,6 +904,7 @@ impl AssetParserPage {
         if thumb_url.trim().is_empty()
             || self.thumbnails.contains_key(key)
             || self.requested_thumbnails.contains(key)
+            || self.failed_thumbnails.contains(key)
         {
             return;
         }
@@ -902,12 +925,87 @@ impl AssetParserPage {
                         let _ = window.drop_image(old);
                     }
                     page.thumbnail_sizes.insert(key_owned.clone(), size);
+                } else {
+                    page.failed_thumbnails.insert(key_owned.clone());
                 }
                 page.requested_thumbnails.remove(&key_owned);
                 cx.notify();
             });
         });
         self.background_tasks.push(task);
+    }
+
+    /// 历史记录封面：优先读取 `ThumbnailCacheFile` 指向的本机缓存，缺失时回退到封面 URL。
+    pub fn ensure_history_thumbnail(
+        &mut self,
+        key: &str,
+        cache_file: &str,
+        cover_url: &str,
+        original_link: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.thumbnails.contains_key(key)
+            || self.requested_thumbnails.contains(key)
+            || self.failed_thumbnails.contains(key)
+        {
+            return;
+        }
+        let file = cache_file.trim();
+        let cover = cover_url.trim();
+        if !file.is_empty() {
+            let dir = cx
+                .global::<AppState>()
+                .platform
+                .paths
+                .parser_thumbnails_dir();
+            let path = Path::new(file).file_name().map(|name| dir.join(name));
+            if let Some(path) = path {
+                self.requested_thumbnails.insert(key.to_string());
+                let key_owned = key.to_string();
+                let cover_owned = cover.to_string();
+                let link_owned = original_link.to_string();
+                let task = cx.spawn_in(window, async move |this, cx| {
+                    let decoded = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let bytes = std::fs::read(&path).ok()?;
+                            decode_thumbnail(&bytes)
+                        })
+                        .await;
+                    let _ = this.update_in(cx, |page, window, cx| {
+                        if let Some((image, size)) = decoded {
+                            if let Some(old) = page.thumbnails.insert(key_owned.clone(), image) {
+                                let _ = window.drop_image(old);
+                            }
+                            page.thumbnail_sizes.insert(key_owned.clone(), size);
+                            page.requested_thumbnails.remove(&key_owned);
+                        } else {
+                            page.requested_thumbnails.remove(&key_owned);
+                            if !cover_owned.is_empty() {
+                                page.ensure_thumbnail(
+                                    &key_owned,
+                                    &cover_owned,
+                                    &link_owned,
+                                    window,
+                                    cx,
+                                );
+                            } else {
+                                page.failed_thumbnails.insert(key_owned.clone());
+                            }
+                        }
+                        cx.notify();
+                    });
+                });
+                self.background_tasks.push(task);
+                return;
+            }
+        }
+        if !cover.is_empty() {
+            self.ensure_thumbnail(key, cover, original_link, window, cx);
+        } else {
+            self.failed_thumbnails.insert(key.to_string());
+        }
     }
 
     // ---------------- 下载 ----------------
@@ -1129,7 +1227,22 @@ impl AssetParserPage {
     /// 刷新历史：从本机存储补充尚未载入的历史条目。
     pub fn refresh_history(&mut self, cx: &mut Context<Self>) {
         let parser = cx.global::<AppState>().parser.clone();
-        let latest = parser.load_local_store();
+        let history_compat = {
+            let paths = cx
+                .global::<AppState>()
+                .platform
+                .paths
+                .parser_history_candidates();
+            read_history_compat(&paths)
+        };
+        let mut latest = parser.load_local_store();
+        merge_history_compat(&mut latest.history, &history_compat);
+        for entry in &latest.history {
+            let cover = cover_url_for_entry(entry, history_compat.get(entry.id.trim()));
+            if !cover.is_empty() {
+                self.history_cover_urls.insert(entry.id.clone(), cover);
+            }
+        }
         let existing: HashSet<String> = self.history.iter().map(|e| e.id.clone()).collect();
         let mut added = 0usize;
         for entry in latest.history {
@@ -1152,9 +1265,45 @@ impl AssetParserPage {
 
     /// 重新解析某条历史记录。
     pub fn reparse_history(&mut self, entry_id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(entry) = self.history.iter().find(|e| e.id == entry_id).cloned() else {
+        let Some(mut entry) = self.history.iter().find(|e| e.id == entry_id).cloned() else {
             return;
         };
+        if entry.link.trim().is_empty() {
+            let history_compat = {
+                let paths = cx
+                    .global::<AppState>()
+                    .platform
+                    .paths
+                    .parser_history_candidates();
+                read_history_compat(&paths)
+            };
+            if let Some(raw) = history_compat.get(entry.id.trim()) {
+                let candidate = if !raw.original_link.trim().is_empty() {
+                    raw.original_link.trim()
+                } else {
+                    raw.link.trim()
+                };
+                if !candidate.is_empty() {
+                    entry.link = candidate.to_string();
+                }
+                if entry.items.is_empty() && !raw.media_items.is_empty() {
+                    entry.items = raw.media_items.iter().map(raw_to_media_item).collect();
+                }
+            }
+        }
+        if !entry.link.trim().is_empty() {
+            for item in &mut self.history {
+                if item.id == entry_id {
+                    if item.link.trim().is_empty() {
+                        item.link = entry.link.clone();
+                    }
+                    if item.items.is_empty() && !entry.items.is_empty() {
+                        item.items = entry.items.clone();
+                    }
+                }
+            }
+            self.local_data.history = self.history.clone();
+        }
         let input = self.links_input.clone();
         input.update(cx, |state, cx| {
             state.set_value(entry.link.clone(), window, cx);
@@ -1275,6 +1424,170 @@ impl Focusable for AssetParserPage {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
     }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct RawHistoryFile {
+    history: Vec<RawHistoryEntry>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct RawHistoryEntry {
+    id: String,
+    original_link: String,
+    link: String,
+    thumbnail_url: String,
+    thumbnail_cache_file: String,
+    #[serde(alias = "Items", alias = "items")]
+    media_items: Vec<RawMediaItem>,
+}
+
+impl RawHistoryEntry {
+    fn has_core(&self) -> bool {
+        !self.original_link.trim().is_empty()
+            || !self.link.trim().is_empty()
+            || !self.media_items.is_empty()
+            || !self.thumbnail_cache_file.trim().is_empty()
+            || !self.thumbnail_url.trim().is_empty()
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct RawMediaItem {
+    #[serde(alias = "id")]
+    id: Option<String>,
+    #[serde(alias = "group_key")]
+    group_key: String,
+    #[serde(alias = "cover_group_id")]
+    cover_group_id: Option<String>,
+    #[serde(alias = "cover_group_scope")]
+    cover_group_scope: Option<String>,
+    #[serde(alias = "name")]
+    name: String,
+    #[serde(alias = "url")]
+    url: String,
+    #[serde(alias = "thumbnail_url")]
+    thumbnail_url: String,
+    #[serde(rename = "Type", alias = "type", alias = "media_type")]
+    media_type: String,
+    #[serde(alias = "quality")]
+    quality: String,
+    #[serde(alias = "bitrate")]
+    bitrate: String,
+    #[serde(alias = "format")]
+    format: String,
+    #[serde(alias = "size")]
+    size: String,
+}
+
+fn raw_to_media_item(raw: &RawMediaItem) -> ParserMediaItem {
+    ParserMediaItem {
+        group_key: raw.group_key.clone(),
+        cover_group_id: raw.cover_group_id.clone(),
+        cover_group_scope: raw.cover_group_scope.clone(),
+        name: raw.name.clone(),
+        url: raw.url.clone(),
+        thumbnail_url: raw.thumbnail_url.clone(),
+        media_type: raw.media_type.clone(),
+        quality: raw.quality.clone(),
+        bitrate: raw.bitrate.clone(),
+        format: raw.format.clone(),
+        size: raw.size.clone(),
+        id: raw.id.clone().filter(|v| !v.trim().is_empty()),
+    }
+}
+
+/// 读取所有候选历史文件中的 WinUI 兼容字段（`OriginalLink` / `MediaItems` 等）。
+fn read_history_compat(candidates: &[PathBuf]) -> HashMap<String, RawHistoryEntry> {
+    let mut out: HashMap<String, RawHistoryEntry> = HashMap::new();
+    for path in candidates {
+        let Ok(raw) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let entries = serde_json::from_str::<RawHistoryFile>(&raw)
+            .map(|file| file.history)
+            .or_else(|_| serde_json::from_str::<Vec<RawHistoryEntry>>(&raw));
+        let Ok(entries) = entries else {
+            continue;
+        };
+        for entry in entries {
+            let id = entry.id.trim().to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let replace = match out.get(&id) {
+                None => true,
+                Some(existing) => !existing.has_core() && entry.has_core(),
+            };
+            if replace {
+                out.insert(id, entry);
+            }
+        }
+    }
+    out
+}
+
+fn merge_history_compat(
+    entries: &mut [ParserHistoryEntry],
+    compat: &HashMap<String, RawHistoryEntry>,
+) {
+    for entry in entries.iter_mut() {
+        let Some(raw) = compat.get(entry.id.trim()) else {
+            continue;
+        };
+        if entry.link.trim().is_empty() {
+            let candidate = if !raw.original_link.trim().is_empty() {
+                raw.original_link.trim()
+            } else {
+                raw.link.trim()
+            };
+            if !candidate.is_empty() {
+                entry.link = candidate.to_string();
+            }
+        }
+        if entry.items.is_empty() && !raw.media_items.is_empty() {
+            entry.items = raw.media_items.iter().map(raw_to_media_item).collect();
+        }
+        if entry.thumbnail_cache_file.trim().is_empty()
+            && !raw.thumbnail_cache_file.trim().is_empty()
+        {
+            entry.thumbnail_cache_file = raw.thumbnail_cache_file.trim().to_string();
+        }
+    }
+}
+
+fn cover_url_for_entry(entry: &ParserHistoryEntry, raw: Option<&RawHistoryEntry>) -> String {
+    if let Some(raw) = raw
+        && !raw.thumbnail_url.trim().is_empty()
+    {
+        return raw.thumbnail_url.trim().to_string();
+    }
+    for item in &entry.items {
+        if !item.thumbnail_url.trim().is_empty() {
+            return item.thumbnail_url.trim().to_string();
+        }
+    }
+    for item in &entry.items {
+        if item.media_type == "图片" && !item.url.trim().is_empty() {
+            return item.url.trim().to_string();
+        }
+    }
+    if let Some(raw) = raw {
+        for item in &raw.media_items {
+            if !item.thumbnail_url.trim().is_empty() {
+                return item.thumbnail_url.trim().to_string();
+            }
+        }
+        for item in &raw.media_items {
+            if item.media_type == "图片" && !item.url.trim().is_empty() {
+                return item.url.trim().to_string();
+            }
+        }
+    }
+    String::new()
 }
 
 fn normalize_download_mode(raw: &str) -> String {

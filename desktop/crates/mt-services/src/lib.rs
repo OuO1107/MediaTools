@@ -6,6 +6,7 @@ pub mod lut_service;
 pub mod mcp_guide;
 pub mod parser_service;
 pub mod photo_layout;
+pub mod process_locate;
 pub mod settings_service;
 pub mod sorter_service;
 pub mod timeline_service;

@@ -77,7 +77,7 @@ impl TopNavDockItemSpec {
             collapsed_width,
             label_width,
             label_gap: 6.0,
-            expanded_extra_padding: 4.0,
+            expanded_extra_padding: 0.0,
         }
     }
 
@@ -314,10 +314,10 @@ mod tests {
 
         // 收起总宽 = 9*40 + 50 + 9*2 = 428
         assert_eq!(layout.collapsed_total_width, 428.0);
-        // 最大展开增量 = 6 + 48 + 4 = 58
-        assert_eq!(layout.max_expanded_delta, 58.0);
-        assert_eq!(layout.max_inner_width, 486.0);
-        assert_eq!(layout.max_capsule_width, 494.0);
+        // 最大展开增量 = 6 + 48 + 0 = 54（与原版 MainWindow.Visuals 的 ExpandedExtraPadding:0 一致）
+        assert_eq!(layout.max_expanded_delta, 54.0);
+        assert_eq!(layout.max_inner_width, 482.0);
+        assert_eq!(layout.max_capsule_width, 490.0);
 
         let s0 = layout.compute_target(Some(0), None);
         let s1 = layout.compute_target(Some(0), Some(1));

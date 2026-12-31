@@ -72,6 +72,13 @@ must_not = [
     'Tools/ffmpeg.exe', 'Tools/ffprobe.exe', 'ffmpeg-shared', 'Tools/libmpv-2.dll',
     'Assets/Models/orientation.onnx', 'Dependencies/onnx-runtime', 'bosskey/DirectML.dll',
     'bosskey/onnxruntime.dll',
+    # 子进程只允许落 bosskey/ 与 decrypt-worker/ 子目录；根目录不得再出现同名
+    # exe 或旧 .NET apphost 配套文件（T1/B1：定位错根目录旧残留的复发闸门）。
+    'MediaTools.BossKeyAgent.exe', 'MediaTools.BossKeyAgent.dll',
+    'MediaTools.BossKeyAgent.deps.json', 'MediaTools.BossKeyAgent.runtimeconfig.json',
+    'MediaTools.DecryptWorker.exe', 'MediaTools.DecryptWorker.dll',
+    'MediaTools.DecryptWorker.deps.json', 'MediaTools.DecryptWorker.runtimeconfig.json',
+    'MediaTools.BossKeyAgent', 'MediaTools.DecryptWorker',
 ]
 for rel in must_not:
     assert not any(k == rel or k.startswith(rel + '/') for k in files), rel

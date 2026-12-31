@@ -46,6 +46,8 @@ pub struct SorterPage {
 
     pub scan_result: Option<SorterScanResult>,
     pub last_run: Option<SorterRunResult>,
+    pub last_markdown_report_path: Option<String>,
+    pub last_json_report_path: Option<String>,
     pub undo_manifest_path: Option<String>,
     pub undo_available: bool,
     pub undo_hint: String,
@@ -148,6 +150,8 @@ impl SorterPage {
             status_text: "选择素材目录后点击「扫描预览」".to_string(),
             scan_result: None,
             last_run: None,
+            last_markdown_report_path: None,
+            last_json_report_path: None,
             undo_manifest_path: None,
             undo_available: false,
             undo_hint: String::new(),
@@ -386,6 +390,18 @@ impl SorterPage {
                             "素材整理完成".into(),
                             msg.clone(),
                         ));
+                        let md_path = if run.markdown_report.is_empty() {
+                            None
+                        } else {
+                            page.write_report_side(false, &run.markdown_report, cx)
+                        };
+                        let json_path = if run.json_report.is_empty() {
+                            None
+                        } else {
+                            page.write_report_side(true, &run.json_report, cx)
+                        };
+                        page.last_markdown_report_path = md_path;
+                        page.last_json_report_path = json_path;
                         page.last_run = Some(run);
                         page.refresh_undo_state(cx);
                         AppState::toast(
@@ -521,35 +537,120 @@ impl SorterPage {
         cx.notify();
     }
 
-    pub fn open_report(&self, is_json: bool, cx: &mut Context<Self>) {
-        let Some(run) = &self.last_run else {
-            return;
+    /// 将单份报告内容写入 app_folder/reports/YYYYMMDD 并返回文件路径。
+    fn write_report_side(
+        &self,
+        is_json: bool,
+        content: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        if content.is_empty() {
+            return None;
+        }
+        let app_folder = cx.global::<AppState>().platform.paths.app_folder.clone();
+        let now = mt_services::format_convert::now_iso8601_utc8();
+        let day: String = now
+            .chars()
+            .take(10)
+            .filter(|c| c.is_ascii_digit())
+            .collect();
+        let day = if day.len() == 8 {
+            day
+        } else {
+            "today".to_string()
         };
-        let path = if is_json {
+        let dir = app_folder.join("reports").join(day);
+        std::fs::create_dir_all(&dir).ok()?;
+        let compact: String = now.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let prefix = if self.mode == SorterMode::Extension {
+            "sorter"
+        } else {
+            "orientation"
+        };
+        let ext = if is_json { "json" } else { "md" };
+        let path = dir.join(format!("{prefix}-{compact}-{nanos}.{ext}"));
+        std::fs::write(&path, content.as_bytes()).ok()?;
+        Some(path.to_string_lossy().into_owned())
+    }
+
+    fn resolve_report_path(&mut self, is_json: bool, cx: &mut Context<Self>) -> Option<String> {
+        let run = self.last_run.clone()?;
+        let cached = if is_json {
+            self.last_json_report_path.clone()
+        } else {
+            self.last_markdown_report_path.clone()
+        };
+        if let Some(path) = cached.filter(|p| !p.trim().is_empty()) {
+            return Some(path);
+        }
+        let content = if is_json {
             &run.json_report
         } else {
             &run.markdown_report
         };
-        if !path.is_empty() {
-            let _ = cx
-                .global::<AppState>()
-                .platform
-                .shell
-                .reveal_file(Path::new(path));
+        if content.is_empty() {
+            return None;
         }
+        let path = if looks_like_report_path(content) {
+            content.trim().to_string()
+        } else {
+            self.write_report_side(is_json, content, cx)?
+        };
+        if is_json {
+            self.last_json_report_path = Some(path.clone());
+        } else {
+            self.last_markdown_report_path = Some(path.clone());
+        }
+        Some(path)
     }
 
-    pub fn copy_report_paths(&self, cx: &mut Context<Self>) {
-        let Some(run) = &self.last_run else {
+    pub fn open_report(&mut self, is_json: bool, cx: &mut Context<Self>) {
+        let Some(path) = self.resolve_report_path(is_json, cx) else {
             return;
         };
-        let text = format!("{}\n{}", run.markdown_report, run.json_report);
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        let _ = cx
+            .global::<AppState>()
+            .platform
+            .shell
+            .reveal_file(Path::new(&path));
+    }
+
+    pub fn copy_report_paths(&mut self, cx: &mut Context<Self>) {
+        if self.last_run.is_none() {
+            return;
+        }
+        let mut paths = Vec::new();
+        if let Some(path) = self.resolve_report_path(false, cx) {
+            paths.push(path);
+        }
+        if let Some(path) = self.resolve_report_path(true, cx) {
+            paths.push(path);
+        }
+        if paths.is_empty() {
+            return;
+        }
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(paths.join("\n")));
         AppState::toast(
             ToastSpec::new("已复制整理报告路径", ToastSeverity::Success),
             cx,
         );
     }
+}
+
+fn looks_like_report_path(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\n') || trimmed.contains('\r') {
+        return false;
+    }
+    if trimmed.starts_with('#') || trimmed.starts_with('{') || trimmed.starts_with('[') {
+        return false;
+    }
+    let path = Path::new(trimmed);
+    path.is_absolute() || path.is_file()
 }
 
 impl Focusable for SorterPage {

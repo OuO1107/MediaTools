@@ -13,7 +13,7 @@ use mt_contract::watermark::{
 use mt_platform::FileFilter;
 use mt_services::{ProbedWatermarkImage, SettingsDocument, SettingsService, WatermarkService};
 use mt_ui::{CanvasViewport, InputEvent, InputState};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -63,6 +63,10 @@ pub struct WatermarkPage {
     pub preview_image: Option<Arc<RenderImage>>,
     pub preview_dims: (u32, u32),
     pub preview_key: Option<String>,
+    /// 队列每张图片的真实缩略图（按 source_path 缓存），避免仅首张可见。
+    pub thumbnails: HashMap<String, Arc<RenderImage>>,
+    /// 导出结果/反馈卡 Reveal 动效代次（每次导出结束后递增重放）。
+    pub result_reveal_gen: u64,
     pub watermark_image: Option<Arc<RenderImage>>,
     pub watermark_key: Option<String>,
     pub drag: Option<WatermarkDragState>,
@@ -130,6 +134,8 @@ impl WatermarkPage {
             preview_image: None,
             preview_dims: (0, 0),
             preview_key: None,
+            thumbnails: HashMap::new(),
+            result_reveal_gen: 0,
             watermark_image: None,
             watermark_key: None,
             drag: None,
@@ -490,8 +496,51 @@ impl WatermarkPage {
             if self.selected_index.is_none() {
                 self.select_row(0, window, cx);
             }
+            self.schedule_thumbnail_decodes(window, cx);
         }
         cx.notify();
+    }
+
+    /// 为队列中尚无缩略图的图片后台解码真实缩略图（最长边 160px），逐张刷新 UI。
+    fn schedule_thumbnail_decodes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let missing: Vec<String> = self
+            .queue
+            .iter()
+            .map(|i| i.source_path.clone())
+            .filter(|p| !self.thumbnails.contains_key(p))
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        let task = cx.spawn_in(window, async move |this, cx| {
+            for path in missing {
+                let decode_path = path.clone();
+                let decoded = cx
+                    .background_executor()
+                    .spawn(async move { WatermarkService::decode_preview_bgra(&decode_path, 160) })
+                    .await;
+                let Some(decoded) = decoded else {
+                    continue;
+                };
+                let keep = this.update_in(cx, |page, _window, cx| {
+                    if !page.queue.iter().any(|i| i.source_path == path)
+                        || page.thumbnails.contains_key(&path)
+                    {
+                        return;
+                    }
+                    if let Some(img) =
+                        render_image_from_bgra(decoded.width, decoded.height, decoded.bgra)
+                    {
+                        page.thumbnails.insert(path.clone(), img);
+                        cx.notify();
+                    }
+                });
+                if keep.is_err() {
+                    break;
+                }
+            }
+        });
+        self.bg_tasks.push(task);
     }
 
     pub fn pick_images(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -653,6 +702,9 @@ impl WatermarkPage {
         if let Some(old) = self.watermark_image.take() {
             let _ = window.drop_image(old);
         }
+        for (_, old) in self.thumbnails.drain() {
+            let _ = window.drop_image(old);
+        }
         self.preview_dims = (0, 0);
         self.preview_key = None;
         self.watermark_key = None;
@@ -663,7 +715,10 @@ impl WatermarkPage {
         if self.is_exporting || index >= self.queue.len() {
             return;
         }
-        self.queue.remove(index);
+        let removed = self.queue.remove(index);
+        if let Some(old) = self.thumbnails.remove(&removed.source_path) {
+            let _ = window.drop_image(old);
+        }
         match self.selected_index {
             Some(sel) if sel == index => {
                 if self.queue.is_empty() {
@@ -1380,6 +1435,7 @@ impl WatermarkPage {
         self.is_exporting = false;
         self.progress = None;
         self.export_cancel = None;
+        self.result_reveal_gen = self.result_reveal_gen.wrapping_add(1);
         match result {
             Ok(summary) if summary.cancelled => {
                 self.feedback = "已取消，未导出图片".to_string();

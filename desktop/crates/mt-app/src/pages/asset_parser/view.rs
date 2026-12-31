@@ -15,7 +15,7 @@ use mt_contract::parser::ParserMediaItem;
 use mt_ui::{
     ActiveTokens as _, Badge, BadgeTone, Button, Card, Checkbox, EmptyState, Icon, IconButton,
     InlineNotice, MediaGrid, MediaGridCard, NoticeSeverity, PageScaffold, PathField, ProgressLine,
-    TextField, font_size, layout, radius, space,
+    Segmented, TextField, font_size, layout, radius, space,
 };
 
 fn history_thumb_key(entry_id: &str) -> String {
@@ -111,94 +111,65 @@ impl Render for AssetParserPage {
                 continue;
             }
             let key = url.to_string();
-            if !self.thumbnails.contains_key(&key) && !self.requested_thumbnails.contains(&key) {
-                needed.push((key, url.to_string(), current_link.clone()));
-            }
-        }
-        for entry in &self.history {
-            let key = history_thumb_key(&entry.id);
-            if self.thumbnails.contains_key(&key) || self.requested_thumbnails.contains(&key) {
-                continue;
-            }
-            if let Some(item) = entry
-                .items
-                .iter()
-                .find(|i| !i.thumbnail_url.trim().is_empty())
+            if !self.thumbnails.contains_key(&key)
+                && !self.requested_thumbnails.contains(&key)
+                && !self.failed_thumbnails.contains(&key)
             {
-                needed.push((
-                    key,
-                    item.thumbnail_url.trim().to_string(),
-                    entry.link.clone(),
-                ));
+                needed.push((key, url.to_string(), current_link.clone()));
             }
         }
         for (key, url, link) in needed {
             self.ensure_thumbnail(&key, &url, &link, window, cx);
         }
+        let mut history_needed: Vec<(String, String, String, String)> = Vec::new();
+        for entry in &self.history {
+            let key = history_thumb_key(&entry.id);
+            if self.thumbnails.contains_key(&key)
+                || self.requested_thumbnails.contains(&key)
+                || self.failed_thumbnails.contains(&key)
+            {
+                continue;
+            }
+            let cover = self
+                .history_cover_urls
+                .get(&entry.id)
+                .cloned()
+                .unwrap_or_default();
+            let cache_file = entry.thumbnail_cache_file.trim().to_string();
+            if cache_file.is_empty() && cover.trim().is_empty() {
+                continue;
+            }
+            history_needed.push((key, cache_file, cover, entry.link.clone()));
+        }
+        for (key, cache_file, cover, link) in history_needed {
+            self.ensure_history_thumbnail(&key, &cache_file, &cover, &link, window, cx);
+        }
 
         let narrow = f32::from(window.viewport_size().width) < 960.0;
 
         // ---------------- 输入与解析配置卡 ----------------
-        let segment_slot = |active: bool, btn: Button| {
-            div()
-                .flex()
-                .items_center()
-                .rounded(px(radius::CONTROL))
-                .when(active, |d| {
-                    d.bg(tokens.accent.subtle)
-                        .border_1()
-                        .border_color(tokens.accent.border)
-                })
-                .child(btn)
-        };
-        let source_group = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(2.0))
-            .p(px(2.0))
-            .rounded(px(radius::CONTROL))
-            .bg(tokens.surface.recessed)
-            .border_1()
-            .border_color(tokens.border.normal)
-            .child(segment_slot(
-                self.parse_source == "parse-video",
-                Button::new("ParserSourceParseVideo", "parse-video")
-                    .compact()
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.set_parse_source("parse-video", cx)),
-                    ),
-            ))
-            .child(segment_slot(
-                self.parse_source == "flyparse",
-                Button::new("ParserSourceFlyparse", "flyparse")
-                    .compact()
-                    .on_click(cx.listener(|this, _, _, cx| this.set_parse_source("flyparse", cx))),
-            ));
-        let mode_group = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(2.0))
-            .p(px(2.0))
-            .rounded(px(radius::CONTROL))
-            .bg(tokens.surface.recessed)
-            .border_1()
-            .border_color(tokens.border.normal)
-            .child(segment_slot(
-                self.download_mode == "manual",
-                Button::new("ParserModeManual", "先预览")
-                    .compact()
-                    .on_click(cx.listener(|this, _, _, cx| this.set_download_mode("manual", cx))),
-            ))
-            .child(segment_slot(
-                self.download_mode == "automatic",
-                Button::new("ParserModeAuto", "自动最高画质")
-                    .compact()
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.set_download_mode("automatic", cx)),
-                    ),
-            ));
+        let source_seg = div().w(px(200.0)).child(
+            Segmented::new(
+                "ParserSourceSegment",
+                ["parse-video", "flyparse"],
+                usize::from(self.parse_source == "flyparse"),
+            )
+            .item_ids(["ParserSourceParseVideo", "ParserSourceFlyparse"])
+            .on_change(cx.listener(|this, idx: &usize, _, cx| {
+                this.set_parse_source(if *idx == 1 { "flyparse" } else { "parse-video" }, cx);
+            })),
+        );
+        let mode_seg = div().w(px(210.0)).child(
+            Segmented::new(
+                "ParserModeSegment",
+                ["先预览", "自动最高画质"],
+                usize::from(self.download_mode == "automatic"),
+            )
+            .item_ids(["ParserModeManual", "ParserModeAuto"])
+            .on_change(cx.listener(|this, idx: &usize, _, cx| {
+                this.set_download_mode(if *idx == 1 { "automatic" } else { "manual" }, cx);
+            })),
+        );
 
         let auto_targets_bar = self.is_auto_mode().then(|| {
             div()
@@ -302,14 +273,14 @@ impl Render for AssetParserPage {
                                         .text_color(tokens.text.secondary)
                                         .child("解析源"),
                                 )
-                                .child(source_group)
+                                .child(source_seg)
                                 .child(
                                     div()
                                         .text_size(px(font_size::LABEL))
                                         .text_color(tokens.text.secondary)
                                         .child("下载模式"),
                                 )
-                                .child(mode_group),
+                                .child(mode_seg),
                         )
                         .when_some(auto_targets_bar, |d, bar| d.child(bar))
                         .child(
@@ -707,31 +678,43 @@ impl Render for AssetParserPage {
                     entry.items.len()
                 );
                 let thumb = self.thumbnails.get(&history_thumb_key(&entry.id)).cloned();
-                let thumb_el = if let Some(image) = thumb {
+                let thumb_box = if let Some(image) = thumb {
                     div()
                         .w(px(84.0))
-                        .h(px(72.0))
+                        .h(px(96.0))
                         .rounded(px(radius::CONTROL))
                         .overflow_hidden()
+                        .flex()
+                        .items_center()
+                        .justify_center()
                         .child(
                             gpui_kit::img(image)
                                 .w_full()
                                 .h_full()
-                                .object_fit(gpui_kit::ObjectFit::Cover),
+                                .object_fit(gpui_kit::ObjectFit::Contain),
                         )
                         .into_any_element()
                 } else {
                     div()
                         .w(px(84.0))
-                        .h(px(72.0))
+                        .h(px(96.0))
                         .rounded(px(radius::CONTROL))
                         .bg(tokens.surface.inset)
+                        .border_1()
+                        .border_color(tokens.border.normal)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(Icon::History.element(18.0).text_color(tokens.text.tertiary))
+                        .child(Icon::History.element(20.0).text_color(tokens.text.tertiary))
                         .into_any_element()
                 };
+                let thumb_el = div()
+                    .w(px(84.0))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_center()
+                    .child(thumb_box)
+                    .into_any_element();
                 let id_reparse = entry_id.clone();
                 let id_redownload = entry_id.clone();
                 let id_delete = entry_id.clone();
@@ -746,27 +729,33 @@ impl Render for AssetParserPage {
                     .rounded(px(radius::CONTROL))
                     .bg(tokens.surface.inset)
                     .child(
-                        div().flex().flex_row().gap(px(8.0)).child(thumb_el).child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(4.0))
-                                .min_w_0()
-                                .flex_1()
-                                .child(
-                                    div()
-                                        .text_size(px(font_size::COMPACT))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(tokens.text.primary)
-                                        .child(title),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(font_size::META_SMALL))
-                                        .text_color(tokens.text.tertiary)
-                                        .child(meta),
-                                ),
-                        ),
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_start()
+                            .gap(px(10.0))
+                            .child(thumb_el)
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.0))
+                                    .min_w_0()
+                                    .flex_1()
+                                    .child(
+                                        div()
+                                            .text_size(px(font_size::COMPACT))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(tokens.text.primary)
+                                            .child(title),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(font_size::META_SMALL))
+                                            .text_color(tokens.text.tertiary)
+                                            .child(meta),
+                                    ),
+                            ),
                     )
                     .child(
                         div()

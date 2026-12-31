@@ -87,6 +87,11 @@ pub struct SplitLutPage {
     pub fit_mode: MediaFitMode,
     pub split_ratio: f32,
     pub holding_original: bool,
+    pub zoom: f32,
+    pub pan_x: f32,
+    pub pan_y: f32,
+    pub hovered_mode: Option<String>,
+    pub hovered_capsule: Option<u8>,
     pub details_open: bool,
 
     // 导出参数与任务状态
@@ -218,6 +223,11 @@ impl SplitLutPage {
             fit_mode: MediaFitMode::Fit,
             split_ratio: 0.5,
             holding_original: false,
+            zoom: 1.0,
+            pan_x: 0.0,
+            pan_y: 0.0,
+            hovered_mode: None,
+            hovered_capsule: None,
             details_open: false,
             export_size_select,
             export_size_index: 0,
@@ -591,6 +601,84 @@ impl SplitLutPage {
         }
         self.persist_workspace_lut_state(cx);
         cx.notify();
+    }
+
+    pub const MIN_PREVIEW_ZOOM: f32 = 0.25;
+    pub const MAX_PREVIEW_ZOOM: f32 = 16.0;
+
+    fn preview_base_scale(&self, stage_w: f32, stage_h: f32) -> Option<(f32, f32, f32)> {
+        let (iw, ih) = self.frame_size?;
+        if iw == 0 || ih == 0 || stage_w <= 2.0 || stage_h <= 2.0 {
+            return None;
+        }
+        let iw_f = iw as f32;
+        let ih_f = ih as f32;
+        let base = match self.fit_mode {
+            MediaFitMode::Fit => (stage_w / iw_f).min(stage_h / ih_f),
+            MediaFitMode::ActualSize => 1.0,
+        };
+        Some((iw_f, ih_f, base))
+    }
+
+    pub fn reset_preview_zoom(&mut self) {
+        self.zoom = 1.0;
+        self.pan_x = 0.0;
+        self.pan_y = 0.0;
+    }
+
+    pub fn toggle_fit_mode(&mut self) {
+        self.fit_mode = match self.fit_mode {
+            MediaFitMode::Fit => MediaFitMode::ActualSize,
+            MediaFitMode::ActualSize => MediaFitMode::Fit,
+        };
+        self.reset_preview_zoom();
+    }
+
+    /// 以舞台局部坐标 `(local_x, local_y)` 为锚点缩放预览，锚点保持不动。
+    pub fn zoom_preview_at(
+        &mut self,
+        local_x: f32,
+        local_y: f32,
+        factor: f32,
+        stage_w: f32,
+        stage_h: f32,
+    ) {
+        if !factor.is_finite() || factor <= 0.0 {
+            return;
+        }
+        let Some((iw_f, ih_f, base)) = self.preview_base_scale(stage_w, stage_h) else {
+            self.zoom = (self.zoom * factor).clamp(Self::MIN_PREVIEW_ZOOM, Self::MAX_PREVIEW_ZOOM);
+            return;
+        };
+        let old_zoom = self
+            .zoom
+            .clamp(Self::MIN_PREVIEW_ZOOM, Self::MAX_PREVIEW_ZOOM)
+            .max(0.05);
+        let old_scale = (base * old_zoom).max(0.0001);
+        let old_origin_x = (stage_w - iw_f * old_scale) * 0.5 + self.pan_x;
+        let old_origin_y = (stage_h - ih_f * old_scale) * 0.5 + self.pan_y;
+        let world_x = (local_x - old_origin_x) / old_scale;
+        let world_y = (local_y - old_origin_y) / old_scale;
+        let next_zoom = (old_zoom * factor).clamp(Self::MIN_PREVIEW_ZOOM, Self::MAX_PREVIEW_ZOOM);
+        let next_scale = base * next_zoom;
+        self.zoom = next_zoom;
+        self.pan_x = local_x - world_x * next_scale - (stage_w - iw_f * next_scale) * 0.5;
+        self.pan_y = local_y - world_y * next_scale - (stage_h - ih_f * next_scale) * 0.5;
+    }
+
+    pub fn set_hovered_mode(&mut self, mode: Option<&str>, cx: &mut Context<Self>) {
+        let next = mode.map(|m| m.to_string());
+        if self.hovered_mode != next {
+            self.hovered_mode = next;
+            cx.notify();
+        }
+    }
+
+    pub fn set_hovered_capsule(&mut self, idx: Option<u8>, cx: &mut Context<Self>) {
+        if self.hovered_capsule != idx {
+            self.hovered_capsule = idx;
+            cx.notify();
+        }
     }
 
     fn record_recent(&mut self, path: &str) {

@@ -533,3 +533,85 @@ async fn asset_parser_account_modal_login_save_clear_and_home(cx: &mut TestAppCo
         assert!(cx.global::<AppState>().parser.load_credentials().is_none());
     });
 }
+
+#[gpui_kit::test]
+async fn asset_parser_loads_winui_history_reparse_and_cached_cover(cx: &mut TestAppContext) {
+    let root = fresh_dir("winui-history");
+    let parser_dir = root.join("Roaming").join("MediaTools").join("asset-parser");
+    let thumbs_dir = parser_dir.join("thumbnails");
+    std::fs::create_dir_all(&thumbs_dir).unwrap();
+    let img = image::RgbaImage::from_pixel(64, 64, image::Rgba([64, 128, 220, 255]));
+    img.save(thumbs_dir.join("cover.png")).unwrap();
+    let history = json!({
+        "Options": {},
+        "History": [{
+            "Id": "winui-1",
+            "CreatedAt": "2026-12-31T12:00:00+08:00",
+            "OriginalLink": "https://v.douyin.com/winui-original/",
+            "Source": "parse-video",
+            "Title": "WinUI 历史作品",
+            "Text": "文案",
+            "Status": "解析完成",
+            "Summary": "完成",
+            "ThumbnailUrl": "https://cdn.example.com/cover-source.jpg",
+            "ThumbnailCacheFile": "cover.png",
+            "UsedImageFallback": false,
+            "MediaItems": [{
+                "Id": "m1",
+                "GroupKey": "g1",
+                "Name": "1080P 视频",
+                "Url": "https://cdn.example.com/v.mp4",
+                "ThumbnailUrl": "https://cdn.example.com/thumb.jpg",
+                "Type": "视频",
+                "Quality": "1080p",
+                "Bitrate": "",
+                "Format": "mp4",
+                "Size": ""
+            }]
+        }]
+    });
+    std::fs::write(
+        parser_dir.join("history.json"),
+        serde_json::to_string_pretty(&history).unwrap(),
+    )
+    .unwrap();
+
+    let backend = Arc::new(FakeBackend::new());
+    let platform = PlatformBundle::fake(root.clone());
+    cx.update(|cx| init_app(backend, platform, cx));
+    let (page, handle) = open_page(cx).await;
+    cx.run_until_parked();
+    cx.run_until_parked();
+
+    let _ = cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        {
+            let page_ref = page.read(cx);
+            let entry = page_ref.history.first().expect("WinUI 历史应载入");
+            assert_eq!(entry.link, "https://v.douyin.com/winui-original/");
+            assert_eq!(entry.items.len(), 1);
+            assert_eq!(entry.thumbnail_cache_file, "cover.png");
+            assert_eq!(
+                page_ref
+                    .history_cover_urls
+                    .get("winui-1")
+                    .map(String::as_str),
+                Some("https://cdn.example.com/cover-source.jpg")
+            );
+            assert!(
+                page_ref.thumbnails.contains_key("history|winui-1"),
+                "应读取 ThumbnailCacheFile 缓存封面"
+            );
+        }
+        window.click("ParserInlineHistoryReparse", cx);
+        let value = page.read(cx).links_input.read(cx).value().to_string();
+        assert_eq!(value, "https://v.douyin.com/winui-original/");
+        let title = page.read(cx).error_banner.as_ref().map(|b| b.1.clone());
+        assert_ne!(title.as_deref(), Some("请先粘贴链接"));
+    });
+    cx.run_until_parked();
+    cx.run_until_parked();
+    let _ = cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+    });
+}

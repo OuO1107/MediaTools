@@ -8,7 +8,7 @@ use mt_app::shell::shortcuts::bind_shell_keys;
 use mt_backend::FakeBackend;
 use mt_contract::ops::names;
 use mt_platform::{FakeDriveProvider, PlatformBundle, RemovableDriveInfo};
-use mt_services::{CategorySlot, SorterMode};
+use mt_services::{CategorySlot, SorterMode, SorterRunResult};
 use mt_ui::MediaCompareMode;
 use serde_json::json;
 use std::sync::Arc;
@@ -312,6 +312,79 @@ async fn boss_key_page_records_hotkey_blocks_shell_shortcuts_and_manages_presets
         assert_eq!(p.prefs.chord().display_string(), "Ctrl + Alt + B");
         assert_eq!(p.prefs.presets.len(), 1);
         assert_eq!(p.prefs.presets[0].name, "办公隐身");
+    });
+
+    let _ = std::fs::remove_dir_all(&temp);
+}
+
+#[gpui_kit::test]
+async fn sorter_copy_report_paths_writes_files_and_paths_not_report_content(
+    cx: &mut TestAppContext,
+) {
+    let temp = std::env::temp_dir().join(format!(
+        "mt-test-sorter-copy-{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let _ = std::fs::create_dir_all(&temp);
+    let backend = Arc::new(FakeBackend::new());
+    let platform = PlatformBundle::fake(temp.clone());
+
+    cx.update(|cx| {
+        mt_ui::init(cx);
+        bind_shell_keys(cx);
+        cx.set_global(build_test_app_state(backend, platform));
+        AppState::apply_appearance(cx);
+    });
+
+    let (page, cx) = cx.add_window_view(SorterPage::new);
+    cx.run_until_parked();
+
+    cx.update(|_window, cx| {
+        page.update(cx, |p, cx| {
+            p.last_run = Some(SorterRunResult {
+                organized_count: 1,
+                skipped_count: 0,
+                review_count: 0,
+                cancelled: false,
+                manifest_path: None,
+                markdown_report: "# 整理报告
+
+- 已整理 1 个文件"
+                    .to_string(),
+                json_report: "{\"organized\":1}".to_string(),
+                message: "整理完成".to_string(),
+            });
+            p.copy_report_paths(cx);
+        });
+    });
+
+    cx.update(|_window, cx| {
+        let clip = cx
+            .read_from_clipboard()
+            .and_then(|c| c.text())
+            .expect("复制报告路径应写剪贴板");
+        let lines: Vec<&str> = clip.lines().collect();
+        assert_eq!(
+            lines.len(),
+            2,
+            "应写入 Markdown 与 JSON 两条报告路径: {clip}"
+        );
+        assert!(
+            lines[0].ends_with(".md"),
+            "第一行应为 Markdown 路径: {clip}"
+        );
+        assert!(lines[1].ends_with(".json"), "第二行应为 JSON 路径: {clip}");
+        assert!(!clip.contains("# 整理报告"), "剪贴板不应包含报告正文");
+        assert_eq!(
+            std::fs::read_to_string(lines[0]).expect("读取 Markdown 报告"),
+            "# 整理报告
+
+- 已整理 1 个文件"
+        );
+        assert_eq!(
+            std::fs::read_to_string(lines[1]).expect("读取 JSON 报告"),
+            "{\"organized\":1}"
+        );
     });
 
     let _ = std::fs::remove_dir_all(&temp);

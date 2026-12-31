@@ -27,7 +27,7 @@ pub fn confirm(spec: ConfirmSpec, window: &mut Window, cx: &mut App) -> DialogId
     let danger = spec.danger;
     let on_confirm = spec.on_confirm;
 
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.open_alert_dialog(cx, move |alert, _, cx| {
         let tokens = *cx.tokens();
         let on_ok = on_confirm.clone();
         let ok_variant = if danger {
@@ -35,25 +35,26 @@ pub fn confirm(spec: ConfirmSpec, window: &mut Window, cx: &mut App) -> DialogId
         } else {
             ButtonVariant::Primary
         };
-        let props = DialogButtonProps::default()
-            .ok_text(confirm_text.clone())
-            .ok_variant(ok_variant)
-            .cancel_text(cancel_text.clone())
-            .show_cancel(true)
-            .on_ok(move |_, window, cx| {
-                on_ok(window, cx);
-                true
-            });
-
-        dialog
+        alert
+            .confirm()
             .title(title.clone())
-            .rounded(px(radius::CARD))
-            .button_props(props)
-            .child(
+            .description(
                 div()
                     .text_size(px(font_size::BODY))
                     .text_color(tokens.text.secondary)
                     .child(consequence.clone()),
             )
+            .button_props(
+                DialogButtonProps::default()
+                    .ok_text(confirm_text.clone())
+                    .ok_variant(ok_variant)
+                    .cancel_text(cancel_text.clone())
+                    .show_cancel(true),
+            )
+            .on_ok(move |_, window, cx| {
+                on_ok(window, cx);
+                true
+            })
+            .rounded(px(radius::CARD))
     })
 }

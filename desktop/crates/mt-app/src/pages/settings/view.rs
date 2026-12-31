@@ -1,9 +1,10 @@
 use crate::app_state::{APP_VERSION, AppState};
 use crate::pages::settings::page::{OPEN_SOURCE_CREDITS, SettingsPage, SettingsSection};
+use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::{
-    Context, CursorStyle, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement, Styled as _,
-    TestSupportExt as _, Window, canvas, div, prelude::FluentBuilder as _, px,
+    Animation, AnimationExt, Context, CursorStyle, ElementId, FontWeight, InteractiveElement,
+    IntoElement, ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement,
+    Styled as _, TestSupportExt as _, Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 use mt_services::{McpConnectionStatus, UpdateCheckState};
 use mt_ui::{
@@ -12,6 +13,7 @@ use mt_ui::{
     SETTINGS_CONTENT_WIDTH, Segmented, Select, SettingRow, Switch, TextField, font_size, layout,
     radius, space,
 };
+use std::time::Duration;
 
 fn format_cache_size(bytes: u64) -> String {
     let mb = bytes as f64 / (1024.0 * 1024.0);
@@ -1100,7 +1102,28 @@ impl Render for SettingsPage {
             )
             .absolute()
             .inset_0();
-            div().relative().w_full().child(probe).child(inner)
+            // M12：设置分区 300ms Reveal，按序号错峰（前 2 项 0ms，后续 min(index,2)*40ms）。
+            let delay_ms = (idx.min(2) as u64) * 40;
+            let total_ms = (delay_ms + 300) as f32;
+            let ease = cubic_bezier(0.16, 1.0, 0.3, 1.0);
+            let reveal =
+                Animation::new(Duration::from_millis(delay_ms + 300)).with_easing(move |t| {
+                    let local = ((t * total_ms - delay_ms as f32) / 300.0).clamp(0.0, 1.0);
+                    ease(local)
+                });
+            div()
+                .relative()
+                .w_full()
+                .child(probe)
+                .child(inner)
+                .with_animation(
+                    (
+                        ElementId::Name(format!("SettingsReveal-{idx}").into()),
+                        "reveal",
+                    ),
+                    reveal,
+                    |el, t| el.top(px((1.0 - t) * 8.0)),
+                )
         };
 
         let scroll_h = (f32::from(window.viewport_size().height) - 148.0).max(360.0);

@@ -16,6 +16,7 @@ type ChangeHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
 pub struct Segmented {
     id: SharedString,
     items: Vec<SharedString>,
+    item_ids: Option<Vec<SharedString>>,
     selected: usize,
     disabled: bool,
     on_change: Option<ChangeHandler>,
@@ -30,10 +31,17 @@ impl Segmented {
         Self {
             id: id.into(),
             items: items.into_iter().map(Into::into).collect(),
+            item_ids: None,
             selected,
             disabled: false,
             on_change: None,
         }
+    }
+
+    /// 为每一项指定显式自动化 ID（顺序与 items 一致，数量不符时忽略并回落 `{id}-{ix}`）。
+    pub fn item_ids(mut self, ids: impl IntoIterator<Item = impl Into<SharedString>>) -> Self {
+        self.item_ids = Some(ids.into_iter().map(Into::into).collect());
+        self
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -113,9 +121,13 @@ impl RenderOnce for Segmented {
             track = track.child(pill);
         }
 
+        let explicit_ids = self.item_ids.filter(|ids| ids.len() == count && count > 0);
         for (ix, label) in self.items.into_iter().enumerate() {
             let is_selected = ix == selected;
-            let item_id: SharedString = format!("{}-{}", self.id, ix).into();
+            let item_id: SharedString = explicit_ids
+                .as_ref()
+                .and_then(|ids| ids.get(ix).cloned())
+                .unwrap_or_else(|| format!("{}-{}", self.id, ix).into());
             let handler = on_change.clone();
             let mut item = div()
                 .id(ElementId::Name(item_id.clone()))
@@ -131,6 +143,7 @@ impl RenderOnce for Segmented {
                 .h(px(height::SEGMENT))
                 .px(px(11.0))
                 .rounded(px(radius::TAG))
+                .whitespace_nowrap()
                 .text_size(px(font_size::COMPACT))
                 .line_height(px(height::SEGMENT))
                 .font_weight(FontWeight::MEDIUM)

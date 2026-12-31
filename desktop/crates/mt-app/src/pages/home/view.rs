@@ -2,13 +2,17 @@ use crate::app_state::AppState;
 use crate::pages::home::page::HomePage;
 use crate::pages::home::tiles::{HomeTileKind, arrow_element, keycap_badge, render_illustration};
 use crate::pages::{NavParam, PageId};
+use gpui_kit::base::{Spring, spring};
 use gpui_kit::{
-    AnyElement, Context, CursorStyle, ExternalPaths, FontWeight, InteractiveElement, IntoElement,
-    ParentElement as _, Render, Role, StatefulInteractiveElement, Styled as _, TestSupportExt as _,
-    Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, BoxShadow, Context, CursorStyle, ElementId, ExternalPaths, FontWeight,
+    InteractiveElement, IntoElement, ParentElement as _, Render, Role, StatefulInteractiveElement,
+    Styled as _, TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use mt_services::HomeLiveSummary;
-use mt_ui::{ActiveTokens as _, Button, Tokens, font_size, fonts, layout, radius};
+use mt_ui::motion::{hover_spring, release_spring};
+use mt_ui::tokens::mix_srgb;
+use mt_ui::{ActiveTokens as _, Button, Scheme, Tokens, font_size, fonts, layout, radius};
+use std::time::Duration;
 
 struct TileTexts {
     title: String,
@@ -170,10 +174,87 @@ fn render_tile(
     hovered: bool,
     elapsed_ms: f32,
     reduce_motion: bool,
+    window: &mut Window,
     cx: &mut Context<HomePage>,
 ) -> AnyElement {
     let texts = tile_texts(tile, summary);
     let tokens_copy = *tokens;
+    let id_base = tile.element_id();
+    let motion_spring = if hovered {
+        hover_spring()
+    } else {
+        release_spring()
+    };
+    let motion_policy = if reduce_motion {
+        motion_spring.with_travel(false)
+    } else {
+        motion_spring
+    };
+    // M2：首页卡 hover 上浮 -4px、箭头斜向 (3.5,-3.5) 滑出 + 透明度 .62→1。
+    let lift = spring(
+        (ElementId::Name(format!("{id_base}-lift").into()), "lift"),
+        if hovered { -4.0f32 } else { 0.0f32 },
+        motion_policy,
+        window,
+        cx,
+    );
+    let arrow_dx = spring(
+        (ElementId::Name(format!("{id_base}-arrow-x").into()), "dx"),
+        if hovered { 3.5f32 } else { 0.0f32 },
+        motion_policy,
+        window,
+        cx,
+    );
+    let arrow_dy = spring(
+        (ElementId::Name(format!("{id_base}-arrow-y").into()), "dy"),
+        if hovered { -3.5f32 } else { 0.0f32 },
+        motion_policy,
+        window,
+        cx,
+    );
+    let arrow_opacity = spring(
+        (ElementId::Name(format!("{id_base}-arrow-o").into()), "o"),
+        if hovered { 1.0f32 } else { 0.62f32 },
+        motion_policy,
+        window,
+        cx,
+    );
+    // 底色/描边 180ms 过渡（原版 HomePage.xaml VisualTransition 180ms）。
+    let color_policy = Spring::new(Duration::from_millis(180))
+        .with_damping(1.0)
+        .with_epsilon(0.005);
+    let color_t = spring(
+        (
+            ElementId::Name(format!("{id_base}-bg").into()),
+            "hover-color",
+        ),
+        if hovered { 1.0f32 } else { 0.0f32 },
+        if reduce_motion {
+            color_policy.with_travel(false)
+        } else {
+            color_policy
+        },
+        window,
+        cx,
+    );
+    let bg = mix_srgb(tokens.surface.card, tokens.home.tile_hover, color_t);
+    let border = mix_srgb(tokens.border.normal, tokens.accent.border, color_t);
+    let shadow_alpha = if tokens.scheme == Scheme::Dark {
+        0.42 * color_t
+    } else {
+        0.11 * color_t
+    };
+    let shadow_ink = if tokens.scheme == Scheme::Dark {
+        tokens.surface.window
+    } else {
+        tokens.text.primary
+    }
+    .opacity(shadow_alpha);
+    let shadow = vec![
+        BoxShadow::new(px(0.0), px(4.0 + 6.0 * color_t), shadow_ink)
+            .blur_radius(px(18.0 + 8.0 * color_t))
+            .spread_radius(px(0.0)),
+    ];
 
     let mut card = div()
         .id(tile.element_id())
@@ -187,6 +268,7 @@ fn render_tile(
             texts.description
         ))
         .relative()
+        .top(px(lift))
         .flex()
         .flex_col()
         .justify_between()
@@ -195,21 +277,14 @@ fn render_tile(
         .px(px(pad_x))
         .py(px(pad_y))
         .rounded(px(radius::CARD))
-        .bg(if hovered {
-            tokens.home.tile_hover
-        } else {
-            tokens.surface.card
-        })
+        .bg(bg)
         .border_1()
-        .border_color(if hovered {
-            tokens.accent.border
-        } else {
-            tokens.border.normal
-        })
+        .border_color(border)
+        .shadow(shadow)
         .cursor(CursorStyle::PointingHand)
-        .hover(move |s| {
-            s.bg(tokens_copy.home.tile_hover)
-                .border_color(tokens_copy.accent.border)
+        .active(move |s| {
+            s.bg(tokens_copy.accent.subtle)
+                .border_color(tokens_copy.accent.base)
         })
         .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
             this.set_tile_hover(tile, *hovered, cx);
@@ -323,11 +398,17 @@ fn render_tile(
         )
         .child(status_area);
 
-    card.child(arrow_element(tokens, hovered))
-        .child(top_row)
-        .child(stage)
-        .child(bottom_row)
-        .into_any_element()
+    card.child(arrow_element(
+        tokens,
+        arrow_dx,
+        arrow_dy,
+        arrow_opacity,
+        hovered,
+    ))
+    .child(top_row)
+    .child(stage)
+    .child(bottom_row)
+    .into_any_element()
 }
 
 fn render_workflow_button(
@@ -598,6 +679,7 @@ impl Render for HomePage {
                 is_hovered,
                 elapsed,
                 reduce_motion,
+                window,
                 cx,
             ));
         }

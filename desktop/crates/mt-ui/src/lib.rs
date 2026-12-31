@@ -6,7 +6,7 @@ pub mod theme;
 pub mod tokens;
 
 pub use components::*;
-pub use icons::Icon;
+pub use icons::{Icon, svg_data_element};
 pub use layout::{PageInsetSpec, PageInsets, SETTINGS_CONTENT_WIDTH, WidthClass};
 pub use motion::{Curve, LoopKeyframe, LoopKeyframes, PRESS_OFFSET, apply_button_press};
 pub use theme::{ActiveTokens, apply, apply_ui_font, init, sync_reduce_motion};

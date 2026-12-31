@@ -863,3 +863,129 @@ async fn timeline_conversion_success_cancel_copy_and_open_output(cx: &mut TestAp
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui_kit::test]
+async fn timeline_parse_cancel_and_rescan_clears_failed_state(cx: &mut TestAppContext) {
+    let root = fresh_dir("cancel-rescan");
+    let proj = root.join("projects").join("alpha");
+    std::fs::create_dir_all(&proj).unwrap();
+    let alpha_path = proj.join("draft_content.json");
+    let beta_path = proj.join("draft_content_beta.json");
+    std::fs::write(&alpha_path, "{}").unwrap();
+    std::fs::write(&beta_path, "{}").unwrap();
+    let alpha_s = alpha_path.to_string_lossy().into_owned();
+    let beta_s = beta_path.to_string_lossy().into_owned();
+
+    let backend = setup_backend(&root, &alpha_s, &beta_s);
+    // 0 = 解析失败；1 = 解析成功
+    let mode = Arc::new(AtomicUsize::new(0));
+    {
+        let mode_c = mode.clone();
+        backend.on(ResolveTimelineParse::NAME, move |_| {
+            if mode_c.load(Ordering::SeqCst) == 0 {
+                Err(BackendError::Failed {
+                    message: "测试解析失败".into(),
+                    partial: None,
+                })
+            } else {
+                Ok(json!({ "timeline": sample_timeline(29.97) }))
+            }
+        });
+    }
+
+    cx.update(|cx| init_app_with(backend.clone(), root.clone(), cx));
+    let (handle, page) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.0), px(900.0)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| TimelinePage::new(window, cx)),
+            )
+        })
+        .await
+        .unwrap();
+
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(page.read(cx).effective_duration(), 0.0);
+        let root_s = root.to_string_lossy().into_owned();
+        page.update(cx, |p, cx| p.set_root_and_scan(&root_s, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    // 解析失败后出现 FAILED 状态
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let path = alpha_s.clone();
+        page.update(cx, |p, cx| p.select_path(&path, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let p = page.read(cx);
+        assert!(p.parse_error.is_some());
+        assert_eq!(p.cache.get(&alpha_s).map(|c| c.ready), Some(false));
+        assert_eq!(p.draft_tag(), "FAILED");
+    })
+    .unwrap();
+
+    // 重新发现草稿应清掉陈旧 FAILED 缓存与标题状态，并给出可见反馈
+    cx.update_window(handle, |_, window, cx| {
+        page.update(cx, |p, cx| p.refresh_scan(true, window, cx));
+        let p = page.read(cx);
+        assert!(p.is_scanning);
+        assert!(p.scan_text.contains("正在扫描"));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let p = page.read(cx);
+        assert!(!p.is_scanning);
+        assert!(p.scan_text.contains("2 个草稿"));
+        assert!(p.status_text.contains("已刷新草稿列表"));
+        assert!(p.parse_error.is_none());
+        assert!(p.last_outcome.is_none());
+        assert!(p.result_notice.is_none());
+        assert!(!p.cache.contains_key(&alpha_s));
+        assert_ne!(p.draft_tag(), "FAILED");
+        assert_eq!(p.draft_tag(), "WAITING");
+    })
+    .unwrap();
+
+    // 解析中取消应立即恢复控件，并忽略迟到的解析结果
+    mode.store(1, Ordering::SeqCst);
+    cx.update_window(handle, |_, window, cx| {
+        let path = alpha_s.clone();
+        page.update(cx, |p, cx| p.select_path(&path, window, cx));
+        assert!(page.read(cx).is_parsing);
+        page.update(cx, |p, cx| p.cancel_conversion(cx));
+        let p = page.read(cx);
+        assert!(!p.is_parsing);
+        assert!(p.timeline.is_none());
+        assert!(p.parse_error.is_none());
+        assert_eq!(p.status_text, "已取消解析");
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let p = page.read(cx);
+        assert!(p.timeline.is_none());
+        assert!(!p.is_parsing);
+        assert_eq!(p.status_text, "已取消解析");
+        assert_eq!(p.draft_tag(), "WAITING");
+    })
+    .unwrap();
+
+    let _ = std::fs::remove_dir_all(&root);
+}

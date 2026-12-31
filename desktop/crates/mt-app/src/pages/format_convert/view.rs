@@ -10,7 +10,8 @@ use gpui_kit::{
 use mt_services::FormatPresetKind;
 use mt_ui::{
     ActiveTokens as _, Badge, BadgeTone, Button, Card, Checkbox, EmptyState, Icon, InlineNotice,
-    NoticeSeverity, PageScaffold, PathField, QueueList, font_size, layout, radius, space,
+    NoticeSeverity, PageScaffold, PathField, QueueList, Segmented, font_size, layout, radius,
+    space,
 };
 
 impl Render for FormatConvertPage {
@@ -159,57 +160,49 @@ impl Render for FormatConvertPage {
                     ),
             );
 
-        let filter_btn =
-            |id: &'static str, label: String, target: FormatFilter, cx: &mut Context<Self>| {
-                let active = filter == target;
-                let btn = Button::new(id, label).on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_filter(target, cx);
-                }));
-                if active { btn.primary() } else { btn.compact() }
-            };
+        let filter_idx = match filter {
+            FormatFilter::All => 0,
+            FormatFilter::Audio => 1,
+            FormatFilter::Video => 2,
+            FormatFilter::Image => 3,
+            FormatFilter::Encrypted => 4,
+        };
+        let filter_segmented = div().w(px(500.0)).child(
+            Segmented::new(
+                "FormatFilterBar",
+                [
+                    format!("全部 ({all_c})"),
+                    format!("音频 ({audio_c})"),
+                    format!("视频 ({video_c})"),
+                    format!("图片 ({image_c})"),
+                    format!("加密音乐 ({enc_c})"),
+                ],
+                filter_idx,
+            )
+            .item_ids([
+                "FormatFilterAll",
+                "FormatFilterAudio",
+                "FormatFilterVideo",
+                "FormatFilterImage",
+                "FormatFilterEncrypted",
+            ])
+            .on_change(cx.listener(|this, idx: &usize, _, cx| {
+                let target = match *idx {
+                    0 => FormatFilter::All,
+                    1 => FormatFilter::Audio,
+                    2 => FormatFilter::Video,
+                    3 => FormatFilter::Image,
+                    _ => FormatFilter::Encrypted,
+                };
+                this.set_filter(target, cx);
+            })),
+        );
 
         let filter_and_preset_bar = div()
             .flex()
             .flex_col()
             .gap(px(space::SM))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(filter_btn(
-                        "FormatFilterAll",
-                        format!("全部 ({all_c})"),
-                        FormatFilter::All,
-                        cx,
-                    ))
-                    .child(filter_btn(
-                        "FormatFilterAudio",
-                        format!("音频 ({audio_c})"),
-                        FormatFilter::Audio,
-                        cx,
-                    ))
-                    .child(filter_btn(
-                        "FormatFilterVideo",
-                        format!("视频 ({video_c})"),
-                        FormatFilter::Video,
-                        cx,
-                    ))
-                    .child(filter_btn(
-                        "FormatFilterImage",
-                        format!("图片 ({image_c})"),
-                        FormatFilter::Image,
-                        cx,
-                    ))
-                    .child(filter_btn(
-                        "FormatFilterEncrypted",
-                        format!("加密音乐 ({enc_c})"),
-                        FormatFilter::Encrypted,
-                        cx,
-                    )),
-            )
+            .child(filter_segmented)
             .child(
                 div()
                     .flex()

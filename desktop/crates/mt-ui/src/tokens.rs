@@ -90,6 +90,11 @@ pub fn argb(value: u32) -> Hsla {
     rgba((rgb << 8) | a).into()
 }
 
+/// 照片拼版/深色舞台固定黑色画布底色（原版 compare 基线的黑色画布）。
+pub fn dark_canvas() -> Hsla {
+    argb(0xFF0B_0B0E)
+}
+
 /// 将 24 位 `0xRRGGBB` 转为不透明 `Hsla`。
 pub fn rgb_hex(rgb24: u32) -> Hsla {
     argb(0xFF00_0000 | (rgb24 & 0x00FF_FFFF))

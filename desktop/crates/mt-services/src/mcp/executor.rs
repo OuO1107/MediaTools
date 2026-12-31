@@ -673,20 +673,26 @@ impl McpExecutor {
                 })
             })
             .collect();
-        let record = automation::invoke(
-            self.backend.as_ref(),
-            names::AUTOMATION_SORT_MEDIA_RECORD,
-            json!({
-                "resultManifestPath": manifest_path,
-                "lastManifestPath": sorter.get("LastManifestPath").and_then(Value::as_str).unwrap_or(""),
-                "lastUndoRecordPath": manifest_path
-            }),
-        )?;
-        let undo_record_path = record
-            .get("undoRecordPath")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        // dryRun 不产生新批次，manifestPath/undoRecordPath 必须为空，绝不能回退成
+        // 设置中记录的旧批次路径（点验观察项：sort_media dryRun 疑似回退旧批次）。
+        let undo_record_path = if manifest_path.trim().is_empty() {
+            String::new()
+        } else {
+            let record = automation::invoke(
+                self.backend.as_ref(),
+                names::AUTOMATION_SORT_MEDIA_RECORD,
+                json!({
+                    "resultManifestPath": manifest_path,
+                    "lastManifestPath": sorter.get("LastManifestPath").and_then(Value::as_str).unwrap_or(""),
+                    "lastUndoRecordPath": manifest_path
+                }),
+            )?;
+            record
+                .get("undoRecordPath")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
         let mut record_index_error: Option<String> = None;
         if !manifest_path.is_empty() {
             let mut updated = settings.clone();

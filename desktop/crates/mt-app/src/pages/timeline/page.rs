@@ -129,6 +129,7 @@ pub struct TimelinePage {
     pub done_output_path: Option<String>,
     pub result_notice: Option<(NoticeSeverity, String, String)>,
     pub last_outcome: Option<Outcome>,
+    pub done_reveal_gen: u64,
 
     pub search_input: Entity<InputState>,
     pub timecode_input: Entity<InputState>,
@@ -331,6 +332,7 @@ impl TimelinePage {
             done_output_path: None,
             result_notice: None,
             last_outcome: None,
+            done_reveal_gen: 0,
             search_input,
             timecode_input,
             root_input,
@@ -530,6 +532,9 @@ impl TimelinePage {
         }
         self.is_scanning = true;
         self.scan_text = "正在扫描草稿目录…".into();
+        if !self.is_parsing && !self.is_converting {
+            self.status_text = "正在扫描草稿目录…".into();
+        }
         cx.notify();
         let task = cx.spawn_in(window, async move |this, cx| {
             let projects = cx
@@ -539,6 +544,44 @@ impl TimelinePage {
             let _ = this.update_in(cx, |page, _, cx| {
                 page.is_scanning = false;
                 page.projects = projects;
+                // 重新扫描后，清理已不存在草稿的缓存，以及上次解析失败留下的陈旧 FAILED 状态。
+                let valid_paths: std::collections::HashSet<String> = page
+                    .projects
+                    .iter()
+                    .flat_map(|p| p.drafts.iter().map(|d| d.json_path.clone()))
+                    .collect();
+                page.cache
+                    .retain(|path, cache| cache.ready && valid_paths.contains(path));
+                if !page.is_parsing {
+                    page.parse_error = None;
+                }
+                if !page.is_converting && !page.is_parsing {
+                    page.last_outcome = None;
+                    page.result_notice = None;
+                    page.is_cancelling = false;
+                    page.cancel_requested = false;
+                    page.progress = None;
+                }
+                if let Some(selected) = page.selected_path.clone()
+                    && !valid_paths
+                        .iter()
+                        .any(|p| p.eq_ignore_ascii_case(&selected))
+                {
+                    page.parse_gen = page.parse_gen.wrapping_add(1);
+                    if let Some(cancel) = page.parse_cancel.take() {
+                        cancel.cancel();
+                    }
+                    page.parse_task = None;
+                    page.waveform_task = None;
+                    page.is_parsing = false;
+                    page.selected_path = None;
+                    page.selected_draft = None;
+                    page.timeline = None;
+                    page.parse_error = None;
+                    page.decrypted = false;
+                    page.done_output_path = None;
+                    page.playhead_ratio = 0.0;
+                }
                 page.rebuild_drafts();
                 page.scan_text = format!(
                     "共 {} 个项目 · {} 个草稿",
@@ -547,6 +590,22 @@ impl TimelinePage {
                 );
                 if page.drafts.is_empty() {
                     page.scan_text.push_str("（未发现可转换草稿）");
+                }
+                if !page.is_parsing && !page.is_converting {
+                    page.status_text = format!(
+                        "已刷新草稿列表：共 {} 个项目 · {} 个草稿",
+                        page.projects.len(),
+                        page.drafts.len()
+                    );
+                }
+                if refresh && !page.is_parsing && !page.is_converting {
+                    AppState::toast(
+                        ToastSpec::new(
+                            format!("发现草稿完成：共 {} 个草稿", page.drafts.len()),
+                            ToastSeverity::Info,
+                        ),
+                        cx,
+                    );
                 }
                 cx.notify();
             });
@@ -669,6 +728,8 @@ impl TimelinePage {
         self.done_output_path = None;
         self.result_notice = None;
         self.last_outcome = None;
+        self.is_cancelling = false;
+        self.cancel_requested = false;
         self.progress = None;
         self.status_text = "正在解析草稿…".into();
         self.parse_gen = self.parse_gen.wrapping_add(1);
@@ -704,6 +765,8 @@ impl TimelinePage {
         cx: &mut Context<Self>,
     ) {
         self.is_parsing = false;
+        self.parse_cancel = None;
+        self.parse_task = None;
         let Some(draft) = self.selected_draft.clone() else {
             return;
         };
@@ -869,7 +932,7 @@ impl TimelinePage {
 
     pub fn effective_duration(&self) -> f64 {
         let Some(tl) = &self.timeline else {
-            return 1.0;
+            return 0.0;
         };
         let mut max = (tl.duration_microseconds.max(0) as f64) / 1_000_000.0;
         for c in &tl.clips {
@@ -890,7 +953,7 @@ impl TimelinePage {
         for k in &tl.keyframes {
             max = max.max(k.start + k.duration);
         }
-        if max > 0.001 { max } else { 1.0 }
+        if max > 0.001 { max } else { 0.0 }
     }
 
     pub fn current_timecode(&self) -> String {
@@ -1147,6 +1210,34 @@ impl TimelinePage {
     }
 
     pub fn cancel_conversion(&mut self, cx: &mut Context<Self>) {
+        // 解析阶段取消：立即作废本次解析代际、通知工作线程取消，并恢复可操作状态。
+        if self.is_parsing {
+            self.parse_gen = self.parse_gen.wrapping_add(1);
+            if let Some(cancel) = self.parse_cancel.take() {
+                cancel.cancel();
+            }
+            self.parse_task = None;
+            self.waveform_task = None;
+            self.is_parsing = false;
+            self.decrypted = false;
+            self.timeline = None;
+            self.parse_error = None;
+            self.is_cancelling = false;
+            self.cancel_requested = false;
+            self.progress = None;
+            self.status_text = "已取消解析".into();
+            if let Some(path) = self.selected_path.as_ref() {
+                self.cache.remove(path);
+            }
+            self.result_notice = Some((
+                NoticeSeverity::Info,
+                "已取消解析".into(),
+                "已停止当前草稿解析，可重新选择草稿继续。".into(),
+            ));
+            AppState::toast(ToastSpec::new("已取消草稿解析", ToastSeverity::Info), cx);
+            cx.notify();
+            return;
+        }
         if !self.is_converting || self.is_cancelling {
             return;
         }
@@ -1184,6 +1275,7 @@ impl TimelinePage {
                     resp.message.clone()
                 };
                 self.done_output_path = Some(out.clone());
+                self.done_reveal_gen = self.done_reveal_gen.wrapping_add(1);
                 self.last_outcome = Some(Outcome::Success);
                 let msg = format!("已生成达芬奇 XML：{out}");
                 self.result_notice =

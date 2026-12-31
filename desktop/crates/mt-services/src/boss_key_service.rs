@@ -375,12 +375,11 @@ impl BossKeyService {
     }
 
     pub fn locate_agent_exe(&self) -> Option<PathBuf> {
-        let base = &self.platform.paths.base_directory;
-        let candidates = [
-            base.join("MediaTools.BossKeyAgent.exe"),
-            base.join("bosskey").join("MediaTools.BossKeyAgent.exe"),
-        ];
-        candidates.into_iter().find(|p| p.is_file())
+        crate::process_locate::locate_self_contained_process(
+            &self.platform.paths.base_directory,
+            "bosskey",
+            "MediaTools.BossKeyAgent.exe",
+        )
     }
 
     /// 启动并握手现行 `MediaTools.BossKeyAgent.exe`（经 `--params-file` 交接并支持计划任务免 UAC 或 runas 提权）。
@@ -414,31 +413,46 @@ impl BossKeyService {
 
         let args = format!("--params-file \"{}\"", handoff_path.display());
         let working_dir = exe.parent().unwrap_or(&handoff_dir);
-        launch_elevated_uac(&exe, &args, working_dir).inspect_err(|err| {
+        let attempt = (|| -> Result<BossKeyStatusSnapshot, String> {
+            launch_elevated_uac(&exe, &args, working_dir)?;
+
+            pipe.wait_connect(Duration::from_secs(25), &|| false)?;
+            let mut hello = BossKeyPacket::request(1, "hello", prefs.chord());
+            hello.bindings = prefs.bindings.clone();
+            hello.presets = prefs.presets.clone();
+            hello.selected_preset_id = prefs.selected_preset_id.clone();
+            hello.options = prefs.options.clone();
+
+            write_packet(&pipe, &hello)?;
+            let resp = read_status_packet(&pipe, 1, false)?;
+            let snap = packet_to_snapshot(&resp, true);
+
+            if let Ok(mut a) = self.agent.lock() {
+                *a = Some(ConnectedAgent { pipe, next_id: 2 });
+            }
             if let Ok(mut st) = self.status.lock() {
-                st.lifecycle = "提权被拒".to_string();
+                *st = snap.clone();
+            }
+            Ok(snap)
+        })();
+
+        if let Err(err) = &attempt {
+            // B2：启动失败后必须回到一致的「未启动」态，不能残留在「启动中/提权被拒」，
+            // 否则页面徽章与运行态判定会自相矛盾。
+            if let Ok(mut a) = self.agent.lock() {
+                *a = None;
+            }
+            if let Ok(mut st) = self.status.lock() {
+                st.connected = false;
+                st.registered = false;
+                st.suspended = false;
+                st.hidden = false;
+                st.hidden_count = 0;
+                st.lifecycle = "未启动".to_string();
                 st.detail = err.clone();
             }
-        })?;
-
-        pipe.wait_connect(Duration::from_secs(25), &|| false)?;
-        let mut hello = BossKeyPacket::request(1, "hello", prefs.chord());
-        hello.bindings = prefs.bindings.clone();
-        hello.presets = prefs.presets.clone();
-        hello.selected_preset_id = prefs.selected_preset_id.clone();
-        hello.options = prefs.options.clone();
-
-        write_packet(&pipe, &hello)?;
-        let resp = read_status_packet(&pipe, 1, false)?;
-        let snap = packet_to_snapshot(&resp, true);
-
-        if let Ok(mut a) = self.agent.lock() {
-            *a = Some(ConnectedAgent { pipe, next_id: 2 });
         }
-        if let Ok(mut st) = self.status.lock() {
-            *st = snap.clone();
-        }
-        Ok(snap)
+        attempt
     }
 
     pub fn send_command(
@@ -505,8 +519,10 @@ impl BossKeyService {
         if let Ok(mut st) = self.status.lock() {
             st.connected = false;
             st.hidden = false;
+            st.hidden_count = 0;
+            st.suspended = false;
             st.registered = false;
-            st.lifecycle = "已退出".to_string();
+            st.lifecycle = "未启动".to_string();
         }
     }
 

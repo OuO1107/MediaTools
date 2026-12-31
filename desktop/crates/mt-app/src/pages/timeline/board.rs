@@ -146,11 +146,10 @@ fn format_ruler_time(seconds: f64) -> String {
 
 pub fn render_timeline_board(page: &TimelinePage, cx: &mut Context<TimelinePage>) -> AnyElement {
     let tokens = *cx.tokens();
-    let is_empty = page.timeline.is_none()
-        || page
-            .timeline
-            .as_ref()
-            .is_some_and(|t| t.duration_microseconds <= 0 && t.clips.is_empty());
+    let is_empty = page
+        .timeline
+        .as_ref()
+        .is_none_or(|t| t.duration_microseconds <= 0);
     if is_empty {
         return div()
             .id("TimelineBoard")
@@ -203,8 +202,9 @@ pub fn render_timeline_board(page: &TimelinePage, cx: &mut Context<TimelinePage>
         .map(|t| t.clips.clone())
         .unwrap_or_default();
 
-    // 刻度标尺
-    let track_est = page.board_width.get().max(200.0);
+    // 刻度标尺：以实际轨道区域宽度（去除左右留白）计算刻度间隔。
+    let lane_est = page.board_width.get().max(200.0);
+    let track_est = lane_est + TRACK_LEFT + TRACK_RIGHT;
     let ticks = ((track_est - TRACK_LEFT - TRACK_RIGHT) / 80.0)
         .floor()
         .clamp(1.0, 6.0) as usize;
@@ -227,8 +227,8 @@ pub fn render_timeline_board(page: &TimelinePage, cx: &mut Context<TimelinePage>
                     let t = (view_start + window_len * frac) as f64 * duration;
                     let time = format_ruler_time(t);
                     let label_w = time.chars().count() as f32 * 6.4 + 6.0;
-                    let x = track_est * frac;
-                    let max_left = (track_est - label_w).max(2.0);
+                    let x = lane_est * frac;
+                    let max_left = (lane_est - label_w).max(2.0);
                     let delta = (x - label_w / 2.0).clamp(2.0, max_left) - x;
                     tick_lines.push(
                         div()
@@ -237,7 +237,7 @@ pub fn render_timeline_board(page: &TimelinePage, cx: &mut Context<TimelinePage>
                             .top(px(0.0))
                             .bottom(px(0.0))
                             .w(px(1.0))
-                            .bg(tokens.border.strong)
+                            .bg(tokens.border.strong.opacity(0.6))
                             .into_any_element(),
                     );
                     div()
@@ -249,6 +249,8 @@ pub fn render_timeline_board(page: &TimelinePage, cx: &mut Context<TimelinePage>
                             div()
                                 .absolute()
                                 .left(px(delta))
+                                .w(px(label_w))
+                                .h(px(16.0))
                                 .whitespace_nowrap()
                                 .font_family(fonts::MONO)
                                 .text_size(px(font_size::BADGE_SMALL))

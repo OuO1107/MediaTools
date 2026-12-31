@@ -22,7 +22,7 @@ impl Render for BossKeyPage {
                 BadgeTone::Warning,
             ),
             "Running" => ("后台守护运行中".to_string(), BadgeTone::Success),
-            "Starting" => ("正在启动守护…".to_string(), BadgeTone::Accent),
+            "Starting" | "启动中" => ("正在启动守护…".to_string(), BadgeTone::Accent),
             "Error" => ("守护异常".to_string(), BadgeTone::Error),
             _ => ("未启动".to_string(), BadgeTone::Neutral),
         };

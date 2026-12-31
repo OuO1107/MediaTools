@@ -1,5 +1,13 @@
 use gpui_kit::component::Icon as KitIcon;
-use gpui_kit::{Styled, px};
+use gpui_kit::{Hsla, IntoElement, Styled, px};
+
+/// 用内嵌 SVG 数据画一个可着色图标（供需要填充/描边双态的组件复用，避免页面直连组件库）。
+pub fn svg_data_element(data: &[u8], size_px: f32, color: Hsla) -> impl IntoElement {
+    KitIcon::default()
+        .data(data)
+        .size(px(size_px))
+        .text_color(color)
+}
 
 /// `mt-ui` 统一图标枚举（路径全部验证存在于 `gpui_kit::assets::AllAssets`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

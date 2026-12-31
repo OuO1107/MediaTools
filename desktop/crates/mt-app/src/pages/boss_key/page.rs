@@ -230,6 +230,21 @@ impl BossKeyPage {
                         AppState::toast(ToastSpec::new(msg, ToastSeverity::Success), cx);
                     }
                     Err(err) => {
+                        // B2：失败后守住「未启动」一致态（徽章、按钮、左卡、报错条同源）。
+                        if page.status.connected
+                            || matches!(
+                                page.status.lifecycle.as_str(),
+                                "启动中" | "Running" | "Hidden" | "Starting" | "提权被拒"
+                            )
+                        {
+                            page.status.connected = false;
+                            page.status.registered = false;
+                            page.status.suspended = false;
+                            page.status.hidden = false;
+                            page.status.hidden_count = 0;
+                            page.status.lifecycle = "未启动".to_string();
+                        }
+                        page.status.detail = err.clone();
                         page.status_notice = Some((
                             NoticeSeverity::Error,
                             "启动守护进程失败".into(),
@@ -250,6 +265,8 @@ impl BossKeyPage {
         }
         let svc = cx.global::<AppState>().boss_key.clone();
         self.is_busy = true;
+        // B3：停止/复位守护时同步清除先前的启动失败/操作错误横幅。
+        self.status_notice = None;
         cx.notify();
 
         let task = cx.spawn_in(window, async move |this, cx| {
@@ -261,6 +278,7 @@ impl BossKeyPage {
             let _ = this.update(cx, |page, cx| {
                 page.is_busy = false;
                 page.status = cx.global::<AppState>().boss_key.status_snapshot();
+                page.status_notice = None;
                 AppState::toast(
                     ToastSpec::new("已停止老板键守护并恢复窗口", ToastSeverity::Info),
                     cx,
@@ -530,6 +548,7 @@ impl BossKeyPage {
                 let keep = this.update(cx, |page, cx| {
                     let next = cx.global::<AppState>().boss_key.status_snapshot();
                     if next.lifecycle != page.status.lifecycle
+                        || next.connected != page.status.connected
                         || next.hidden != page.status.hidden
                         || next.hidden_count != page.status.hidden_count
                         || next.detail != page.status.detail

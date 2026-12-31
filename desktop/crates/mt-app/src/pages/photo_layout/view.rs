@@ -1,17 +1,19 @@
 use crate::pages::photo_layout::canvas::render_photo_canvas;
 use crate::pages::photo_layout::page::PhotoLayoutPage;
+use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::{
-    Context, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
-    ParentElement as _, Render, StatefulInteractiveElement, Styled as _, TestSupportExt as _,
-    Window, div, prelude::FluentBuilder as _, px,
+    Animation, AnimationExt, AnyElement, Context, ElementId, FontWeight, InteractiveElement,
+    IntoElement, KeyDownEvent, KeyUpEvent, ParentElement as _, Render, StatefulInteractiveElement,
+    Styled as _, TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use mt_contract::photo_layout::LayoutMode;
 use mt_services::MixedImportChoice;
 use mt_ui::{
     ActiveTokens as _, Badge, BadgeTone, Button, CANVAS_BG_PRESETS, Card, ColorField, Disclosure,
-    Icon, InlineNotice, NumberField, PageScaffold, PathField, ScrollableElement as _, Segmented,
-    SettingRow, Slider, Switch, font_size, layout, radius, space,
+    Icon, InlineNotice, NumberField, PageScaffold, ScrollableElement as _, Segmented, SettingRow,
+    Slider, Switch, font_size, layout, radius, space,
 };
+use std::time::Duration;
 
 impl Render for PhotoLayoutPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -137,15 +139,33 @@ impl Render for PhotoLayoutPage {
                     ),
             );
 
-        let status_notice = self
-            .status_banner
-            .as_ref()
-            .map(|(sev, title, msg)| InlineNotice::new(*sev, title.clone(), msg.clone()));
+        let reveal_motion = !cx.reduce_motion();
+        let status_notice: Option<AnyElement> =
+            self.status_banner.as_ref().map(|(sev, title, msg)| {
+                let notice = InlineNotice::new(*sev, title.clone(), msg.clone()).into_any_element();
+                if reveal_motion {
+                    div()
+                        .relative()
+                        .w_full()
+                        .child(notice)
+                        .with_animation(
+                            ElementId::Name(
+                                format!("PhotoLayoutStatusReveal-{}", self.reveal_gen).into(),
+                            ),
+                            Animation::new(Duration::from_millis(350))
+                                .with_easing(cubic_bezier(0.16, 1.0, 0.3, 1.0)),
+                            |el, t| el.opacity(t).top(px((1.0 - t) * 8.0)),
+                        )
+                        .into_any_element()
+                } else {
+                    notice
+                }
+            });
 
         let canvas_el = render_photo_canvas(self, cx);
 
-        // 右侧检查器（宽 286px，<610px 堆叠至画布下方，无照片时自动隐藏）
-        let inspector = has_photos.then(|| {
+        // 右侧预览/设置面板（宽 286px，<610px 堆叠至画布下方；空画布也保留预览面板）
+        let inspector = {
             let group_ix = usize::from(self.showing_portrait);
             let bg_hex = if self.export_settings.background_color_hex.trim().is_empty() {
                 CANVAS_BG_PRESETS[0].hex.to_string()
@@ -160,6 +180,47 @@ impl Render for PhotoLayoutPage {
                         .flex()
                         .flex_col()
                         .gap(px(12.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(3.0))
+                                .child(
+                                    div()
+                                        .text_size(px(font_size::LABEL))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(tokens.text.primary)
+                                        .child("拼接预览"),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(font_size::CAPTION))
+                                        .text_color(tokens.text.secondary)
+                                        .child(format!("照片：{} 张", self.total_photo_count())),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(font_size::CAPTION))
+                                        .text_color(if has_photos {
+                                            tokens.status.success
+                                        } else {
+                                            tokens.status.warning
+                                        })
+                                        .child(if has_photos {
+                                            "尺寸检查：通过"
+                                        } else {
+                                            "尺寸检查：未通过"
+                                        }),
+                                )
+                                .when(!has_photos, |d| {
+                                    d.child(
+                                        div()
+                                            .text_size(px(font_size::CAPTION))
+                                            .text_color(tokens.status.warning)
+                                            .child("请先导入照片。"),
+                                    )
+                                }),
+                        )
                         .when(land_c > 0 && port_c > 0, |d| {
                             d.child(
                                 div()
@@ -197,30 +258,93 @@ impl Render for PhotoLayoutPage {
                                         .child(format!("导入来源：{}", self.import_summary_text)),
                                 )
                                 .child(
-                                    PathField::new(
-                                        "PhotoLayoutOutputDir",
-                                        self.export_settings.output_directory.clone(),
-                                    )
-                                    .placeholder("默认源目录/拼版输出")
-                                    .on_choose(
-                                        "PhotoLayoutChooseOutputDir",
-                                        "目录",
-                                        cx.listener(|this, _, window, cx| {
-                                            this.choose_output_dir(window, cx);
-                                        }),
-                                    )
-                                    .on_open(
-                                        "PhotoLayoutOpenOutputDir",
-                                        cx.listener(|this, _, _, cx| {
-                                            this.open_output_dir(cx);
-                                        }),
-                                    )
-                                    .on_reset(
-                                        "PhotoLayoutResetOutputDir",
-                                        cx.listener(|this, _, _, cx| {
-                                            this.reset_output_dir(cx);
-                                        }),
-                                    ),
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(4.0))
+                                        .child(
+                                            div()
+                                                .text_size(px(font_size::CAPTION))
+                                                .text_color(tokens.text.tertiary)
+                                                .child("导出目录"),
+                                        )
+                                        .child({
+                                            let out_dir = self.export_settings.output_directory.trim();
+                                            let is_empty = out_dir.is_empty();
+                                            div()
+                                                .id("PhotoLayoutOutputDir")
+                                                .test_support()
+                                                .accessibility_id("PhotoLayoutOutputDir")
+                                                .w_full()
+                                                .min_h(px(30.0))
+                                                .px(px(10.0))
+                                                .py(px(5.0))
+                                                .rounded(px(radius::CONTROL))
+                                                .bg(tokens.surface.recessed)
+                                                .border_1()
+                                                .border_color(tokens.border.normal)
+                                                .flex()
+                                                .items_center()
+                                                .child(
+                                                    div()
+                                                        .w_full()
+                                                        .whitespace_normal()
+                                                        .text_size(px(font_size::COMPACT))
+                                                        .line_height(px(18.0))
+                                                        .text_color(if is_empty {
+                                                            tokens.text.tertiary
+                                                        } else {
+                                                            tokens.text.primary
+                                                        })
+                                                        .child(if is_empty {
+                                                            "默认源目录/拼版输出".to_string()
+                                                        } else {
+                                                            out_dir.to_string()
+                                                        }),
+                                                )
+                                        })
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap(px(6.0))
+                                                .child(
+                                                    Button::new(
+                                                        "PhotoLayoutChooseOutputDir",
+                                                        "目录",
+                                                    )
+                                                    .compact()
+                                                    .icon(Icon::Folder)
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.choose_output_dir(window, cx);
+                                                        },
+                                                    )),
+                                                )
+                                                .child(
+                                                    Button::new(
+                                                        "PhotoLayoutOpenOutputDir",
+                                                        "打开",
+                                                    )
+                                                    .compact()
+                                                    .icon(Icon::ExternalLink)
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.open_output_dir(cx);
+                                                    })),
+                                                )
+                                                .child(
+                                                    Button::new(
+                                                        "PhotoLayoutResetOutputDir",
+                                                        "重置",
+                                                    )
+                                                    .compact()
+                                                    .icon(Icon::RotateCcw)
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.reset_output_dir(cx);
+                                                    })),
+                                                ),
+                                        ),
                                 ),
                         )
                         .child(
@@ -521,26 +645,73 @@ impl Render for PhotoLayoutPage {
                                 cx.notify();
                             }))
                             .child(
-                                PathField::new(
-                                    "PhotoLayoutWatermarkSource",
-                                    self.watermark.source_path.clone(),
-                                )
-                                .placeholder("未选择水印 PNG/SVG 图片")
-                                .on_choose(
-                                    "PhotoLayoutWatermarkPick",
-                                    "选图",
-                                    cx.listener(|this, _, window, cx| {
-                                        this.pick_watermark_image(window, cx);
-                                    }),
-                                )
-                                .on_reset(
-                                    "PhotoLayoutWatermarkClear",
-                                    cx.listener(|this, _, _, cx| {
-                                        this.watermark.source_path.clear();
-                                        this.persist_watermark(cx);
-                                        cx.notify();
-                                    }),
-                                ),
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.0))
+                                    .child({
+                                        let wm_path = self.watermark.source_path.trim();
+                                        let is_empty = wm_path.is_empty();
+                                        div()
+                                            .id("PhotoLayoutWatermarkSource")
+                                            .test_support()
+                                            .accessibility_id("PhotoLayoutWatermarkSource")
+                                            .w_full()
+                                            .min_h(px(30.0))
+                                            .px(px(10.0))
+                                            .py(px(5.0))
+                                            .rounded(px(radius::CONTROL))
+                                            .bg(tokens.surface.recessed)
+                                            .border_1()
+                                            .border_color(tokens.border.normal)
+                                            .child(
+                                                div()
+                                                    .w_full()
+                                                    .whitespace_normal()
+                                                    .text_size(px(font_size::COMPACT))
+                                                    .line_height(px(18.0))
+                                                    .text_color(if is_empty {
+                                                        tokens.text.tertiary
+                                                    } else {
+                                                        tokens.text.primary
+                                                    })
+                                                    .child(if is_empty {
+                                                        "未选择水印 PNG/SVG 图片".to_string()
+                                                    } else {
+                                                        wm_path.to_string()
+                                                    }),
+                                            )
+                                    })
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap(px(6.0))
+                                            .child(
+                                                Button::new("PhotoLayoutWatermarkPick", "选图")
+                                                    .compact()
+                                                    .icon(Icon::Folder)
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.pick_watermark_image(window, cx);
+                                                        },
+                                                    )),
+                                            )
+                                            .child(
+                                                Button::new("PhotoLayoutWatermarkClear", "清除")
+                                                    .compact()
+                                                    .icon(Icon::RotateCcw)
+                                                    .disabled(
+                                                        self.watermark.source_path.trim().is_empty(),
+                                                    )
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.watermark.source_path.clear();
+                                                        this.persist_watermark(cx);
+                                                        cx.notify();
+                                                    })),
+                                            ),
+                                    ),
                             )
                             .child(
                                 Switch::new(
@@ -617,10 +788,30 @@ impl Render for PhotoLayoutPage {
             )
             .cta()
             .full_width()
+            .disabled(!has_photos)
             .busy(self.is_exporting)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.start_export(window, cx);
             }));
+
+            // M13：右侧预览面板/导出结果区 350ms Reveal（导入或导出完成时重放）。
+            let card_el: AnyElement = if reveal_motion {
+                div()
+                    .relative()
+                    .w_full()
+                    .child(card)
+                    .with_animation(
+                        ElementId::Name(
+                            format!("PhotoLayoutInspectorReveal-{}", self.reveal_gen).into(),
+                        ),
+                        Animation::new(Duration::from_millis(350))
+                            .with_easing(cubic_bezier(0.16, 1.0, 0.3, 1.0)),
+                        |el, t| el.opacity(t).top(px((1.0 - t) * 8.0)),
+                    )
+                    .into_any_element()
+            } else {
+                card.into_any_element()
+            };
 
             if stack_inspector {
                 div()
@@ -628,7 +819,7 @@ impl Render for PhotoLayoutPage {
                     .flex()
                     .flex_col()
                     .gap(px(space::SM))
-                    .child(card)
+                    .child(card_el)
                     .child(export_cta)
                     .into_any_element()
             } else {
@@ -644,12 +835,12 @@ impl Render for PhotoLayoutPage {
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scrollbar()
-                            .child(card),
+                            .child(card_el),
                     )
                     .child(export_cta)
                     .into_any_element()
             }
-        });
+        };
 
         let mixed_modal = self.pending_mixed_import.as_ref().map(|pending| {
             let lc = pending.landscape.len();
@@ -763,7 +954,7 @@ impl Render for PhotoLayoutPage {
                 .flex_col()
                 .gap(px(space::MD))
                 .child(div().w_full().h(px(420.0)).child(canvas_el))
-                .when_some(inspector, |d, ins| d.child(ins))
+                .child(inspector)
         } else {
             div()
                 .flex()
@@ -771,7 +962,7 @@ impl Render for PhotoLayoutPage {
                 .items_stretch()
                 .gap(px(space::MD))
                 .child(div().flex_1().min_w_0().h(px(580.0)).child(canvas_el))
-                .when_some(inspector, |d, ins| d.child(ins))
+                .child(inspector)
         };
 
         div()

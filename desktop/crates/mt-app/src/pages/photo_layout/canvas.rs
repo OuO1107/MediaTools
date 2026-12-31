@@ -1,14 +1,14 @@
 use crate::pages::photo_layout::page::{DragReorderState, PhotoLayoutPage};
 use gpui_kit::{
-    AnyElement, Context, CursorStyle, ElementId, ImageSource, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, ParentElement as _, ScrollDelta,
-    ScrollEvent, SharedString, Styled as _, StyledImage as _, div, img,
-    prelude::FluentBuilder as _, px,
+    AnyElement, Context, CursorStyle, ElementId, FontWeight, ImageSource, InteractiveElement,
+    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, ParentElement as _,
+    ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement, Styled as _,
+    StyledImage as _, TestSupportExt as _, div, img, prelude::FluentBuilder as _, px,
 };
 use mt_contract::photo_layout::{LayoutMode, LayoutPhoto};
 use mt_ui::{
-    ActiveTokens as _, Button, CanvasSurface, CanvasViewport, DropZone, Icon, font_size,
-    parse_hex_rgb, radius, rgb_hex,
+    ActiveTokens as _, Button, CanvasSurface, CanvasViewport, Icon, IconButton, font_size,
+    parse_hex_rgb, radius, rgb_hex, space,
 };
 
 /// 根据世界坐标计算拖拽插入槽位 `0..=photos.len()` 以及 4px 插入线屏幕几何。
@@ -48,47 +48,137 @@ pub fn compute_insertion_slot(
     best_slot.min(photos.len())
 }
 
+/// 画布缩放条：按原版放在黑色画布左下角（原版 `ZoomLabel` 容器 HorizontalAlignment=Left）。
+fn render_zoom_bar(zoom_pct: i32, cx: &mut Context<PhotoLayoutPage>) -> AnyElement {
+    let tokens = *cx.tokens();
+    div()
+        .absolute()
+        .left(px(space::MD))
+        .bottom(px(space::MD))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(4.0))
+        .px(px(6.0))
+        .py(px(4.0))
+        .rounded(px(radius::CAPSULE))
+        .bg(tokens.topbar.capsule)
+        .border_1()
+        .border_color(tokens.border.normal)
+        .occlude()
+        .child(
+            IconButton::new("PhotoLayoutZoomOut", Icon::ZoomOut, "缩小画布")
+                .ghost()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.zoom_canvas_by(1.0 / 1.15, cx);
+                })),
+        )
+        .child(
+            div()
+                .min_w(px(46.0))
+                .text_center()
+                .text_size(px(font_size::CAPTION))
+                .text_color(tokens.text.secondary)
+                .child(format!("{zoom_pct}%")),
+        )
+        .child(
+            IconButton::new("PhotoLayoutZoomIn", Icon::ZoomIn, "放大画布")
+                .ghost()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.zoom_canvas_by(1.15, cx);
+                })),
+        )
+        .child(
+            IconButton::new("PhotoLayoutZoomFit", Icon::Maximize, "适应窗口")
+                .ghost()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let w = f32::from(this.last_stage_bounds.size.width);
+                    let h = f32::from(this.last_stage_bounds.size.height);
+                    this.fit_canvas((w, h), cx);
+                })),
+        )
+        .into_any_element()
+}
+
 pub fn render_photo_canvas(
     page: &PhotoLayoutPage,
     cx: &mut Context<PhotoLayoutPage>,
 ) -> AnyElement {
     let tokens = *cx.tokens();
+    // 整块画布统一使用深色底（原版整页基准：黑色画布 + 右侧预览面板）。
+    let canvas_bg = mt_ui::tokens::dark_canvas();
     let active = page.active_photos();
 
     if active.is_empty() {
-        return div()
+        let empty = div()
+            .id("PhotoLayoutEmptyDrop")
+            .test_support()
+            .accessibility_id("PhotoLayoutEmptyDrop")
             .size_full()
             .flex()
+            .flex_col()
             .items_center()
             .justify_center()
+            .gap(px(10.0))
+            .rounded(px(radius::CARD))
+            .bg(canvas_bg)
             .child(
-                DropZone::new(
-                    "PhotoLayoutEmptyDrop",
-                    Icon::PhotoLayout,
-                    "拖入照片或目录开始拼版",
-                    "自动按横图 / 竖图分组 · 支持横排、竖排、宫格与等高自适应排版",
-                )
-                .action(
-                    Button::new("PhotoLayoutEmptyPickFiles", "选择照片")
-                        .primary()
-                        .icon(Icon::FilePlus)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.pick_photos(window, cx);
-                        })),
-                )
-                .action(
-                    Button::new("PhotoLayoutEmptyPickFolder", "选择文件夹")
-                        .secondary()
-                        .icon(Icon::Folder)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.pick_folder(window, cx);
-                        })),
-                )
-                .on_drop_paths(cx.listener(
-                    |this, paths: &Vec<std::path::PathBuf>, window, cx| {
-                        this.import_paths(paths.clone(), window, cx);
-                    },
-                )),
+                div()
+                    .size(px(48.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(radius::CARD))
+                    .bg(tokens.darkroom.overlay_soft)
+                    .border_1()
+                    .border_color(tokens.darkroom.border)
+                    .child(
+                        Icon::PhotoLayout
+                            .element(22.0)
+                            .text_color(tokens.darkroom.text_primary),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(15.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(tokens.darkroom.text_primary)
+                    .child("把照片或文件夹拖到这里"),
+            )
+            .child(
+                div()
+                    .text_size(px(font_size::CAPTION))
+                    .text_color(tokens.darkroom.text_secondary)
+                    .child("自动按横图 / 竖图分组 · 支持横排、竖排、宫格与等高自适应排版"),
+            );
+        let zoom_pct = (page.viewport.zoom * 100.0).round() as i32;
+        let overlay = render_zoom_bar(zoom_pct, cx);
+        return CanvasSurface::new("PhotoLayoutCanvasSurface", page.viewport)
+            .show_zoom_bar(false)
+            .space_panning(page.space_held)
+            .zoom_button_ids(
+                "PhotoLayoutZoomOut",
+                "PhotoLayoutZoomIn",
+                "PhotoLayoutZoomFit",
+            )
+            .content(empty)
+            .overlay(overlay)
+            .on_bounds(
+                cx.listener(|this, bounds: &gpui_kit::Bounds<gpui_kit::Pixels>, _, _| {
+                    this.last_stage_bounds = *bounds;
+                }),
+            )
+            .on_viewport_change(cx.listener(|this, next: &CanvasViewport, _, cx| {
+                this.viewport = *next;
+                cx.notify();
+            }))
+            .on_fit(cx.listener(|this, sz: &(f32, f32), _, cx| {
+                this.fit_canvas(*sz, cx);
+            }))
+            .on_drop_paths(
+                cx.listener(|this, paths: &Vec<std::path::PathBuf>, window, cx| {
+                    this.import_paths(paths.clone(), window, cx);
+                }),
             )
             .into_any_element();
     }
@@ -360,6 +450,8 @@ pub fn render_photo_canvas(
         .id("PhotoLayoutStageBoardWrap")
         .relative()
         .size_full()
+        .rounded(px(radius::CARD))
+        .bg(canvas_bg)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
@@ -422,7 +514,14 @@ pub fn render_photo_canvas(
         )
         .child(board);
 
-    let mut surface = CanvasSurface::new("PhotoLayoutCanvasSurface", vp)
+    let zoom_pct = (vp.zoom * 100.0).round() as i32;
+    let zoom_bar = render_zoom_bar(zoom_pct, cx);
+    let mut overlay = div().absolute().inset_0().child(zoom_bar);
+    if let Some(crop_ov) = crop_overlay {
+        overlay = overlay.child(crop_ov);
+    }
+    let surface = CanvasSurface::new("PhotoLayoutCanvasSurface", vp)
+        .show_zoom_bar(false)
         .space_panning(space_held)
         .zoom_button_ids(
             "PhotoLayoutZoomOut",
@@ -430,6 +529,7 @@ pub fn render_photo_canvas(
             "PhotoLayoutZoomFit",
         )
         .content(stage_content)
+        .overlay(overlay)
         .on_bounds(cx.listener(
             |this, bounds: &gpui_kit::Bounds<gpui_kit::Pixels>, window, cx| {
                 this.last_stage_bounds = *bounds;
@@ -459,10 +559,6 @@ pub fn render_photo_canvas(
                 this.import_paths(paths.clone(), window, cx);
             }),
         );
-
-    if let Some(ov) = crop_overlay {
-        surface = surface.overlay(ov);
-    }
 
     surface.into_any_element()
 }

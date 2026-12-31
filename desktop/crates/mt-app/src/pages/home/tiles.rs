@@ -2725,19 +2725,19 @@ pub fn render_illustration(
 }
 
 /// 卡片右上角箭头（悬停时轻移并提亮，与卡片专属循环动效独立）。
-pub fn arrow_element(tokens: &Tokens, hovered: bool) -> AnyElement {
+pub fn arrow_element(tokens: &Tokens, dx: f32, dy: f32, opacity: f32, active: bool) -> AnyElement {
     div()
         .absolute()
-        .right(px(if hovered { 10.5 } else { 14.0 }))
-        .top(px(if hovered { 10.5 } else { 14.0 }))
+        .right(px(14.0 - dx))
+        .top(px(14.0 - dy))
         .text_size(px(font_size::CAPTION))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(if hovered {
+        .text_color(if active {
             tokens.accent.text
         } else {
             tokens.text.tertiary
         })
-        .opacity(if hovered { 1.0 } else { 0.62 })
+        .opacity(opacity)
         .child("↗")
         .into_any_element()
 }
