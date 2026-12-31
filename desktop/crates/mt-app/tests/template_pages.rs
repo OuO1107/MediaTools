@@ -9,7 +9,7 @@ use mt_app::app_state::AppState;
 use mt_app::pages::format_convert::{FormatConvertPage, FormatFilter, FormatItemStatus};
 use mt_app::pages::photo_layout::PhotoLayoutPage;
 use mt_app::pages::settings::{SettingsPage, SettingsSection};
-use mt_app::pages::{NavParam, PageId, PageSlot};
+use mt_app::pages::{NavParam, PageId, PageSlot, StudioPage};
 use mt_app::shell::AppShell;
 use mt_app::shell::shortcuts::bind_shell_keys;
 use mt_backend::{BackendError, FakeBackend};
@@ -346,6 +346,20 @@ async fn settings_covers_theme_accent_jump_rail_mcp_and_readonly_guard(cx: &mut 
         .await
         .unwrap();
     cx.run_until_parked();
+
+    // 在设置页打开账号弹窗，弹窗关闭后外壳快捷键应恢复。
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("ParserAccountManage", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("ParserAccountDialog").is_some());
+        assert!(page.read(cx).blocks_shell_shortcuts(cx));
+        window.click("ParserAccountCancel", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("ParserAccountDialog").is_none());
+        assert!(!page.read(cx).blocks_shell_shortcuts(cx));
+    })
+    .unwrap();
 
     // 1. 左侧 7 分区跳栏（自动滚动定位）+ 切换深色主题 + 自定义强调色预设 + MCP 复制
     cx.update_window(handle, |_, window, cx| {

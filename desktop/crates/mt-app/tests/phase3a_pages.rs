@@ -2,10 +2,11 @@
 
 use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext};
 use mt_app::app_state::AppState;
-use mt_app::pages::{BossKeyPage, PageId, SorterPage, SplitLutPage, StudioPage};
+use mt_app::pages::{BossKeyPage, PageId, PageSlot, SorterPage, SplitLutPage, StudioPage};
 use mt_app::shell::AppShell;
 use mt_app::shell::shortcuts::bind_shell_keys;
 use mt_backend::FakeBackend;
+use mt_contract::ops::names;
 use mt_platform::{FakeDriveProvider, PlatformBundle, RemovableDriveInfo};
 use mt_services::{CategorySlot, SorterMode};
 use mt_ui::MediaCompareMode;
@@ -129,7 +130,7 @@ async fn ingest_page_lists_drives_resolves_destination_and_navigates_to_sorter(
     cx.run_until_parked();
 
     let ingest_entity = shell.read_with(cx, |s, _| match s.page_slot(PageId::Ingest) {
-        Some(mt_app::pages::PageSlot::Ingest(e)) => e.clone(),
+        Some(PageSlot::Ingest(e)) => e.clone(),
         _ => panic!("PageId::Ingest 应挂载真实 IngestPage"),
     });
 
@@ -143,10 +144,11 @@ async fn ingest_page_lists_drives_resolves_destination_and_navigates_to_sorter(
     });
     cx.run_until_parked();
 
-    ingest_entity.read_with(cx, |p, _| {
+    let destination = ingest_entity.read_with(cx, |p, _| {
         assert_eq!(p.drives.len(), 1);
         assert_eq!(p.selected_source_root, "E:\\");
         assert!(!p.resolved_destination.is_empty());
+        p.resolved_destination.clone()
     });
 
     cx.update(|window, cx| {
@@ -156,8 +158,17 @@ async fn ingest_page_lists_drives_resolves_destination_and_navigates_to_sorter(
     });
     cx.run_until_parked();
 
-    let active = shell.read_with(cx, |s, _| s.active_page());
-    assert_eq!(active, PageId::Sorter, "点击去素材整理应切换到 Sorter 页");
+    shell.read_with(cx, |s, cx| {
+        assert_eq!(
+            s.active_page(),
+            PageId::Sorter,
+            "点击去素材整理应切换到 Sorter 页"
+        );
+        let Some(PageSlot::Sorter(sorter)) = s.page_slot(PageId::Sorter) else {
+            panic!("PageId::Sorter 应挂载真实 SorterPage");
+        };
+        assert_eq!(sorter.read(cx).root_path, destination);
+    });
 
     let _ = std::fs::remove_dir_all(&temp);
 }
@@ -176,7 +187,12 @@ async fn sorter_page_scans_directory_and_filters_t9_five_slots(cx: &mut TestAppC
     std::fs::write(&vid_path, b"fake mp4").expect("write mp4");
 
     let backend = Arc::new(FakeBackend::new());
-    backend.on("orient.container.probe", |_| {
+    let scan_root = temp.clone();
+    backend.on(names::SORTER_ENUMERATE, move |req| {
+        assert_eq!(req["root"], json!(scan_root));
+        Ok(json!({ "files": [img_path, vid_path], "checkedFiles": 2 }))
+    });
+    backend.on(names::ORIENT_CONTAINER_PROBE, |_| {
         Ok(json!({
             "ok": true,
             "displayWidth": 1920,
@@ -273,7 +289,7 @@ async fn boss_key_page_records_hotkey_blocks_shell_shortcuts_and_manages_presets
 
     page.read_with(cx, |p, _| {
         assert!(!p.recording_hotkey);
-        assert_eq!(p.prefs.chord().display_string(), "Ctrl+Alt+B");
+        assert_eq!(p.prefs.chord().display_string(), "Ctrl + Alt + B");
         assert_eq!(p.prefs.presets.len(), 1);
         assert_eq!(p.prefs.presets[0].name, "办公隐身");
     });

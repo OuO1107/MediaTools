@@ -214,10 +214,13 @@ impl AppState {
             }
             state.shell_handle.clone()
         };
-        if let Some(weak) = shell_opt
-            && let Some(shell) = weak.upgrade()
-        {
-            shell.update(cx, |s, cx| s.navigate(page, param, window, cx));
+        if let Some(weak) = shell_opt {
+            // 页内监听器仍持有当前页，等它释放后再由外壳调用 on_leave / on_enter。
+            window.defer(cx, move |window, cx| {
+                if let Some(shell) = weak.upgrade() {
+                    shell.update(cx, |s, cx| s.navigate(page, param, window, cx));
+                }
+            });
         }
     }
 
