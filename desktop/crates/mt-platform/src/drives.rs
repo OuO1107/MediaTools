@@ -28,6 +28,13 @@ impl RemovableDriveInfo {
 pub trait DriveProvider: Send + Sync {
     fn list_removable_drives(&self) -> Vec<RemovableDriveInfo>;
     fn available_free_bytes(&self, path: &Path) -> Option<u64>;
+    /// 返回可用字节与卷总容量，供 MCP 收卡状态查询。
+    fn disk_space(&self, path: &Path) -> Option<(u64, u64)> {
+        self.list_removable_drives()
+            .into_iter()
+            .find(|drive| path.starts_with(&drive.root))
+            .map(|drive| (drive.free_bytes, drive.total_bytes))
+    }
     fn volume_identity(&self, root: &str) -> Option<String>;
     fn disk_seek_penalty(&self, path: &Path) -> Option<bool>;
 }
@@ -194,6 +201,10 @@ impl DriveProvider for Win32DriveProvider {
     }
 
     fn available_free_bytes(&self, path: &Path) -> Option<u64> {
+        self.disk_space(path).map(|(free, _)| free)
+    }
+
+    fn disk_space(&self, path: &Path) -> Option<(u64, u64)> {
         use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
         use windows::core::{HSTRING, PCWSTR};
 
@@ -209,10 +220,12 @@ impl DriveProvider for Win32DriveProvider {
         let target = probe.to_string_lossy().into_owned();
         let w = HSTRING::from(target.as_str());
         let mut avail: u64 = 0;
+        let mut total = 0;
         let ok = unsafe {
-            GetDiskFreeSpaceExW(PCWSTR(w.as_ptr()), Some(&mut avail), None, None).is_ok()
+            GetDiskFreeSpaceExW(PCWSTR(w.as_ptr()), Some(&mut avail), Some(&mut total), None)
+                .is_ok()
         };
-        ok.then_some(avail)
+        ok.then_some((avail, total))
     }
 
     fn volume_identity(&self, root: &str) -> Option<String> {

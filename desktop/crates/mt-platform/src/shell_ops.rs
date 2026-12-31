@@ -1,6 +1,18 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+#[cfg(windows)]
+fn native_path(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('/', r"\");
+    if text.starts_with(r"\\?\") {
+        text
+    } else if let Some(unc_path) = text.strip_prefix(r"\\") {
+        format!(r"\\?\UNC\{unc_path}")
+    } else {
+        format!(r"\\?\{}", text)
+    }
+}
+
 /// 绑定同一个文件句柄完成身份复核与原位恢复，禁止覆盖新建的同名文件。
 #[cfg(windows)]
 pub fn restore_file(
@@ -8,22 +20,25 @@ pub fn restore_file(
     original: &Path,
     verify: impl FnOnce(&mut std::fs::File) -> Result<(), String>,
 ) -> Result<(), String> {
-    use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle};
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
     use windows::Win32::Foundation::{GENERIC_READ, HANDLE};
     use windows::Win32::Storage::FileSystem::{
         DELETE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_RENAME_INFO, FILE_SHARE_READ, FileRenameInfo,
         SetFileInformationByHandle,
     };
 
-    let name: Vec<u16> = original.as_os_str().encode_wide().collect();
-    if !original.is_absolute() || name.contains(&0) || name.len() > 32767 {
+    let native = native_path(original);
+    let name: Vec<u16> = native.encode_utf16().collect();
+    if !archived.is_absolute() || !original.is_absolute() || name.contains(&0) || name.len() > 32767
+    {
         return Err("原件恢复路径无效".into());
     }
+    let archived_native = native_path(archived);
     let mut file = std::fs::OpenOptions::new()
         .access_mode(GENERIC_READ.0 | DELETE.0)
         .share_mode(FILE_SHARE_READ.0)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
-        .open(archived)
+        .open(archived_native)
         .map_err(|e| format!("无法锁定分类件：{e}"))?;
     verify(&mut file)?;
 
@@ -169,5 +184,94 @@ impl ShellOps for Win32ShellOps {
             let _ = CloseHandle(handle);
             alive
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_path_prefixes_local_and_unc_like_backend() {
+        assert_eq!(
+            native_path(Path::new(r"C:\media\clip.mp4")),
+            r"\\?\C:\media\clip.mp4"
+        );
+        assert_eq!(
+            native_path(Path::new(r"\\server\share\clip.mp4")),
+            r"\\?\UNC\server\share\clip.mp4"
+        );
+        assert_eq!(
+            native_path(Path::new(r"\\?\C:\media\clip.mp4")),
+            r"\\?\C:\media\clip.mp4"
+        );
+        assert_eq!(
+            native_path(Path::new(r"\\?\UNC\server\share\clip.mp4")),
+            r"\\?\UNC\server\share\clip.mp4"
+        );
+    }
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("mt-shell-{label}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("创建测试目录");
+        dir
+    }
+
+    #[test]
+    fn restore_file_handles_long_paths_for_both_names() {
+        let root = temp_dir("long");
+        let dir = root.join("a".repeat(120)).join("b".repeat(120));
+        std::fs::create_dir_all(&dir).expect("创建长路径");
+        let archived = dir.join("archived.mp4");
+        let original = dir.join("original.mp4");
+        assert!(original.as_os_str().len() > 260);
+        std::fs::write(&archived, b"original").expect("写入测试文件");
+        restore_file(&archived, &original, |_| Ok(())).expect("恢复长路径");
+        assert_eq!(std::fs::read(&original).expect("读取恢复文件"), b"original");
+        assert!(!archived.exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_file_refuses_to_overwrite_existing_original() {
+        let dir = temp_dir("no-overwrite");
+        let archived = dir.join("archived.mp4");
+        let original = dir.join("original.mp4");
+        std::fs::write(&archived, b"archived bytes").expect("写入备份");
+        std::fs::write(&original, b"new same-name file").expect("写入同名文件");
+        let result = restore_file(&archived, &original, |_| Ok(()));
+        assert!(result.is_err(), "同名文件必须拒绝覆盖：{result:?}");
+        assert_eq!(
+            std::fs::read(&original).expect("读取同名文件"),
+            b"new same-name file"
+        );
+        assert_eq!(
+            std::fs::read(&archived).expect("读取备份"),
+            b"archived bytes"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restore_file_rejects_tampered_backup_before_rename() {
+        let dir = temp_dir("tampered");
+        let archived = dir.join("archived.mp4");
+        let original = dir.join("original.mp4");
+        std::fs::write(&archived, b"tampered bytes").expect("写入备份");
+        let result = restore_file(&archived, &original, |file| {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(file, &mut bytes).map_err(|e| e.to_string())?;
+            if bytes != b"expected bytes" {
+                return Err("分类件指纹不一致".into());
+            }
+            Ok(())
+        });
+        assert!(result.is_err(), "篡改备份必须拒绝恢复：{result:?}");
+        assert!(!original.exists(), "校验失败不得恢复目标");
+        assert_eq!(
+            std::fs::read(&archived).expect("读取备份"),
+            b"tampered bytes"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

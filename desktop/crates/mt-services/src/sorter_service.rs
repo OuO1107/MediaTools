@@ -1039,6 +1039,24 @@ impl SorterService {
     // 旧版 Rotate 清单必须按原始矩阵精确还原，不能只根据角度猜矩阵。
     fn prepare_rotation_undo(&self, entry: &Value) -> Result<Value, String> {
         let path = field(entry, "source")?;
+        let original_rotation = entry["originalRotation"]
+            .as_i64()
+            .filter(|v| matches!(v, 0 | 90 | 180 | 270))
+            .ok_or("旋转修正记录不完整")?;
+        let target_rotation = entry["targetRotation"]
+            .as_i64()
+            .filter(|v| matches!(v, 0 | 90 | 180 | 270))
+            .ok_or("旋转修正记录不完整")?;
+        let length = entry["length"]
+            .as_i64()
+            .filter(|v| *v >= 0)
+            .ok_or("旋转修正记录不完整")?;
+        let source_length = entry["sourceLength"]
+            .as_i64()
+            .filter(|v| *v >= 0)
+            .ok_or("旋转修正记录不完整")?;
+        let sha256 = field(entry, "sha256")?;
+        let source_sha256 = field(entry, "sourceSha256")?;
         let hex = field(entry, "originalMatrixHex")?;
         if hex.len() != 72 || !hex.is_ascii() {
             return Err("旋转矩阵记录不完整".into());
@@ -1054,8 +1072,9 @@ impl SorterService {
         )?;
         let edit = prepared["edit"].take();
         if !edit.is_object()
-            || edit["originalRotation"] != entry["targetRotation"]
-            || edit["targetRotation"] != entry["originalRotation"]
+            || edit["originalRotation"].as_i64() != Some(target_rotation)
+            || edit["targetRotation"].as_i64() != Some(original_rotation)
+            || edit["matrixOffset"].as_i64().is_none()
         {
             return Err("旋转标记已变化，拒绝恢复".into());
         }
@@ -1065,13 +1084,13 @@ impl SorterService {
                 "path": path, "matrixOffset": edit["matrixOffset"], "targetMatrix": matrix
             }),
         )?;
-        for (side, length, hash) in [
-            ("before", "length", "sha256"),
-            ("after", "sourceLength", "sourceSha256"),
+        for (side, expected_length, expected_hash) in [
+            ("before", length, sha256),
+            ("after", source_length, source_sha256),
         ] {
             let identity = &identities[side];
-            if identity["length"] != entry[length]
-                || !field(identity, "sha256")?.eq_ignore_ascii_case(field(entry, hash)?)
+            if identity["length"].as_i64() != Some(expected_length)
+                || !field(identity, "sha256")?.eq_ignore_ascii_case(expected_hash)
             {
                 return Err("旋转还原前后文件指纹与记录不一致".into());
             }
@@ -1110,4 +1129,156 @@ fn options(cfg: &SorterScanConfig) -> Value {
         "enableDirectMl": cfg.enable_direct_ml,
         "deleteOriginalsAfterVerify": cfg.delete_originals_after_verify
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mt_backend::FakeBackend;
+
+    const BEFORE_SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const AFTER_SHA: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    fn valid_entry() -> Value {
+        json!({
+            "source": "C:/media/clip.mp4",
+            "length": 10,
+            "sha256": BEFORE_SHA,
+            "sourceLength": 10,
+            "sourceSha256": AFTER_SHA,
+            "originalRotation": 90,
+            "targetRotation": 0,
+            "originalMatrixHex": "11".repeat(36)
+        })
+    }
+
+    fn valid_edit() -> Value {
+        json!({
+            "matrixOffset": 128,
+            "originalRotation": 0,
+            "targetRotation": 90,
+            "originalMatrix": "AAAA",
+            "targetMatrix": "BBBB"
+        })
+    }
+
+    fn valid_identities() -> Value {
+        json!({
+            "before": {"length": 10, "sha256": BEFORE_SHA},
+            "after": {"length": 10, "sha256": AFTER_SHA}
+        })
+    }
+
+    fn run_undo(
+        entry: Value,
+        prepare_edit: Value,
+        identities: Value,
+    ) -> (Result<Value, String>, Vec<(String, Value)>) {
+        let backend = Arc::new(FakeBackend::new());
+        backend.on(names::ORIENT_ROTATION_PREPARE_EXACT, move |_| {
+            Ok(json!({"edit": prepare_edit}))
+        });
+        backend.on(names::ORIENT_ROTATION_IDENTITIES, move |_| {
+            Ok(identities.clone())
+        });
+        let tmp = std::env::temp_dir().join(format!("mt-sorter-undo-{}", uuid::Uuid::new_v4()));
+        let service = SorterService::new(backend.clone(), PlatformBundle::fake(tmp));
+        let result = service.prepare_rotation_undo(&entry);
+        (result, backend.calls())
+    }
+
+    fn assert_rejected_without_apply(result: Result<Value, String>, calls: &[(String, Value)]) {
+        assert!(result.is_err(), "无效旋转记录应拒绝：{result:?}");
+        assert!(
+            calls
+                .iter()
+                .all(|(op, _)| op != names::ORIENT_ROTATION_APPLY),
+            "检查失败不得执行恢复写入"
+        );
+    }
+
+    #[test]
+    fn prepare_rotation_undo_accepts_valid_record() {
+        let (result, calls) = run_undo(valid_entry(), valid_edit(), valid_identities());
+        assert!(result.is_ok(), "{result:?}");
+        assert!(
+            calls
+                .iter()
+                .any(|(op, _)| op == names::ORIENT_ROTATION_PREPARE_EXACT)
+        );
+    }
+
+    #[test]
+    fn prepare_rotation_undo_rejects_invalid_matrix_and_rotations() {
+        let mut bad_hex = valid_entry();
+        bad_hex["originalMatrixHex"] = json!("zz".repeat(36));
+        let (result, calls) = run_undo(bad_hex, valid_edit(), valid_identities());
+        assert_rejected_without_apply(result, &calls);
+        assert!(calls.is_empty(), "矩阵损坏时不应调用后端");
+
+        for key in ["originalRotation", "targetRotation"] {
+            let mut bad_rotation = valid_entry();
+            bad_rotation[key] = json!(45);
+            let (result, calls) = run_undo(bad_rotation, valid_edit(), valid_identities());
+            assert_rejected_without_apply(result, &calls);
+
+            let mut null_rotation = valid_entry();
+            null_rotation[key] = Value::Null;
+            let (result, calls) = run_undo(null_rotation, valid_edit(), valid_identities());
+            assert_rejected_without_apply(result, &calls);
+        }
+    }
+
+    #[test]
+    fn prepare_rotation_undo_rejects_missing_fingerprint_fields() {
+        for key in ["length", "sourceLength", "sha256", "sourceSha256"] {
+            let mut entry = valid_entry();
+            entry.as_object_mut().expect("对象").remove(key);
+            let (result, calls) = run_undo(entry, valid_edit(), valid_identities());
+            assert_rejected_without_apply(result, &calls);
+        }
+        let mut null_length = valid_entry();
+        null_length["sourceLength"] = Value::Null;
+        let (result, calls) = run_undo(null_length, valid_edit(), valid_identities());
+        assert_rejected_without_apply(result, &calls);
+    }
+
+    #[test]
+    fn prepare_rotation_undo_rejects_changed_rotation_marker() {
+        let (result, calls) = run_undo(valid_entry(), Value::Null, valid_identities());
+        assert_rejected_without_apply(result, &calls);
+
+        let mut wrong_edit = valid_edit();
+        wrong_edit["originalRotation"] = json!(180);
+        let (result, calls) = run_undo(valid_entry(), wrong_edit, valid_identities());
+        assert_rejected_without_apply(result, &calls);
+    }
+
+    #[test]
+    fn prepare_rotation_undo_rejects_fingerprint_mismatch() {
+        let mut before_len = valid_identities();
+        before_len["before"]["length"] = json!(9);
+        let (result, calls) = run_undo(valid_entry(), valid_edit(), before_len);
+        assert_rejected_without_apply(result, &calls);
+
+        let mut before_sha = valid_identities();
+        before_sha["before"]["sha256"] = json!("cc".repeat(32));
+        let (result, calls) = run_undo(valid_entry(), valid_edit(), before_sha);
+        assert_rejected_without_apply(result, &calls);
+
+        let mut after_len = valid_identities();
+        after_len["after"]["length"] = json!(11);
+        let (result, calls) = run_undo(valid_entry(), valid_edit(), after_len);
+        assert_rejected_without_apply(result, &calls);
+
+        let mut after_sha = valid_identities();
+        after_sha["after"]["sha256"] = json!("dd".repeat(32));
+        let (result, calls) = run_undo(valid_entry(), valid_edit(), after_sha);
+        assert_rejected_without_apply(result, &calls);
+
+        let mut null_identity = valid_identities();
+        null_identity["after"]["sha256"] = Value::Null;
+        let (result, calls) = run_undo(valid_entry(), valid_edit(), null_identity);
+        assert_rejected_without_apply(result, &calls);
+    }
 }

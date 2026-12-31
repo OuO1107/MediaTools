@@ -334,15 +334,7 @@ mod win_impl {
             }
 
             let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-            let mut path_buf = [0u16; 1024];
-            let mut path_len = path_buf.len() as u32;
-            let path_ok = QueryFullProcessImageNameW(
-                proc,
-                Default::default(),
-                PWSTR(path_buf.as_mut_ptr()),
-                &mut path_len,
-            )
-            .is_ok();
+            let path = process_image_path(proc);
             let mut creation = FILETIME::default();
             let mut exit = FILETIME::default();
             let mut kernel = FILETIME::default();
@@ -350,10 +342,10 @@ mod win_impl {
             let times_ok =
                 GetProcessTimes(proc, &mut creation, &mut exit, &mut kernel, &mut user).is_ok();
             let _ = CloseHandle(proc);
-            if !path_ok || !times_ok {
+            if !times_ok {
                 return None;
             }
-            let process_path = String::from_utf16_lossy(&path_buf[..path_len as usize]);
+            let process_path = path?;
             Some(LocalWindowInfo {
                 handle: hwnd.0 as isize,
                 process_id: pid,
@@ -423,9 +415,27 @@ mod win_impl {
         }
     }
 
-    /// 枚举当前主机上除自身以外同名运行的 `MediaTools.WinUI.exe` 进程 PID（用于 PLAN §7.2 冲突检测）。
+    fn process_image_path(process: HANDLE) -> Option<String> {
+        let mut buffer = vec![0u16; 32768];
+        let mut len = buffer.len() as u32;
+        // SAFETY: 调用期间进程句柄有效，len 是缓冲区可写的 UTF-16 单元数。
+        unsafe {
+            QueryFullProcessImageNameW(
+                process,
+                Default::default(),
+                PWSTR(buffer.as_mut_ptr()),
+                &mut len,
+            )
+            .ok()?;
+        }
+        Some(String::from_utf16_lossy(&buffer[..len as usize]))
+    }
+
+    /// 主窗口已由单实例互斥锁保护。同一路径的 --mcp 进程与主窗口共用文件名，
+    /// 仅把其他安装目录或无法查询路径的同名进程当成旧版冲突。
     pub fn find_other_mediatools_winui_pids() -> Vec<u32> {
         let self_pid = std::process::id();
+        let current = std::env::current_exe().ok();
         let mut out = Vec::new();
         unsafe {
             let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
@@ -446,7 +456,24 @@ mod win_impl {
                     if entry.th32ProcessID != self_pid
                         && name.eq_ignore_ascii_case("MediaTools.WinUI.exe")
                     {
-                        out.push(entry.th32ProcessID);
+                        let same_exe = OpenProcess(
+                            PROCESS_QUERY_LIMITED_INFORMATION,
+                            false,
+                            entry.th32ProcessID,
+                        )
+                        .ok()
+                        .and_then(|process| {
+                            let path = process_image_path(process);
+                            let _ = CloseHandle(process);
+                            path
+                        })
+                        .zip(current.as_ref())
+                        .is_some_and(|(image, exe)| {
+                            image.eq_ignore_ascii_case(&exe.to_string_lossy())
+                        });
+                        if !same_exe {
+                            out.push(entry.th32ProcessID);
+                        }
                     }
                     if Process32NextW(snap, &mut entry).is_err() {
                         break;

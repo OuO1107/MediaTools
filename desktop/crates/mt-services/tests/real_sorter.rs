@@ -1,6 +1,8 @@
-use mt_backend::{CancelToken, NativeBackend};
+use mt_backend::{Backend, CallControl, CancelToken, NativeBackend};
+use mt_contract::ops::names;
 use mt_platform::PlatformBundle;
 use mt_services::{SorterGroupMode, SorterMode, SorterScanConfig, SorterService};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path, sync::Arc};
 
@@ -65,7 +67,8 @@ fn real_sorter_roundtrip() {
         fs::copy(lib.join("SorterInput").join(rel), &path).expect("复制素材");
         originals.insert(path.clone(), hash(&path));
     }
-    let service = SorterService::new(Arc::new(backend), PlatformBundle::fake(base.clone()));
+    let backend = Arc::new(backend);
+    let service = SorterService::new(backend.clone(), PlatformBundle::fake(base.clone()));
     let tool = |name: &str| base.join(name).to_string_lossy().into_owned();
     let root_str = root.to_str().expect("路径");
     let mut cfg = SorterScanConfig {
@@ -172,4 +175,71 @@ fn real_sorter_roundtrip() {
             );
         }
     }
+    // 用测试副本模拟旧版原位修正清单。当前整理必须只修正临时副本，原件归档哈希保持不变。
+    let source = root.join("横版.mp4");
+    let call = |op: &str, payload: Value| {
+        backend
+            .call_raw(op, payload, &[], &CallControl::new())
+            .expect("旧版 Rotate 清单")
+    };
+    let mut edit = call(
+        names::ORIENT_ROTATION_PREPARE,
+        json!({"path":source,"targetRotation":90}),
+    )["edit"]
+        .take();
+    if edit["originalRotation"] == 90 || edit.is_null() {
+        edit = call(
+            names::ORIENT_ROTATION_PREPARE,
+            json!({"path":source,"targetRotation":0}),
+        )["edit"]
+            .take();
+    }
+    let matrix =
+        mt_services::lut_service::decode_base64(edit["originalMatrix"].as_str().expect("原始矩阵"))
+            .expect("矩阵解码");
+    let matrix_hex = matrix
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let identities = call(
+        names::ORIENT_ROTATION_IDENTITIES,
+        json!({
+            "path":source, "matrixOffset":edit["matrixOffset"], "targetMatrix":edit["targetMatrix"]
+        }),
+    );
+    let session = call(
+        names::SORTSTATE_MANIFEST_CREATE,
+        json!({"root":root,"isolated":true,"testRoot":base}),
+    );
+    let id = &session["sessionId"];
+    let entry = call(
+        names::SORTSTATE_MANIFEST_BEGIN_ROTATION,
+        json!({
+            "sessionId":id, "source":source, "originalRotation":edit["originalRotation"],
+            "targetRotation":edit["targetRotation"], "originalMatrixHex":matrix_hex,
+            "beforeLength":identities["before"]["length"], "beforeSha256":identities["before"]["sha256"],
+            "afterLength":identities["after"]["length"], "afterSha256":identities["after"]["sha256"]
+        }),
+    );
+    call(
+        names::ORIENT_ROTATION_APPLY,
+        json!({"path":source, "edit":edit}),
+    );
+    assert_ne!(hash(&source), originals[&source]);
+    call(
+        names::SORTSTATE_MANIFEST_MARK,
+        json!({"sessionId":id, "entryId":entry["value"], "state":"Applied"}),
+    );
+    call(
+        names::SORTSTATE_MANIFEST_FINISH,
+        json!({"sessionId":id, "success":true}),
+    );
+    call(names::SORTSTATE_MANIFEST_DISPOSE, json!({"sessionId":id}));
+    let undo = service
+        .undo(session["path"].as_str().expect("清单路径"))
+        .expect("撤销原位旋转");
+    assert!(undo.success, "{undo:?}");
+    assert_eq!(undo.rotation_restored_count, 1);
+    assert_eq!(hash(&source), originals[&source]);
+    eprintln!("legacy action=rotate restored=1 SHA256 OK");
 }

@@ -1,4 +1,3 @@
-#![allow(unsafe_code)]
 //! 阶段 2 服务层真实 DLL 端到端集成测试（默认 `#[ignore]`，设置 `MT_BACKEND_DLL` 后运行）。
 //! 测试素材严格限定于 `D:\muse\perf-test-lib`，不触碰用户个人原片或真实 AppData。
 
@@ -12,16 +11,22 @@ use mt_services::{
 };
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 fn load_real_backend() -> Arc<NativeBackend> {
-    let dll = std::env::var("MT_BACKEND_DLL").unwrap_or_else(|_| {
-        r"D:\muse\MediaTools-gpui-skeleton\backend\rust_lut_backend.dll".into()
-    });
-    // SAFETY: 指向当前版本已验证的 rust_lut_backend.dll（ABI=2）。
-    let backend = unsafe { NativeBackend::load(Path::new(&dll)) }
-        .expect("加载真实 rust_lut_backend.dll 失败");
-    Arc::new(backend)
+    // 与桌面宿主一致，整个测试进程共用一个 ABI 2 实例，避免在后台线程存活时卸载 DLL。
+    static BACKEND: OnceLock<Arc<NativeBackend>> = OnceLock::new();
+    BACKEND
+        .get_or_init(|| {
+            let dll = std::env::var("MT_BACKEND_DLL").unwrap_or_else(|_| {
+                "D:/muse/MediaTools-gpui-skeleton/backend/rust_lut_backend.dll".into()
+            });
+            Arc::new(
+                NativeBackend::load_verified(Path::new(&dll))
+                    .expect("加载真实 rust_lut_backend.dll 失败"),
+            )
+        })
+        .clone()
 }
 
 fn fresh_temp_dir(tag: &str) -> PathBuf {
@@ -368,4 +373,24 @@ fn real_lut_service_gpu_matches_cpu_and_computes_delta_scope() {
         "GPU-vs-CPU LUT parity ok: backend={} gpu_ms={:.2} cpu_ms={:.2} max_diff={max_diff} scope={}",
         gpu_frame.backend_label, gpu_frame.elapsed_ms, cpu_frame.elapsed_ms, scope.summary
     );
+}
+
+#[test]
+#[ignore = "需要 ABI 2 DLL 与 warm-grade.cube 测试样本"]
+fn real_lut_export_checks_rgb_point_counts() {
+    let service = LutSplitService::new(load_real_backend());
+    let source = service
+        .load_cube(r"D:\muse\perf-test-lib\_perf\warm-grade.cube")
+        .expect("读取测试 LUT");
+    let path = fresh_temp_dir("lut-export").join("original-17.cube");
+    let params = LutPreviewParams {
+        mode: "original".into(),
+        ..Default::default()
+    };
+    let output = service
+        .export_cube(&source, &params, Some(17), 0, 9, &path, CancelToken::new())
+        .expect("导出及回读校验");
+    let checked = service.load_cube(&output).expect("重读已发布的 LUT");
+    assert_eq!(checked.size, 17);
+    assert_eq!(checked.values_f32.len(), 17 * 17 * 17 * 3);
 }

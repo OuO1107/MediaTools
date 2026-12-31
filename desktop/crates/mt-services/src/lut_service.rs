@@ -1023,6 +1023,31 @@ impl LutSplitService {
         destination: &Path,
         cancel: CancelToken,
     ) -> Result<String, String> {
+        self.export_cube_verified(
+            source,
+            params,
+            target_size,
+            interpolation,
+            decimal_places,
+            destination,
+            cancel,
+            true,
+        )
+        .map(|(path, _)| path)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn export_cube_verified(
+        &self,
+        source: &CubeLutData,
+        params: &LutPreviewParams,
+        target_size: Option<i64>,
+        interpolation: i64,
+        decimal_places: i64,
+        destination: &Path,
+        cancel: CancelToken,
+        overwrite: bool,
+    ) -> Result<(String, mt_contract::lut::LutCubeVerifyResponse), String> {
         let ctl = CallControl::with_cancel(cancel);
         let mapped = if params.mode == "original" {
             source.clone()
@@ -1145,8 +1170,9 @@ impl LutSplitService {
                     interpolation,
                     decimal_places,
                     probe_grid_size: 38,
-                    ref_value_count: ref_f64.len() as i64,
-                    candidate_value_count: cand_f64.len() as i64,
+                    // ABI 按 RGB 三元组计数，二进制缓冲按通道存储。
+                    ref_value_count: (ref_f64.len() / 3) as i64,
+                    candidate_value_count: (cand_f64.len() / 3) as i64,
                 },
                 &combined_bin,
                 &ctl,
@@ -1160,14 +1186,17 @@ impl LutSplitService {
             return Err("导出 .cube 校验未通过（网格数或定义域异常）".to_string());
         }
 
-        if destination.exists() {
-            let _ = std::fs::remove_file(destination);
-        }
-        std::fs::rename(&tmp, destination).map_err(|e| {
+        // 同目录发布。禁止覆盖时由文件系统保证排他创建，避免检查后被同名文件抢占。
+        let published = if overwrite {
+            std::fs::rename(&tmp, destination)
+        } else {
+            std::fs::hard_link(&tmp, destination)
+        };
+        if !overwrite || published.is_err() {
             let _ = std::fs::remove_file(&tmp);
-            format!("发布导出 .cube 失败：{e}")
-        })?;
-        Ok(destination.to_string_lossy().into_owned())
+        }
+        published.map_err(|e| format!("发布导出 .cube 失败：{e}"))?;
+        Ok((destination.to_string_lossy().into_owned(), verify))
     }
 }
 

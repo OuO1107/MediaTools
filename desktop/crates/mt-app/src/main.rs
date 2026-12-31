@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use gpui_kit::{
     AppContext as _, Bounds, Focusable as _, QuitMode, TitlebarOptions, WindowBounds,
     WindowOptions, px, size,
@@ -74,7 +76,28 @@ fn parse_cli_f32(flag: &str, default: f32) -> f32 {
     default
 }
 
+fn run_mcp_mode(args: &[String]) -> Result<(), String> {
+    let path = mt_backend::find_dll_path().map_err(|e| e.to_string())?;
+    let native = mt_backend::NativeBackend::load_verified(&path).map_err(|e| e.to_string())?;
+    let backend = std::sync::Arc::new(native);
+
+    #[cfg(windows)]
+    let platform = mt_platform::PlatformBundle::native();
+    #[cfg(not(windows))]
+    let platform = mt_platform::PlatformBundle::fake(std::env::temp_dir().join("MediaTools.Mcp"));
+
+    mt_services::mcp_guide::run_mcp_stdio(backend, platform, mt_app::app_state::APP_VERSION, args)
+}
+
 fn main() {
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if mt_services::mcp_guide::is_mcp_argument_present(&raw_args) {
+        if let Err(err) = run_mcp_mode(&raw_args) {
+            eprintln!("MediaTools MCP error: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let cli_scheme = parse_cli_scheme();
     let cli_page = parse_cli_page();
     let explicit_dll = parse_cli_path("--backend-dll");

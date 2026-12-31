@@ -15,7 +15,7 @@ use mt_platform::PlatformBundle;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -593,6 +593,8 @@ pub(crate) fn verify_file_sha256(
     file: &mut std::fs::File,
     expected_hex: &str,
 ) -> Result<(), String> {
+    file.seek(SeekFrom::Start(0))
+        .map_err(|e| format!("定位校验文件失败：{e}"))?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
@@ -704,5 +706,25 @@ mod tests {
                 "parse-video"
             ]
         );
+    }
+
+    #[test]
+    fn verify_file_sha256_starts_from_file_beginning() {
+        let tmp = std::env::temp_dir().join(format!("mt-tools-hash-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).expect("创建测试目录");
+        let path = tmp.join("sample.bin");
+        let data = b"full file hash regression payload";
+        std::fs::write(&path, data).expect("写入测试文件");
+        let expected: String = Sha256::digest(data)
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect();
+        let mut file = std::fs::File::open(&path).expect("打开测试文件");
+        file.seek(SeekFrom::Start(10)).expect("移动到文件中部");
+        verify_file_sha256(&mut file, &expected).expect("应从头校验完整文件");
+        file.seek(SeekFrom::End(0)).expect("移动到文件末尾");
+        verify_file_sha256(&mut file, &expected).expect("游标在末尾也应从头校验");
+        assert!(verify_file_sha256(&mut file, "00").is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

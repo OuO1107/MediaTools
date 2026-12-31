@@ -1,3 +1,22 @@
+#[path = "mcp/automation.rs"]
+mod automation;
+#[path = "mcp/catalog.rs"]
+pub mod catalog;
+#[path = "mcp/executor.rs"]
+mod executor;
+#[path = "mcp/host.rs"]
+mod host;
+
+pub use catalog::{
+    TOOL_APPLY_WATERMARK, TOOL_CONVERT_FORMAT, TOOL_CONVERT_TIMELINE, TOOL_CREATE_PHOTO_LAYOUT,
+    TOOL_GET_INGEST_STATUS, TOOL_PARSE_MEDIA, TOOL_SORT_MEDIA, TOOL_SPLIT_LUT, TOOL_UNDO_SORT,
+    error_codes as mcp_error_codes, serialize_definitions,
+};
+pub use host::{
+    McpSession, clear_if_owned, is_mcp_argument_present, resolve_config_directory,
+    run_stdio as run_mcp_stdio, state_path as mcp_state_path, write_heartbeat,
+};
+
 use mt_platform::ShellOps;
 use serde::Deserialize;
 use std::path::Path;
@@ -22,9 +41,9 @@ impl McpConnectionStatus {
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct McpStateFile {
-    #[serde(default)]
+    #[serde(default, alias = "pid")]
     pid: u32,
-    #[serde(default)]
+    #[serde(default, alias = "clientName")]
     client_name: String,
 }
 
@@ -44,7 +63,7 @@ pub fn read_mcp_status(
     };
     if parsed.pid > 0 && shell.is_process_alive(parsed.pid) {
         let name = if parsed.client_name.trim().is_empty() {
-            "MCP 客户端".to_string()
+            "AI 客户端".to_string()
         } else {
             parsed.client_name
         };
@@ -55,7 +74,7 @@ pub fn read_mcp_status(
 }
 
 pub fn build_mcp_json_config(exe_path: &str) -> String {
-    let escaped = exe_path.replace('\\', "\\\\");
+    let escaped = exe_path.replace('\\', "\\\\").replace('"', "\\\"");
     format!(
         "{{\n  \"mcpServers\": {{\n    \"mediatools\": {{\n      \"command\": \"{escaped}\",\n      \"args\": [\"--mcp\"]\n    }}\n  }}\n}}"
     )
@@ -76,6 +95,6 @@ pub fn build_ai_setup_prompt(exe_path: &str) -> String {
 
 pub fn build_skill_markdown(exe_path: &str) -> String {
     format!(
-        "# MediaTools MCP Skill (SKILL.md)\n\n本机入口：`\"{exe_path}\" --mcp`（需在 MediaTools「设置 → AI 访问」中开启开关）。\n\n## 内置 9 项工具\n1. `get_studio_status` — 查询设置、工具就绪态与运行任务。\n2. `scan_media_folder` — 扫描目录并识别横/竖/方/图片素材。\n3. `sort_media_folder` — 按方向与类型整理素材（支持预览与撤销）。\n4. `list_jianying_drafts` — 列出剪映草稿。\n5. `convert_jianying_draft` — 将剪映草稿转为 DaVinci Resolve 时间线。\n6. `parse_media_link` — 解析视频/图文链接（parse-video / flyparse）。\n7. `convert_media_format` — 音视频/图片/加密音乐无损优先格式转换。\n8. `create_photo_layout` — 多图拼接布局并导出。\n9. `apply_batch_watermark` — 批量应用水印预设。\n"
+        "# MediaTools MCP Skill (SKILL.md)\n\n本机入口：`\"{exe_path}\" --mcp`（需在 MediaTools「设置 → AI 访问」中开启开关）。\n\n## 内置 9 项工具\n1. `get_ingest_status` — 查询收卡台可移动存储卡、收卡根目录容量与外部工具就绪状态。\n2. `convert_format` — 音视频/图片/加密音乐的聚合格式转换（无损优先）。\n3. `sort_media` — 按后缀或横竖方向整理素材；默认 dryRun=true 仅预览，用户确认后才可执行。\n4. `undo_sort` — 撤销上一批整理，冲突项逐项跳过并报告。\n5. `parse_media` — 解析视频/图文分享链接（parse-video / flyparse），可选下载条目。\n6. `apply_watermark` — 使用透明 PNG 水印预设批量加印导出，不覆盖原图。\n7. `create_photo_layout` — 照片拼版（横向/纵向/网格/等高行）并导出成品。\n8. `split_lut` — 检查 .cube 网格尺寸或拆分导出颜色/光影 LUT。\n9. `convert_timeline` — 列出剪映草稿或转换为 DaVinci Resolve 时间线 XML。\n\n## 约束\n- `sort_media` 默认 `dryRun=true`，必须先向用户报告规划并获得确认后才可传 `dryRun=false`；AI 调用绝不删除原件。\n- 所有调用共用本机配置家（设置、预设、路径、外部工具），stdout 仅输出 JSON-RPC。\n- 外部工具缺失时返回 `missingTools` 而不崩溃；AI 访问开关关闭时所有工具调用返回 `AI_ACCESS_DISABLED`。\n"
     )
 }
