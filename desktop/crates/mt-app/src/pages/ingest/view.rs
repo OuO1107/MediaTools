@@ -1,8 +1,8 @@
 use crate::pages::PageId;
 use crate::pages::ingest::page::{IngestPage, IngestRowFilter};
 use gpui_kit::{
-    Context, FontWeight, InteractiveElement, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    Context, ExternalPaths, FontWeight, InteractiveElement, IntoElement, ParentElement as _,
+    Render, StatefulInteractiveElement, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use mt_services::DiskSpaceLevel;
 use mt_ui::{
@@ -325,7 +325,10 @@ impl Render for IngestPage {
                                         .secondary()
                                         .icon(Icon::Shield)
                                         .busy(self.is_verifying)
-                                        .disabled(busy || self.rows.is_empty())
+                                        .disabled(
+                                            busy || self.rows.is_empty()
+                                                || !self.rows.iter().all(|r| r.can_verify()),
+                                        )
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.verify_current_rows(window, cx);
                                         })),
@@ -414,7 +417,7 @@ impl Render for IngestPage {
         let problem_count = self
             .rows
             .iter()
-            .filter(|r| r.state == "Failed" || r.state == "VerifyFailed" || !r.error.is_empty())
+            .filter(|r| r.can_retry() || !r.error.is_empty())
             .count();
         let filter_idx = match self.row_filter {
             IngestRowFilter::All => 0,
@@ -435,9 +438,7 @@ impl Render for IngestPage {
             .enumerate()
             .filter(|(_, r)| match self.row_filter {
                 IngestRowFilter::All => true,
-                IngestRowFilter::Problems => {
-                    r.state == "Failed" || r.state == "VerifyFailed" || !r.error.is_empty()
-                }
+                IngestRowFilter::Problems => r.can_retry() || !r.error.is_empty(),
             })
             .collect();
 
@@ -456,11 +457,11 @@ impl Render for IngestPage {
             );
         } else {
             for (orig_idx, r) in filtered.into_iter().take(200) {
-                let is_fail =
-                    r.state == "Failed" || r.state == "VerifyFailed" || !r.error.is_empty();
                 let tone = match r.state.as_str() {
                     "Verified" | "Copied" | "Skipped" => BadgeTone::Success,
-                    "Failed" | "VerifyFailed" => BadgeTone::Error,
+                    "Failed" | "Corrupt" | "Conflict" | "Missing" | "Unsupported" => {
+                        BadgeTone::Error
+                    }
                     "Copying" => BadgeTone::Accent,
                     _ => BadgeTone::Neutral,
                 };
@@ -471,7 +472,10 @@ impl Render for IngestPage {
                     "Verified" => "已校验",
                     "Skipped" => "已跳过",
                     "Failed" => "失败",
-                    "VerifyFailed" => "校验失败",
+                    "Corrupt" => "校验失败",
+                    "Conflict" => "同名冲突",
+                    "Missing" => "副本缺失",
+                    "Unsupported" => "不支持",
                     "Cancelled" => "已取消",
                     other => other,
                 };
@@ -484,7 +488,7 @@ impl Render for IngestPage {
                         .rounded(px(radius::CONTROL))
                         .bg(tokens.surface.inset)
                         .border_1()
-                        .border_color(if is_fail {
+                        .border_color(if r.can_retry() || !r.error.is_empty() {
                             tokens.status.error_border
                         } else {
                             tokens.border.subtle
@@ -531,7 +535,7 @@ impl Render for IngestPage {
                                         .child(Self::format_bytes(r.source_size)),
                                 )
                                 .child(Badge::new(state_zh, tone))
-                                .when(is_fail && !busy, |d| {
+                                .when(r.can_retry() && !busy, |d| {
                                     d.child(
                                         Button::new(format!("IngestRetry-{orig_idx}"), "重试")
                                             .compact()
@@ -604,6 +608,9 @@ impl Render for IngestPage {
             .track_focus(&focus_handle)
             .size_full()
             .overflow_y_scrollbar()
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.apply_destination(paths.paths(), cx);
+            }))
             .child(
                 PageScaffold::new("收卡台")
                     .subtitle("只读安全拷贝存储卡素材，实时吞吐遥测、断点恢复与全量 SHA-256 校验")

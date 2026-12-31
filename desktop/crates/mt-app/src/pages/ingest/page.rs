@@ -11,7 +11,7 @@ use mt_services::{
     IngestSessionSummary,
 };
 use mt_ui::{InputEvent, InputState, NoticeSeverity};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,7 +64,6 @@ pub struct IngestPage {
     pub status_notice: Option<(NoticeSeverity, String, String)>,
 
     cancel_token: Option<CancelToken>,
-    initialized: bool,
     _subs: Vec<Subscription>,
     bg_task: Option<Task<()>>,
 }
@@ -119,7 +118,6 @@ impl IngestPage {
             last_summary: None,
             status_notice: None,
             cancel_token: None,
-            initialized: false,
             _subs: vec![sub],
             bg_task: None,
         }
@@ -174,25 +172,13 @@ impl IngestPage {
                     .into_owned(),
             )
         };
-        let ws = doc.raw().get("Workspace");
-        let saved_root = ws
-            .and_then(|w| w.get("IngestDestinationRoot"))
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .trim();
-        self.base_dest_root = if saved_root.is_empty() {
+        let saved_root = doc.ingest_root();
+        self.base_dest_root = if saved_root.trim().is_empty() {
             default_root
         } else {
-            saved_root.to_string()
+            saved_root
         };
-        let saved_tpl = ws
-            .and_then(|w| w.get("IngestPathTemplate"))
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .trim();
-        if !saved_tpl.is_empty() {
-            self.path_template = saved_tpl.to_string();
-        }
+        self.path_template = doc.ingest_template();
         self.recompute_destination(cx);
     }
 
@@ -235,20 +221,45 @@ impl IngestPage {
     pub fn pick_destination_folder(&mut self, cx: &mut Context<Self>) {
         let dialogs = cx.global::<AppState>().platform.dialogs.clone();
         if let Some(dir) = dialogs.pick_folder("选择收卡目标目录") {
-            let p = dir.to_string_lossy().into_owned();
-            let (root, suffix) = cx.global::<AppState>().ingest.extract_root(&p);
-            self.custom_destination = Some(p);
-            if let Some(suf) = suffix
-                && self.project_suffix.is_empty()
-            {
-                self.project_suffix = suf;
-            }
-            if !root.is_empty() && self.base_dest_root.is_empty() {
-                self.base_dest_root = root;
-            }
-            self.recompute_destination(cx);
-            cx.notify();
+            self.apply_destination(&[dir], cx);
         }
+    }
+
+    pub(super) fn apply_destination(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        if self.is_copying || self.is_verifying {
+            return;
+        }
+        let [dir] = paths else {
+            AppState::toast(
+                ToastSpec::new("请拖入一个目的地文件夹", ToastSeverity::Warning),
+                cx,
+            );
+            return;
+        };
+        if !dir.is_dir() {
+            AppState::toast(
+                ToastSpec::new("请选择目的地文件夹", ToastSeverity::Warning),
+                cx,
+            );
+            return;
+        }
+        let state = cx.global::<AppState>();
+        let picked = dir.to_string_lossy();
+        match state.ingest.remember_destination(&state.settings, &picked) {
+            Ok((root, one_off)) => {
+                self.base_dest_root = root;
+                self.custom_destination = one_off;
+            }
+            Err(err) => {
+                self.custom_destination = Some(picked.into_owned());
+                AppState::toast(
+                    ToastSpec::new(format!("记住收卡根目录失败：{err}"), ToastSeverity::Error),
+                    cx,
+                );
+            }
+        }
+        self.recompute_destination(cx);
+        cx.notify();
     }
 
     pub fn reset_destination(&mut self, cx: &mut Context<Self>) {
@@ -378,7 +389,9 @@ impl IngestPage {
                         } else {
                             "拷贝完成".to_string()
                         };
-                        page.copy_progress = Some(1.0);
+                        if !summary.cancelled && summary.failed_count == 0 {
+                            page.copy_progress = Some(1.0);
+                        }
                         page.peak_speed_mb_s = summary.peak_mb_s;
                         page.rows = summary.files.clone();
                         let out_dir = summary.destination_dir.clone();
@@ -409,7 +422,7 @@ impl IngestPage {
                             ),
                             cx,
                         );
-                        if !page.last_summary.as_ref().is_some_and(|s| s.cancelled) {
+                        if sev == NoticeSeverity::Success {
                             if copy_and_sort {
                                 AppState::navigate(
                                     PageId::Sorter,
@@ -462,17 +475,7 @@ impl IngestPage {
                 size,
             } => {
                 if self.rows.len() <= index {
-                    self.rows.resize_with(index + 1, || IngestFileRow {
-                        relative_path: String::new(),
-                        source: String::new(),
-                        destination: String::new(),
-                        source_size: 0,
-                        copied_bytes: 0,
-                        state: "Pending".to_string(),
-                        error: String::new(),
-                        source_sha256: String::new(),
-                        destination_sha256: String::new(),
-                    });
+                    self.rows.resize_with(index + 1, IngestFileRow::default);
                 }
                 let r = &mut self.rows[index];
                 r.relative_path = relative_path;
@@ -555,7 +558,7 @@ impl IngestPage {
         let (tx, rx) = smol::channel::unbounded::<IngestEvent>();
         let task = cx.spawn_in(window, async move |this, cx| {
             let worker = cx.background_executor().spawn(async move {
-                let res = ingest.verify_files(&mut rows_bg, cancel, &|ev| {
+                let res = ingest.verify_session(&mut rows_bg, cancel, &|ev| {
                     let _ = tx.try_send(ev);
                 });
                 drop(tx);
@@ -575,12 +578,22 @@ impl IngestPage {
                 });
             }
 
-            let ((ok_n, fail_n), updated_rows, task_handle) = worker.await;
+            let (outcome, updated_rows, task_handle) = worker.await;
             drop(task_handle);
             let _ = this.update(cx, |page, cx| {
                 page.is_verifying = false;
                 page.cancel_token = None;
                 page.rows = updated_rows;
+                let (ok_n, fail_n) = match outcome {
+                    Ok(counts) => counts,
+                    Err(err) => {
+                        page.phase_text = "校验未完成".into();
+                        page.status_notice =
+                            Some((NoticeSeverity::Error, page.phase_text.clone(), err));
+                        cx.notify();
+                        return;
+                    }
+                };
                 page.verified_count = ok_n;
                 page.verified_failed_count = fail_n;
                 page.verify_progress = Some(1.0);
@@ -619,17 +632,28 @@ impl IngestPage {
         if self.is_copying || self.is_verifying {
             return;
         }
-        let ingest = cx.global::<AppState>().ingest.clone();
+        let state = cx.global::<AppState>();
+        let ingest = state.ingest.clone();
+        let Ok(task_handle) = state.task_hub.begin(PageId::Ingest, "单项重拷", true) else {
+            return;
+        };
+        let cancel = task_handle.shutdown();
+        self.cancel_token = Some(cancel.clone());
+        self.is_copying = true;
+        cx.notify();
         let task = cx.spawn_in(window, async move |this, cx| {
             let mut row_bg = row;
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let r = ingest.retry_single_file(&mut row_bg, CancelToken::new());
+                    let r = ingest.retry_single_file(&mut row_bg, cancel);
+                    drop(task_handle);
                     (r, row_bg)
                 })
                 .await;
             let _ = this.update(cx, |page, cx| {
+                page.is_copying = false;
+                page.cancel_token = None;
                 let (outcome, updated) = res;
                 if let Some(slot) = page.rows.get_mut(index) {
                     *slot = updated;
@@ -659,14 +683,20 @@ impl IngestPage {
                 if !manifest.source_root.is_empty() {
                     self.selected_source_root = manifest.source_root.clone();
                 }
-                self.rows = IngestService::manifest_files_to_rows(&manifest.files);
+                self.rows = IngestService::manifest_to_rows(&manifest);
+                self.last_summary = None;
+                self.total_bytes = self.rows.iter().map(|r| r.source_size).sum();
+                self.copied_bytes = self.rows.iter().map(|r| r.copied_bytes).sum();
+                self.skipped_xml = manifest.skipped_xml.max(0) as usize;
+                self.skipped_thumbs = manifest.skipped_thumbnails.max(0) as usize;
+                self.skipped_system = manifest.skipped_system.max(0) as usize;
                 self.total_files = self.rows.len();
                 self.verified_count = self.rows.iter().filter(|r| r.state == "Verified").count();
                 self.status_notice = Some((
                     NoticeSeverity::Info,
                     "已载入最近收卡清单".into(),
                     format!(
-                        "共 {} 项，已校验 {} 项，可继续执行 SHA-256 校验。",
+                        "共 {} 项，已校验 {} 项。",
                         self.rows.len(),
                         self.verified_count
                     ),
@@ -734,14 +764,17 @@ impl Focusable for IngestPage {
 impl StudioPage for IngestPage {
     fn on_enter(&mut self, param: Option<NavParam>, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus_handle, cx);
-        if !self.initialized {
-            self.initialized = true;
+        if !self.is_copying && !self.is_verifying {
             self.load_workspace_defaults(cx);
         }
         self.refresh_drives(cx);
-        if let Some(NavParam::Path(p)) = param {
-            self.selected_source_root = p.to_string();
-            self.recompute_destination(cx);
+        match param {
+            Some(NavParam::Path(p)) => {
+                self.selected_source_root = p.to_string();
+                self.recompute_destination(cx);
+            }
+            Some(NavParam::Paths(paths)) => self.apply_destination(&paths, cx),
+            _ => {}
         }
         cx.notify();
     }

@@ -266,6 +266,12 @@ pub struct IngestVerifyFileResponse {
     #[serde(default)]
     pub destination_identity: String,
     #[serde(default)]
+    pub destination_creation_ticks: i64,
+    #[serde(default)]
+    pub destination_last_write_ticks: i64,
+    #[serde(default)]
+    pub destination_attributes: u32,
+    #[serde(default)]
     pub error: String,
 }
 
@@ -320,6 +326,20 @@ pub struct IngestManifestFile {
     pub published_identity: String,
     #[serde(default)]
     pub source_identity: String,
+    #[serde(default)]
+    pub source_last_write_time_utc_ticks: i64,
+    #[serde(default)]
+    pub destination_creation_time_utc_ticks: i64,
+    #[serde(default)]
+    pub destination_last_write_time_utc_ticks: i64,
+    #[serde(default)]
+    pub destination_attributes: u32,
+    #[serde(default)]
+    pub final_paths: Vec<String>,
+    #[serde(default)]
+    pub repairable_paths: Vec<String>,
+    #[serde(default)]
+    pub corrupt_backup: String,
     #[serde(default)]
     pub relative_path: String,
     #[serde(default)]
@@ -377,6 +397,20 @@ pub struct IngestManifestLoadResponse {
     pub directories: Vec<String>,
     #[serde(default)]
     pub manifest_path: String,
+    #[serde(default)]
+    pub owned: bool,
+    #[serde(default)]
+    pub enumeration_complete: bool,
+    #[serde(default)]
+    pub copy_finished: bool,
+    #[serde(default)]
+    pub cancelled: bool,
+    #[serde(default)]
+    pub location_error: String,
+    #[serde(default)]
+    pub sort_projection_error: String,
+    #[serde(default)]
+    pub verification_error: String,
     #[serde(default)]
     pub read_only: bool,
     #[serde(default)]
