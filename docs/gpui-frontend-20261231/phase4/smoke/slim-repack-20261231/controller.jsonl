@@ -1,0 +1,5 @@
+{"t": 0.031, "event": "started", "pid": 55248, "exe": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\gpui-preview-20261231-slim\\app\\MediaTools.WinUI.exe", "desktop": "GPUI_0d4090ee5fed4d0d84c23feb5ed93df2", "args": ["--no-tray"], "pump": "", "monitors": 1, "desktop_px": [3840, 2160]}
+{"t": 0.328, "event": "open", "rect": [994, 435, 2846, 1676], "title": "MediaTools", "dpi": 144, "visible": 1, "zoom": 0, "layout": "0x8040804"}
+{"t": 5.328, "event": "ready", "rect": [994, 435, 2846, 1676], "title": "MediaTools", "dpi": 144, "visible": 1, "zoom": 0, "layout": "0x8040804"}
+{"t": 5.406, "event": "PrintWindow", "label": "preview", "ok": 1, "rows": 1241, "ranges": [[0, 255], [0, 255], [0, 255]]}
+{"t": 5.531, "event": "exit", "code": "0x0"}

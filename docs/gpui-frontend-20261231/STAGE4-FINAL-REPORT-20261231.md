@@ -1,6 +1,6 @@
 # GPUI 前端总单最终报告
 
-工单 MT-GPUI-FRONTEND-20261231。日期 2026-12-31。工作分支 `OuO1107/gpui-frontend-20261231`，代码与预览包基准提交 `31ab4bb74d7624a65da957cb290bb0173f6d5c20`。当前只在本地提交，未 push、未合主线、未发布正式版。
+工单 MT-GPUI-FRONTEND-20261231。日期 2026-12-31。工作分支 `OuO1107/gpui-frontend-20261231`，代码与预览包基准提交 `31ab4bb74d7624a65da957cb290bb0173f6d5c20`；瘦身重打包提交 `ebd27290a4950413fb32a366631c3fa288c5254d`（基于 `1f14469`，工单 MT-GPUI-REPACK-DS-20261231）。当前只在本地提交，未 push、未合主线、未发布正式版。
 
 ## 全阶段交付
 
@@ -18,17 +18,15 @@
 
 真实 DLL `real_sorter_roundtrip` 本轮复跑 1 passed。Extension 与 OrientationFast 各整理 3 项并恢复 3 项；OrientationAccurate 核验 6 帧、修正 1 项、复核 1 项并恢复 2 项；旧版 `action=rotate` 清单显示 `legacy action=rotate restored=1 SHA256 OK`。原始输出在 `desktop/target/phase4-real-sorter-20261231.log`。UNC 真实写入端到端未跑，长路径覆盖目前是单测证据。
 
-## 预览包与解包
+## 预览包与解包（2026-12-31 瘦身重打包）
 
-本地包为 `desktop/target/gpui-preview-20261231/MediaTools-1.0.140-gpui-preview-win-x64.zip`，打包来源 `desktop/target/release/mt-app.exe`，打包记录的代码提交为 `31ab4bb`。ZIP 大小 443,531,206 字节，SHA-256 `2ccfce1281bdc5818a520c30ace5c82234676d1e17c68d4e6b08d29fdb127c5f`。压缩包含 621 个文件、未压缩 943,190,632 字节，含 `MediaTools.WinUI.exe`、`MediaTools.EncryptedMusicHelper.exe`、`bosskey/MediaTools.BossKeyAgent.exe`、`decrypt-worker/MediaTools.DecryptWorker.exe`、后端 DLL、模型和外部工具。主 exe 为 43,864,064 字节。
+阶段 4 初版包 `desktop/target/gpui-preview-20261231/MediaTools-1.0.140-gpui-preview-win-x64.zip`（443,531,206 字节、621 文件）把外部工具整包装入，已由本单瘦身包取代。新包为 `desktop/target/gpui-preview-20261231-slim/MediaTools-1.0.140-gpui-preview-win-x64.zip`，打包来源 `desktop/target/release/mt-app.exe`，仓内打包源 `scripts/gpui-pack.py` 与清单 `scripts/gpui-tools.json`，打包记录代码提交 `ebd2729`。ZIP 大小 155,968,592 字节（约 148.7 MiB，较 443,531,206 字节减少 287,562,614 字节 / 64.8%），SHA-256 `13d15db21ad5c8620f7412e20482e91661e1f61840c2816a9db497c16f1370be`。压缩包含 602 个文件、未压缩 355,443,083 字节：主程序 `MediaTools.WinUI.exe` 43,874,304 字节；根目录 198 文件 129.6 MiB（主程序、`rust_lut_backend.dll`、`MediaTools.EncryptedMusicHelper.exe` 及共享 .NET 运行时等）；`bosskey/` 212 文件 110.1 MiB（`MediaTools.BossKeyAgent.exe` 及自包含运行时）；`decrypt-worker/` 191 文件 76.8 MiB（`MediaTools.DecryptWorker.exe` 及自包含运行时）；`Tools/parse-video.exe` 1 文件 22.4 MiB。包内只保留主程序本体、应用自有进程/组件和继续随包分发的 `parse-video.exe`。
 
-打包脚本记录解压前 `app/` 目录 0 个文件，随后从 ZIP 解到该空目录。621 项逐项 SHA-256 对照来源，0 mismatch，退出码 0。原始打包记录、文件哈希清单和 ZIP 校验值分别在 `phase4/packaging/package.jsonl`、`phase4/packaging/files.json`、`phase4/packaging/SHA256SUMS.txt`。ZIP 留在本地 `desktop/target/`，没有将大型发布载荷放进仓库。
+打包按 `scripts/gpui-tools.json` 清单剔除 19 个文件 / 587,757,789 字节：`ffmpeg-shared/` 全部 5 个 DLL；`Tools/ffmpeg.exe`、`Tools/ffprobe.exe`、`Tools/libmpv-2.dll`、`Tools/FFmpeg-LICENSE.txt`；`Assets/Models/orientation.onnx`；`Dependencies/onnx-runtime/1.24.4/` 的 `onnxruntime.dll`、`DirectML.dll`、`onnxruntime_providers_shared.dll`；以及 `bosskey/` 自包含发布里重复的 `DirectML.dll`、`DirectML.Debug.dll`、`onnxruntime.dll`、`onnxruntime_providers_shared.dll`、`onnxruntime.lib`、`Microsoft.ML.OnnxRuntime.dll`。这些工具改为按现行 WinUI 口径在运行时外部解析：ffmpeg/ffprobe 走系统 `PATH`（WinGet Gyan.FFmpeg 8.1.1）；libmpv 与方向模型 v2 走 `%LocalAppData%\MediaTools\Dependencies`（依赖缓存候选目录）；ONNX 推理库走系统 `PATH` 中的 `onnxruntime.dll`；parse-video 保留在包内 `Tools/parse-video.exe`。GPUI 侧原先 `ToolsLocateFindRequest` 缺少 WinUI 同款的 `systemFolders`、`pathEnv`、`loadedRuntimeModule`、`xamlModulePath` 且字段名与 Rust 后端不一致，导致干净配置下除主程序外全部外部工具报缺失；本单按王姐裁决修复 `desktop/crates/mt-contract/src/tools.rs`、`desktop/crates/mt-platform/src/host_env.rs`、`desktop/crates/mt-services/src/tools_service.rs`，未改产品功能行为。修复后在隔离干净配置 + 正常机器环境变量下 `get_ingest_status` 返回 `toolsReady=true`、`missingTools=[]`。
 
-解压目录隔离冒烟首轮共 49 项检查，47 通过、2 失败。窗口启动/干净关闭/非空截图、配置备份、D2/DecryptWorker CLI 入口、BossKeyAgent 文件、FFmpeg/ffprobe 8.0.1、MCP 初始化与 9 工具目录、AI 访问开关、FLAC 转换、拼版 JPG、LUT 检查/导出、水印 PNG、时间线发现/转换、无效 URL 拒绝、排序 dry-run 和未知配置字段保留均通过。`sort_media(dryRun=false)` 创建清单失败，随后 `undo_sort` 返回 `NO_SORT_RECORD`。错误解码为隔离模式只允许整理固定 `TestRoot/SorterInput`，首轮夹具把排序输入放在其兄弟目录，触发了现有隔离保护。
+打包脚本记录解压前 `app/` 目录 0 个文件，随后从 ZIP 解到该空目录。602 项逐项 SHA-256 对照来源，0 mismatch，退出码 0；重复打包得到相同 ZIP SHA-256。新打包记录、文件哈希清单和 ZIP 校验值归档在 `phase4/packaging-slim/package.jsonl`、`phase4/packaging-slim/files.json`、`phase4/packaging-slim/SHA256SUMS.txt`。ZIP 留在本地 `desktop/target/`，没有将大型发布载荷放进仓库。
 
-随后两次调用都在业务检查开始前退出，分别因冒烟脚本不能复用已有 `logs/` 目录，以及已有隔离配置目录导致 `FileExistsError`。冒烟夹具与日志路径已在本地忽略的 `desktop/target/gpui-preview-smoke.py` 修正，但同一验证已达到 3 次上限，未再运行。首轮原始日志和截图归档在 `phase4/smoke/attempt-1-fixture-location/attempt-1-failed/`。
-
-阶段 4 提交后补验：王姐在真实桌面会话清空隔离目录复跑仍为 47/49，失败仍是 `sort manifest` 与 `undo via shared settings`。根因定位为夹具与程序口径不一致：`rust/lut-backend/src/operations/sortstate/paths.rs` 第 66–75 行要求隔离模式下 `MEDIATOOLS_SORTER_STATE` 必须通过第 26–33 行 `is_valid_override` 校验（绝对路径且末段目录名必须为 `sorter-state`），而 `desktop/target/gpui-preview-smoke.py` 第 11 行把该变量设为 `isolated/sorter`，于是创建整理清单时被隔离护栏拒绝，随后 `undo_sort` 返回 `NO_SORT_RECORD`。仅修正夹具该行指向 `isolated/sorter-state`，未改产品代码；在可交互桌面会话经计划任务重跑解压版冒烟，49 项检查全部通过，`smoke.jsonl` 末行 `errors=[]`、`exit_code=0`，排序落盘 1 项并撤销恢复原件（SHA-256 一致）。通过日志归档在 `phase4/smoke/attempt-2-passed/`。真实服务 `real_sorter_roundtrip` 独立通过作为旁证。
+解压版冒烟夹具源头已落入仓库 `scripts/gpui-preview-smoke.py`，保留上一单 `MEDIATOOLS_SORTER_STATE` 末段必须为 `sorter-state` 的修正；因外部工具已移出包，不再剥离 `PATH`，ffmpeg/ffprobe 检查改为运行机器外部 WinGet 8.1.1 工具，工具就绪检查改名为 `external tools ready`（仍保持 49 项检查）。在可交互桌面会话经计划任务对解压新包（同一 ZIP SHA-256）重跑：49 项检查全部通过，`smoke.jsonl` 末行 `errors=[]`、`exit_code=0`，排序落盘 1 项并撤销恢复原件（SHA-256 一致）；日志归档在 `phase4/smoke/slim-repack-20261231/`。初版 443MB 包的冒烟历史与修正过程保留在 `phase4/smoke/attempt-1-fixture-location/`、`phase4/smoke/attempt-2-passed/` 及 `phase4/packaging/`；真实服务 `real_sorter_roundtrip` 此前独立通过作为旁证。
 
 ## 遗留与未验
 
@@ -50,4 +48,4 @@
 
 ## 最终状态
 
-代码构建、CI、预览包打包和 621 项干净目录解包哈希验证通过。阶段 3 W1/W3/W4 修复和 Rotate 真实服务回归通过。解压版冒烟补验 49/49 通过，包内排序落盘与撤销链路已实测；物理屏、主观音画和真实提权事项按真机清单交主人后续在办公室验。
+代码构建、CI（含外部工具解析契约修复后的 `cargo xtask ci` 全部通过）、瘦身预览包打包和 602 项干净目录解包哈希验证通过。预览包由 443.5MB 降至 156.0MB，包内只剩主程序、应用自有进程/组件与 `parse-video.exe`，外部工具按现行 WinUI 口径解析。阶段 3 W1/W3/W4 修复和 Rotate 真实服务回归通过；新包解压版冒烟 49/49 通过，排序落盘与撤销链路已实测；物理屏、主观音画和真实提权事项按真机清单交主人后续在办公室验。
