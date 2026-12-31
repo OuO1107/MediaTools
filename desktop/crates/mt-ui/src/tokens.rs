@@ -341,6 +341,8 @@ pub struct KeycapColors {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AccentColors {
     pub base: Hsla,
+    /// 用于深/浅背景上的可读强调文字与图标色（对应 WinUI `SystemAccentColorLight3` / `Dark2`）。
+    pub text: Hsla,
     pub subtle: Hsla,
     pub border: Hsla,
     pub hover: Hsla,
@@ -382,11 +384,24 @@ impl Tokens {
         } else {
             white
         };
+        let lum = relative_luminance(base);
+        let text = if dark {
+            if lum < 0.25 {
+                mix_srgb(base, white, 0.58)
+            } else {
+                base
+            }
+        } else if lum > 0.45 {
+            mix_srgb(base, black, 0.38)
+        } else {
+            base
+        };
         let keycap_accent_top = mix_srgb(base, white, 0.16);
         let keycap_accent_side = mix_srgb(base, black, 0.50);
         (
             AccentColors {
                 base,
+                text,
                 subtle: base.opacity(0.08),
                 border: base.opacity(0.45),
                 hover,
@@ -652,6 +667,7 @@ impl Tokens {
     pub fn high_contrast(sys: SystemColors) -> Self {
         let accent = AccentColors {
             base: sys.highlight,
+            text: sys.highlight,
             subtle: sys.highlight.opacity(0.08),
             border: sys.highlight.opacity(0.45),
             hover: sys.highlight,
@@ -896,6 +912,27 @@ mod tests {
         let t_yellow = Tokens::light(light_yellow);
         assert_eq!(t_blue.text.on_accent, argb(0xFFFF_FFFF));
         assert_eq!(t_yellow.text.on_accent, argb(0xFF00_0000));
+    }
+
+    #[test]
+    fn accent_text_lifts_dark_system_accent_and_darkens_bright_light_accent() {
+        // 办公室主机 Windows 10 深灰系统强调色（#4C4A48）在深色模式下必须提亮可读
+        let storm_gray = rgb_hex(0x4C4A48);
+        let dark_storm = Tokens::dark(storm_gray);
+        assert!(
+            relative_luminance(dark_storm.accent.text) > 0.25,
+            "深色模式下深灰系统强调色文字必须提亮，实际 lum={}",
+            relative_luminance(dark_storm.accent.text)
+        );
+
+        // 浅色模式下亮琥珀黄（#EAB308）作为前景文字必须压暗可读
+        let bright_amber = rgb_hex(0xEAB308);
+        let light_amber = Tokens::light(bright_amber);
+        assert!(
+            relative_luminance(light_amber.accent.text) < 0.35,
+            "浅色模式下亮黄强调文字必须压暗，实际 lum={}",
+            relative_luminance(light_amber.accent.text)
+        );
     }
 
     #[test]

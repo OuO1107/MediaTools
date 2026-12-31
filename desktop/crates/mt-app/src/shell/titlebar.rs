@@ -132,7 +132,7 @@ pub fn render_titlebar(props: TitleBarProps, window: &Window, cx: &App) -> impl 
             let id: SharedString = format!("Dock-{}", page.automation_id()).into();
 
             let fg = if is_active {
-                tokens.accent.base
+                tokens.accent.text
             } else {
                 tokens.text.tertiary
             };
@@ -187,7 +187,7 @@ pub fn render_titlebar(props: TitleBarProps, window: &Window, cx: &App) -> impl 
                             .line_height(px(32.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(if is_active {
-                                tokens.accent.base
+                                tokens.accent.text
                             } else {
                                 tokens.text.primary
                             })
@@ -234,7 +234,7 @@ pub fn render_titlebar(props: TitleBarProps, window: &Window, cx: &App) -> impl 
             .active(move |s| s.bg(tokens.topbar.capsule_pressed))
             .on_click(move |_, window, cx| handler(window, cx))
             .child(icon.element(16.0).text_color(if active {
-                tokens.accent.base
+                tokens.accent.text
             } else {
                 tokens.text.secondary
             }))

@@ -1,0 +1,170 @@
+{
+  "desktop": "MTPhase2Desk_37612",
+  "captures": [
+    {
+      "file": "gallery-23-light-bottom.png",
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase2\\gallery-23-light-bottom.png",
+        "width": 1792,
+        "height": 1346,
+        "dpi": 144,
+        "print_window_ok": true,
+        "sample_non_black": 2004
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "gallery-23-dark-bottom.png",
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase2\\gallery-23-dark-bottom.png",
+        "width": 1792,
+        "height": 1346,
+        "dpi": 144,
+        "print_window_ok": true,
+        "sample_non_black": 1938
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "format-convert-light.png",
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase2\\format-convert-light.png",
+        "width": 1882,
+        "height": 1301,
+        "dpi": 144,
+        "print_window_ok": true,
+        "sample_non_black": 2347
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "format-convert-dark.png",
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase2\\format-convert-dark.png",
+        "width": 1882,
+        "height": 1301,
+        "dpi": 144,
+        "print_window_ok": true,
+        "sample_non_black": 2347
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "format-convert-narrow.png",
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase2\\format-convert-narrow.png",
+        "width": 1102,
+        "height": 1301,
+        "dpi": 144,
+        "print_window_ok": true,
+        "sample_non_black": 1365
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "settings-light.png",
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase2\\settings-light.png",
+        "width": 1882,
+        "height": 1301,
+        "dpi": 144,
+        "print_window_ok": true,
+        "sample_non_black": 2347
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "settings-dark.png",
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase2\\settings-dark.png",
+        "width": 1882,
+        "height": 1301,
+        "dpi": 144,
+        "print_window_ok": true,
+        "sample_non_black": 2347
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "settings-narrow.png",
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase2\\settings-narrow.png",
+        "width": 1162,
+        "height": 1301,
+        "dpi": 144,
+        "print_window_ok": true,
+        "sample_non_black": 1439
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "photo-layout-empty-light.png",
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase2\\photo-layout-empty-light.png",
+        "width": 1882,
+        "height": 1301,
+        "dpi": 144,
+        "print_window_ok": true,
+        "sample_non_black": 2347
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "photo-layout-populated-light.png",
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase2\\photo-layout-populated-light.png",
+        "width": 1882,
+        "height": 1301,
+        "dpi": 144,
+        "print_window_ok": true,
+        "sample_non_black": 2346
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    },
+    {
+      "file": "photo-layout-populated-dark.png",
+      "capture": {
+        "path": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\docs\\gpui-frontend-20261231\\phase2\\photo-layout-populated-dark.png",
+        "width": 1882,
+        "height": 1301,
+        "dpi": 144,
+        "print_window_ok": true,
+        "sample_non_black": 2346
+      },
+      "close": {
+        "clean_close": true,
+        "exit_code": 0
+      }
+    }
+  ]
+}

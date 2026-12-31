@@ -50,6 +50,7 @@ pub struct PhotoLayoutPage {
 
     pub viewport: CanvasViewport,
     pub last_stage_bounds: Bounds<Pixels>,
+    pub needs_initial_fit: bool,
     pub space_held: bool,
     pub drag_reorder: Option<DragReorderState>,
     pub editing_crop_index: Option<usize>,
@@ -117,6 +118,7 @@ impl PhotoLayoutPage {
             state_files: None,
             viewport: CanvasViewport::default(),
             last_stage_bounds: Bounds::default(),
+            needs_initial_fit: false,
             space_held: false,
             drag_reorder: None,
             editing_crop_index: None,
@@ -188,7 +190,9 @@ impl PhotoLayoutPage {
                 page.export_settings = snap.export_settings;
                 page.state_files = Some(snap.paths);
                 page.sync_inputs(window, cx);
-                page.recompute_layout_and_hints(false, window, cx);
+                let has_active = !page.active_photos().is_empty();
+                page.needs_initial_fit = has_active;
+                page.recompute_layout_and_hints(has_active, window, cx);
                 page.schedule_preview_decoding(window, cx);
                 cx.notify();
             });
@@ -521,10 +525,16 @@ impl PhotoLayoutPage {
                 f32::from(self.last_stage_bounds.size.height),
             )
         };
+        if w <= 10.0 || h <= 10.0 {
+            self.needs_initial_fit = !self.active_photos().is_empty();
+            cx.notify();
+            return;
+        }
+        self.needs_initial_fit = false;
         if self.canvas_bounds.width > 1.0 && self.canvas_bounds.height > 1.0 {
             self.viewport = self.viewport.fit_bounds(
-                w.max(320.0),
-                h.max(240.0),
+                w,
+                h,
                 self.canvas_bounds.width as f32,
                 self.canvas_bounds.height as f32,
                 32.0,
@@ -916,33 +926,29 @@ impl PhotoLayoutPage {
         }
         let active_count = active_paths.len();
         let task = cx.spawn_in(window, async move |this, cx| {
-            let decoded = cx
-                .background_executor()
-                .spawn(async move {
-                    let mut out = Vec::new();
-                    for path in missing {
-                        if let Some(img) =
-                            PhotoLayoutService::decode_preview_bgra(&path, active_count)
-                            && let Some(buf) =
-                                image::RgbaImage::from_raw(img.width, img.height, img.bgra)
-                        {
-                            out.push((
-                                path,
-                                Arc::new(RenderImage::new(vec![image::Frame::new(buf)])),
-                            ));
+            for path in missing {
+                let decode_path = path.clone();
+                let decoded = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let img =
+                            PhotoLayoutService::decode_preview_bgra(&decode_path, active_count)?;
+                        let buf = image::RgbaImage::from_raw(img.width, img.height, img.bgra)?;
+                        Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+                    })
+                    .await;
+                if let Some(render_img) = decoded {
+                    let keep = this.update_in(cx, |page, window, cx| {
+                        if let Some(old) = page.previews.insert(path, render_img) {
+                            let _ = window.drop_image(old);
                         }
-                    }
-                    out
-                })
-                .await;
-            let _ = this.update_in(cx, |page, window, cx| {
-                for (path, render_img) in decoded {
-                    if let Some(old) = page.previews.insert(path, render_img) {
-                        let _ = window.drop_image(old);
+                        cx.notify();
+                    });
+                    if keep.is_err() {
+                        break;
                     }
                 }
-                cx.notify();
-            });
+            }
         });
         self.decode_task = Some(task);
     }

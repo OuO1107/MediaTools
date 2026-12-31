@@ -43,6 +43,11 @@ resvg = { opt-level = 2 }
 gpui-fast = { opt-level = 2 }
 gpui-fast-windows = { opt-level = 2 }
 gpui-fast-d3d11 = { opt-level = 2 }
+image = { opt-level = 2 }
+zune-jpeg = { opt-level = 2 }
+png = { opt-level = 2 }
+fdeflate = { opt-level = 2 }
+image-webp = { opt-level = 2 }
 
 [profile.release]
 lto = "thin"

@@ -586,22 +586,29 @@ impl PhotoLayoutService {
         } else {
             img
         };
-        let rgba = resized.to_rgba8();
+        let mut rgba = resized.to_rgba8();
         let (w, h) = rgba.dimensions();
-        let mut bgra = Vec::with_capacity((w * h * 4) as usize);
-        for px in rgba.pixels() {
-            let [r, g, b, a] = px.0;
-            // GPUI RenderImage 需要预乘 BGRA
-            let af = a as u16;
-            let pr = ((r as u16 * af + 127) / 255) as u8;
-            let pg = ((g as u16 * af + 127) / 255) as u8;
-            let pb = ((b as u16 * af + 127) / 255) as u8;
-            bgra.extend_from_slice(&[pb, pg, pr, a]);
+        for pixel in rgba.as_mut().as_chunks_mut::<4>().0 {
+            let r = pixel[0];
+            let g = pixel[1];
+            let b = pixel[2];
+            let a = pixel[3];
+            // GPUI RenderImage 要求预乘 BGRA8；不透明像素免除乘除法
+            if a == 255 {
+                pixel[0] = b;
+                pixel[1] = g;
+                pixel[2] = r;
+            } else {
+                let af = a as u16;
+                pixel[0] = ((b as u16 * af + 127) / 255) as u8;
+                pixel[1] = ((g as u16 * af + 127) / 255) as u8;
+                pixel[2] = ((r as u16 * af + 127) / 255) as u8;
+            }
         }
         Some(DecodedPreview {
             width: w,
             height: h,
-            bgra,
+            bgra: rgba.into_raw(),
         })
     }
 

@@ -4400,12 +4400,16 @@ name = "mt-app"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "image",
  "mt-backend",
  "mt-contract",
+ "mt-platform",
+ "mt-services",
  "mt-ui",
  "serde",
  "serde_json",
  "smol",
+ "uuid",
 ]
 
 [[package]]

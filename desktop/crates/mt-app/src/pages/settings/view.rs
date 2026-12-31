@@ -103,7 +103,7 @@ impl SettingsPage {
                 this.set_theme_mode(mode, cx);
             }))
             .child(icon.element(16.0).text_color(if selected {
-                tokens.accent.base
+                tokens.accent.text
             } else {
                 tokens.text.secondary
             }))
@@ -1061,7 +1061,7 @@ impl Render for SettingsPage {
                             FontWeight::NORMAL
                         })
                         .text_color(if is_active {
-                            tokens.accent.base
+                            tokens.accent.text
                         } else {
                             tokens.text.secondary
                         })

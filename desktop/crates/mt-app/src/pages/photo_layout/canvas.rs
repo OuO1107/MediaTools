@@ -423,11 +423,23 @@ pub fn render_photo_canvas(
             "PhotoLayoutZoomFit",
         )
         .content(stage_content)
-        .on_bounds(
-            cx.listener(|this, bounds: &gpui_kit::Bounds<gpui_kit::Pixels>, _, _| {
+        .on_bounds(cx.listener(
+            |this, bounds: &gpui_kit::Bounds<gpui_kit::Pixels>, window, cx| {
                 this.last_stage_bounds = *bounds;
-            }),
-        )
+                let w = f32::from(bounds.size.width);
+                let h = f32::from(bounds.size.height);
+                if this.needs_initial_fit && w > 10.0 && h > 10.0 && this.canvas_bounds.width > 1.0
+                {
+                    this.needs_initial_fit = false;
+                    let ent = cx.entity().clone();
+                    window.defer(cx, move |_, cx| {
+                        ent.update(cx, |page, cx| {
+                            page.fit_canvas((w, h), cx);
+                        });
+                    });
+                }
+            },
+        ))
         .on_viewport_change(cx.listener(|this, next: &CanvasViewport, _, cx| {
             this.viewport = *next;
             cx.notify();

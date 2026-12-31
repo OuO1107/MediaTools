@@ -29,7 +29,7 @@ pub fn render_sidebar(
             tokens.text.secondary
         };
         let icon_color = if is_active {
-            tokens.accent.base
+            tokens.accent.text
         } else {
             tokens.text.secondary
         };

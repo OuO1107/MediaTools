@@ -43,7 +43,7 @@ impl RenderOnce for Badge {
             BadgeTone::Accent => (
                 tokens.accent.subtle,
                 tokens.accent.border,
-                tokens.accent.base,
+                tokens.accent.text,
             ),
             BadgeTone::Info => (
                 tokens.notice.info,

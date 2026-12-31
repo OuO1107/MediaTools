@@ -199,6 +199,20 @@ fn real_photo_layout_service_probes_computes_and_exports() {
         .expect("import_and_probe");
     assert_eq!(probed.len(), sample_paths.len());
 
+    // 验证真实 JPG 解码为预乘 BGRA 预览位图有效且非空
+    let preview = PhotoLayoutService::decode_preview_bgra(&sample_paths[0], sample_paths.len())
+        .expect("decode_preview_bgra 应成功解码真实 JPG");
+    assert!(preview.width > 0 && preview.width <= 1600);
+    assert!(preview.height > 0 && preview.height <= 1600);
+    assert_eq!(
+        preview.bgra.len(),
+        (preview.width * preview.height * 4) as usize
+    );
+    assert!(
+        preview.bgra.iter().any(|&b| b != 0 && b != 255),
+        "解码预览位图应包含有效彩色像素"
+    );
+
     let (mut landscape, mut portrait) = split_by_orientation(probed);
     let layout = LayoutModeState {
         mode: LayoutMode::Grid.as_i32(),

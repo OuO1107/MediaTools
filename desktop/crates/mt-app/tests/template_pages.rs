@@ -535,11 +535,22 @@ async fn photo_layout_covers_mixed_import_modes_reorder_undo_and_export_outcomes
     .unwrap();
     cx.run_until_parked();
 
-    // 2. 四模式切换 + 重排 + 撤销/重做
+    // 2. 四模式切换 + 重排 + 撤销/重做（校验首次适应缩放与预览解码到位）
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("PhotoLayoutModeGrid", cx);
-        assert_eq!(page.read(cx).active_mode(), LayoutMode::Grid);
+        window.render_frame(cx);
+        let p = page.read(cx);
+        assert_eq!(p.active_mode(), LayoutMode::Grid);
+        assert!(
+            !p.previews.is_empty(),
+            "导入照片后应解码出预览位图（RenderImage）"
+        );
+        assert!(
+            p.viewport.zoom < 1.0,
+            "大画布首次排版后应自动适应视口，实际 zoom={}",
+            p.viewport.zoom
+        );
 
         let first_before = page.read(cx).landscape[0].source_path.clone();
         page.update(cx, |p, cx| p.reorder_photo(0, 2, window, cx));
