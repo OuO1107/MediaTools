@@ -11,7 +11,7 @@
 1. 11 页已注册到主工作树，页面实体与导航覆盖由 shell 集成测试核验。PlaceholderPage 已从主程序移除。
 2. 阶段 3a 系统与硬页包括分离 LUT、收卡台、素材整理、老板键。系统层包括单实例、托盘菜单、启动隐藏、关闭到托盘和优雅退出。
 3. 阶段 3b 批量页包括概览首页、媒体解析、批量水印、时间线转换。设置页账号管理已接通 ParserAccountModal。
-4. 三份子单 sorter 2a154b5、ingest 4196c81、batch 2c01d1f 已合入。托盘生命周期与首次页面进入修复在 4732774。导航重入修复和账号弹窗集成回归在 1f2b003。
+4. 三份子单实际合入提交为 sorter 603e856、ingest 922a643、batch a21bbf0。托盘生命周期与首次页面进入修复在 4732774。导航重入修复和账号弹窗集成回归在 1f2b003。
 5. 停点后遗留的 8 个在途文件已由 OuO1107 收口提交为 7321546，涉及排序撤销文件身份检查、精确旋转恢复、测试后端契约和真实 DLL 测试。
 
 ## 页面状态
@@ -30,7 +30,7 @@
 | SettingsPage | 2 + 3b 接线 | 完成 | template_pages 5 项通过，账号弹窗开关集成覆盖在内 |
 | PhotoLayoutPage | 2 | 完成 | 导入、画布、撤销导出及键盘焦点回归通过 |
 
-阶段 3 八页浅深色共 17 张截图已由王姐接手基线确认检查。当前工作树没有 phase3/ 目录或截图文件，因此本报告无法附本地图片路径。阶段 1/2 截图也采用既有报告中的外部检查记录。
+阶段 3 八页浅深色共 17 张截图的原始文件与 isolated-verify.json（采集时间 2026-12-31 15:57）已从 desktop/target/p3-review 原样归档到 phase3/，文件列表和机器记录随包保存，归档文件 SHA-256 与来源逐一相同。阶段 1/2 截图也采用既有报告中的外部检查记录。
 
 ## CI 结果
 
@@ -91,7 +91,7 @@ MT_BACKEND_DLL='D:/muse/MediaTools-gpui-skeleton/backend/rust_lut_backend.dll' M
 
 原始输出摘要为 D3D11-GPU 1600×900，seq 1..121，收到 120 帧，位置 0..2000 ms，播放耗时 2.019 秒。暂停后定位到 5000 ms，停止状态成立，1 passed、0 failed。
 
-接手基线登记的 winui-coexist 隔离启动已通过。该项不是本轮重新运行，当前仓库没有对应原始日志路径。
+winui-coexist 隔离启动控制器原始日志（采集时间 2026-12-31 16:14）已从 desktop/target/results/winui-coexist-e009ac0606 归档到 phase3/winui-coexist/。controller.jsonl 为 881 字节，app.log 为 0 字节，归档 SHA-256 与来源相同。本轮未重新运行该测试。
 
 ## 遗留与未验
 
@@ -103,7 +103,7 @@ MT_BACKEND_DLL='D:/muse/MediaTools-gpui-skeleton/backend/rust_lut_backend.dll' M
 
 - Win11 Snap Layout 悬停层和 Narrator/NVDA 实机朗读未验证，当前测试机为 Windows 10 Pro 19045。
 - 主屏物理音画同步、主观播放观感和 BossKeyAgent.exe 的真实提权守护流程未在本轮启动验证。页面自动化、调用链复核及 D3D11 帧链路测试已通过。
-- 8 页 17 张截图按王姐接手基线已检查，但截图文件没有落入当前工作树。winui-coexist 同样只有接手基线结论，没有本仓原始日志。
+- 8 页 17 张截图与 winui-coexist 控制器原始日志现已归档到 docs/gpui-frontend-20261231/phase3/，来源在当时均位于 desktop/target 忽略目录。
 - 真实联网解析账号登录、工具下载和加密音乐样例还原属于阶段 4 预览包联调范围，本轮只验证本地 DPAPI 往返和离线业务路径。
 
 本轮自动化和可执行真实测试未发现新的代码级硬伤。上述未验项与证据路径交由王姐和 Neon 独立复核后确定是否影响阶段 3 放行。

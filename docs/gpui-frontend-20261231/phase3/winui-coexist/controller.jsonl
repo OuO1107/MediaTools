@@ -1,0 +1,6 @@
+{"t": 0.032, "event": "started", "pid": 66940, "exe": "F:\\muse\\orca-workspaces\\MediaTools-debug\\gpui-frontend\\desktop\\target\\debug\\mt-app.exe", "desktop": "GPUI_973f4e9015a24377a7f658f1629b0968", "args": ["--backend-dll", "D:/muse/MediaTools-gpui-skeleton/backend/rust_lut_backend.dll"], "pump": "", "monitors": 1, "desktop_px": [3840, 2160]}
+{"t": 0.188, "event": "open", "rect": [1583, 966, 2278, 1226], "title": "MediaTools", "dpi": 144, "visible": 1, "zoom": 0, "layout": "0x8040804"}
+{"t": 0.688, "event": "before-dismiss", "rect": [1583, 966, 2278, 1226], "title": "MediaTools", "dpi": 144, "visible": 1, "zoom": 0, "layout": "0x8040804"}
+{"t": 0.75, "event": "PrintWindow", "label": "winui-conflict", "ok": 1, "rows": 260, "ranges": [[0, 255], [0, 255], [0, 255]]}
+{"t": 0.782, "event": "class", "title": "#32770"}
+{"t": 0.797, "event": "exit", "code": "0x0"}

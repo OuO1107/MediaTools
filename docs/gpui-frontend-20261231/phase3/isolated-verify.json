@@ -1,0 +1,584 @@
+{
+  "windows": "10.0.19045",
+  "backend_sha256": "9e948f343cac3bd236f57cbc88eecad19ccd8212031e5cdf030693576530b964",
+  "captures": [
+    {
+      "file": "lut-light.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 61928,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 5.812,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "lut-dark.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 55396,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 5.765,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          254
+        ],
+        [
+          0,
+          255
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "lut-light-static.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 22064,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 4.469,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "ingest-light.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 67712,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 1.969,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "ingest-dark.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 7760,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 1.969,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          250
+        ],
+        [
+          0,
+          250
+        ],
+        [
+          0,
+          250
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "sorter-light.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 19736,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 1.922,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "sorter-dark.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 65120,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 1.922,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          250
+        ],
+        [
+          0,
+          250
+        ],
+        [
+          0,
+          250
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "bosskey-light.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 43088,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 1.922,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "bosskey-dark.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 21192,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 1.922,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "home-light.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 65600,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 1.906,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "home-dark.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 49544,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 1.922,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "assetparser-light.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 28456,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 2.187,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "assetparser-dark.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 63292,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 2.125,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          250
+        ],
+        [
+          0,
+          250
+        ],
+        [
+          0,
+          250
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "watermark-light.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 26616,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 1.953,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "watermark-dark.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 32500,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 1.969,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          250
+        ],
+        [
+          0,
+          250
+        ],
+        [
+          0,
+          250
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "timeline-light.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 39580,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 1.969,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    },
+    {
+      "file": "timeline-dark.png",
+      "desktop": "GPUI_0b503dc2c61d439b873c000d7ab098f1",
+      "pid": 55948,
+      "rect": [
+        979,
+        405,
+        2861,
+        1706
+      ],
+      "dpi": 144,
+      "time_s": 1.969,
+      "print_window_ok": true,
+      "rows": 1301,
+      "ranges": [
+        [
+          0,
+          251
+        ],
+        [
+          0,
+          250
+        ],
+        [
+          0,
+          250
+        ]
+      ],
+      "exit_code": 0,
+      "clean_close": true,
+      "backup_ok": true,
+      "unknown_kept": true,
+      "exe_sha256": "bf07ddd37e484009ae8e223361a051f255ff76db59f8d4b457219abf9fb9f8f8"
+    }
+  ]
+}
