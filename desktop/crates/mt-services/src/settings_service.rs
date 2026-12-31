@@ -122,6 +122,16 @@ pub fn default_settings_value() -> Value {
             "PreferredImageTarget": "",
             "PreferredEncryptedTarget": "restore"
         },
+        "Watermark": {
+            "ActivePresetId": "",
+            "Presets": [],
+            "UseCustomOutputDirectory": false,
+            "CustomOutputDirectory": "",
+            "OutputFormat": 0,
+            "JpegQuality": 95,
+            "KeepMetadata": true,
+            "OpenOutputAfterExport": true
+        },
         "AiAccess": {
             "Enabled": false
         }
@@ -159,6 +169,10 @@ impl SettingsDocument {
 
     pub fn raw(&self) -> &Value {
         &self.raw
+    }
+
+    pub fn raw_mut(&mut self) -> &mut Value {
+        &mut self.raw
     }
 
     fn get_str(&self, path: &[&str], fallback: &str) -> String {

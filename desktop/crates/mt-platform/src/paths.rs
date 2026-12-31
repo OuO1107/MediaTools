@@ -97,8 +97,122 @@ impl AppPaths {
         self.app_folder.join("asset-parser").join("thumbnails")
     }
 
+    pub fn parser_partials_dir(&self) -> PathBuf {
+        self.app_folder.join("asset-parser").join("partials")
+    }
+
     pub fn parser_auth_dpapi_file(&self) -> PathBuf {
-        self.config_dir().join("asset-parser").join("auth.dpapi")
+        self.parser_auth_candidates()
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| self.app_folder.join("asset-parser").join("auth.dpapi"))
+    }
+
+    pub fn parser_auth_candidates(&self) -> Vec<PathBuf> {
+        self.asset_parser_file_candidates("auth.dpapi")
+    }
+
+    pub fn parser_history_candidates(&self) -> Vec<PathBuf> {
+        self.asset_parser_file_candidates("history.json")
+    }
+
+    fn asset_parser_file_candidates(&self, filename: &str) -> Vec<PathBuf> {
+        if let Some(root) = &self.test_root {
+            return vec![
+                root.join("Roaming")
+                    .join("MediaTools")
+                    .join("asset-parser")
+                    .join(filename),
+            ];
+        }
+        let mut out = Vec::new();
+        let mut push_unique = |p: PathBuf| {
+            let s = p.to_string_lossy().to_ascii_lowercase();
+            if !out
+                .iter()
+                .any(|x: &PathBuf| x.to_string_lossy().to_ascii_lowercase() == s)
+            {
+                out.push(p);
+            }
+        };
+        if let Some(r) = dirs::config_dir() {
+            push_unique(r.join("MediaTools").join("asset-parser").join(filename));
+        }
+        if let Some(l) = dirs::data_local_dir() {
+            push_unique(l.join("MediaTools").join("asset-parser").join(filename));
+        }
+        push_unique(
+            std::env::temp_dir()
+                .join("MediaTools")
+                .join("asset-parser")
+                .join(filename),
+        );
+        push_unique(
+            self.base_directory
+                .join("data")
+                .join("asset-parser")
+                .join(filename),
+        );
+        out
+    }
+
+    pub fn watermarks_dir(&self) -> PathBuf {
+        if let Some(root) = &self.test_root {
+            return root.join("Local").join("MediaTools").join("Watermarks");
+        }
+        dirs::data_local_dir()
+            .map(|d| d.join("MediaTools").join("Watermarks"))
+            .unwrap_or_else(|| self.app_folder.join("Watermarks"))
+    }
+
+    pub fn cache_dir(&self) -> PathBuf {
+        self.app_folder.join("cache")
+    }
+
+    pub fn timeline_drafts_cache_file(&self) -> PathBuf {
+        self.cache_dir().join("timeline-drafts-cache.json")
+    }
+
+    pub fn lut_dir_cache_file(&self) -> PathBuf {
+        self.cache_dir().join("lut-directory-cache.json")
+    }
+
+    pub fn bosskey_dir(&self) -> PathBuf {
+        self.config_dir()
+    }
+
+    pub fn ingest_default_destination_root(&self) -> PathBuf {
+        if let Ok(env_root) = std::env::var("MEDIATOOLS_INGEST_DESTINATION_ROOT") {
+            let trimmed = env_root.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed);
+            }
+        }
+        if let Some(root) = &self.test_root {
+            return root.join("IngestOutput");
+        }
+        dirs::picture_dir()
+            .map(|d| d.join("素材工作台").join("收卡"))
+            .unwrap_or_else(|| self.app_folder.join("Ingest"))
+    }
+
+    pub fn default_jianying_draft_root(&self) -> Option<PathBuf> {
+        if self.test_root.is_some() {
+            return None;
+        }
+        dirs::data_local_dir().map(|d| {
+            d.join("JianyingPro")
+                .join("User Data")
+                .join("Projects")
+                .join("com.lveditor.draft")
+        })
+    }
+
+    pub fn downloads_dir(&self) -> PathBuf {
+        if let Some(root) = &self.test_root {
+            return root.join("Downloads");
+        }
+        dirs::download_dir().unwrap_or_else(|| self.app_folder.join("Downloads"))
     }
 
     pub fn mcp_state_file(&self) -> PathBuf {

@@ -465,3 +465,46 @@ impl Operation for SortStateTryNormalizeFolderName {
     type Request = SortStateTryNormalizeFolderNameRequest;
     type Response = SortStateTryNormalizeFolderNameResponse;
 }
+
+pub struct SettingsShellStartHidden;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsShellStartHiddenRequest {
+    pub start_minimized: bool,
+    pub tray_available: bool,
+    pub arguments: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsBoolResponse {
+    pub value: bool,
+}
+
+impl Operation for SettingsShellStartHidden {
+    const NAME: &'static str = names::SETTINGS_SHELL_STARTHIDDEN;
+    type Request = SettingsShellStartHiddenRequest;
+    type Response = SettingsBoolResponse;
+}
+
+pub struct SettingsToolResolveMpvPath;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsToolResolveMpvPathRequest {
+    pub settings_json: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsOptPathResponse {
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+impl Operation for SettingsToolResolveMpvPath {
+    const NAME: &'static str = names::SETTINGS_TOOL_RESOLVEMPVPATH;
+    type Request = SettingsToolResolveMpvPathRequest;
+    type Response = SettingsOptPathResponse;
+}

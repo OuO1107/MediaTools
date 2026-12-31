@@ -4451,6 +4451,7 @@ name = "mt-platform"
 version = "0.1.0"
 dependencies = [
  "dirs 6.0.0",
+ "sha2",
  "uuid",
  "windows 0.62.2",
  "winreg",

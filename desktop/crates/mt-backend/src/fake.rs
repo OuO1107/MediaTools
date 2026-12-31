@@ -1,11 +1,13 @@
 use crate::Backend;
-use crate::control::CallControl;
+use crate::control::{CallControl, CancelToken};
 use crate::error::BackendError;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
 type HandlerFn = Arc<dyn Fn(&Value) -> Result<Value, BackendError> + Send + Sync>;
+type FrameHandlerFn = Arc<dyn Fn(u64, &mut [u8]) -> Result<(), BackendError> + Send + Sync>;
 
 enum Scripted {
     Direct(HandlerFn),
@@ -19,11 +21,21 @@ enum Scripted {
 pub struct FakeBackend {
     handlers: Mutex<HashMap<String, Scripted>>,
     recorded: Mutex<Vec<(String, Value)>>,
+    frame_handler: Mutex<Option<FrameHandlerFn>>,
 }
 
 impl FakeBackend {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn on_frame<F>(&self, handler: F)
+    where
+        F: Fn(u64, &mut [u8]) -> Result<(), BackendError> + Send + Sync + 'static,
+    {
+        if let Ok(mut g) = self.frame_handler.lock() {
+            *g = Some(Arc::new(handler));
+        }
     }
 
     pub fn on<F>(&self, op: impl Into<String>, handler: F)
@@ -111,6 +123,49 @@ impl Backend for FakeBackend {
                 partial: None,
             }),
         }
+    }
+
+    fn copy_session_frame(&self, session: NonZeroU64, rgba: &mut [u8]) -> Result<(), BackendError> {
+        let handler = self.frame_handler.lock().ok().and_then(|g| g.clone());
+        if let Some(f) = handler {
+            f(session.get(), rgba)
+        } else {
+            // 默认填充中性灰不透明测试像素
+            for chunk in rgba.as_chunks_mut::<4>().0 {
+                chunk[0] = 128;
+                chunk[1] = 128;
+                chunk[2] = 128;
+                chunk[3] = 255;
+            }
+            Ok(())
+        }
+    }
+
+    fn render_lut_rgba_cpu(
+        &self,
+        pixels: &mut [u8],
+        _values_rgb_f32: &[f32],
+        _size: u32,
+        _domain: [f32; 6],
+        _strength: f32,
+        flags: u32,
+        cancel: &CancelToken,
+    ) -> Result<(), BackendError> {
+        if cancel.status() != 0 {
+            return Err(BackendError::Cancelled { partial: None });
+        }
+        if (flags & 1) != 0 {
+            for px in pixels.as_chunks_mut::<4>().0 {
+                let r = px[0];
+                let g = px[1];
+                let b = px[2];
+                let a = px[3] as u16;
+                px[0] = ((b as u16 * a + 127) / 255) as u8;
+                px[1] = ((g as u16 * a + 127) / 255) as u8;
+                px[2] = ((r as u16 * a + 127) / 255) as u8;
+            }
+        }
+        Ok(())
     }
 }
 

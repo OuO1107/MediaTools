@@ -200,3 +200,31 @@ impl Operation for UpdatesCheckDecide {
     type Request = UpdatesCheckDecideRequest;
     type Response = UpdatesCheckDecideResponse;
 }
+
+pub struct UpdatesScheduleHint;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatesScheduleHintRequest {
+    pub state: String,
+    pub has_release: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatesScheduleHintResponse {
+    #[serde(default)]
+    pub show: bool,
+    #[serde(default)]
+    pub keep_previous: bool,
+    #[serde(default)]
+    pub text: String,
+}
+
+impl Operation for UpdatesScheduleHint {
+    const NAME: &'static str = names::UPDATES_SCHEDULE_HINT;
+    type Request = UpdatesScheduleHintRequest;
+    type Response = UpdatesScheduleHintResponse;
+}

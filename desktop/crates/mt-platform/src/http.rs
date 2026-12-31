@@ -25,6 +25,39 @@ pub trait HttpClient: Send + Sync {
         on_progress: HttpProgressFn<'_>,
         is_cancelled: HttpCancelFn<'_>,
     ) -> Result<u64, String>;
+
+    fn get_bytes_with_headers(
+        &self,
+        url: &str,
+        _headers: &[(&str, &str)],
+        max_bytes: usize,
+    ) -> Result<HttpResponse, String> {
+        self.get_bytes(url, max_bytes)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        _json_body: &str,
+        _headers: &[(&str, &str)],
+        max_bytes: usize,
+    ) -> Result<HttpResponse, String> {
+        self.get_bytes(url, max_bytes)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn download_to_file_with_headers(
+        &self,
+        url: &str,
+        dest: &Path,
+        _headers: &[(&str, &str)],
+        range: Option<(u64, u64)>,
+        max_bytes: u64,
+        on_progress: HttpProgressFn<'_>,
+        is_cancelled: HttpCancelFn<'_>,
+    ) -> Result<u64, String> {
+        self.download_to_file(url, dest, range, max_bytes, on_progress, is_cancelled)
+    }
 }
 
 #[derive(Default)]
@@ -167,6 +200,8 @@ impl WinHttpClient {
     fn send_request(
         method: &str,
         url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
         range: Option<(u64, u64)>,
         mut on_chunk: impl FnMut(&[u8]) -> Result<(), String>,
     ) -> Result<(u16, Option<u64>), String> {
@@ -226,6 +261,10 @@ impl WinHttpClient {
                 return Err(format!("创建 HTTP 请求失败：{url}"));
             }
 
+            for (k, v) in headers {
+                let hdr: Vec<u16> = format!("{k}: {v}\r\n").encode_utf16().collect();
+                let _ = WinHttpAddRequestHeaders(request.0, &hdr, WINHTTP_ADDREQ_FLAG_ADD);
+            }
             if let Some((start, end)) = range {
                 let hdr: Vec<u16> = format!("Range: bytes={start}-{end}\r\n")
                     .encode_utf16()
@@ -233,7 +272,11 @@ impl WinHttpClient {
                 let _ = WinHttpAddRequestHeaders(request.0, &hdr, WINHTTP_ADDREQ_FLAG_ADD);
             }
 
-            WinHttpSendRequest(request.0, None, None, 0, 0, 0)
+            let (opt_ptr, opt_len) = match body {
+                Some(b) if !b.is_empty() => (Some(b.as_ptr().cast()), b.len() as u32),
+                _ => (None, 0),
+            };
+            WinHttpSendRequest(request.0, None, opt_ptr, opt_len, opt_len, 0)
                 .map_err(|e| format!("发送请求失败：{e}"))?;
             WinHttpReceiveResponse(request.0, std::ptr::null_mut())
                 .map_err(|e| format!("接收响应失败：{e}"))?;
@@ -300,14 +343,55 @@ impl WinHttpClient {
 #[cfg(windows)]
 impl HttpClient for WinHttpClient {
     fn get_bytes(&self, url: &str, max_bytes: usize) -> Result<HttpResponse, String> {
+        self.get_bytes_with_headers(url, &[], max_bytes)
+    }
+
+    fn get_bytes_with_headers(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        max_bytes: usize,
+    ) -> Result<HttpResponse, String> {
         let mut body = Vec::new();
-        let (status, content_length) = Self::send_request("GET", url, None, |chunk| {
-            if body.len() + chunk.len() > max_bytes {
-                return Err(format!("响应体超过上限 {max_bytes} 字节"));
-            }
-            body.extend_from_slice(chunk);
-            Ok(())
-        })?;
+        let (status, content_length) =
+            Self::send_request("GET", url, headers, None, None, |chunk| {
+                if body.len() + chunk.len() > max_bytes {
+                    return Err(format!("响应体超过上限 {max_bytes} 字节"));
+                }
+                body.extend_from_slice(chunk);
+                Ok(())
+            })?;
+        Ok(HttpResponse {
+            status,
+            content_length,
+            body,
+        })
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        json_body: &str,
+        headers: &[(&str, &str)],
+        max_bytes: usize,
+    ) -> Result<HttpResponse, String> {
+        let mut all_headers = vec![("Content-Type", "application/json; charset=utf-8")];
+        all_headers.extend_from_slice(headers);
+        let mut body = Vec::new();
+        let (status, content_length) = Self::send_request(
+            "POST",
+            url,
+            &all_headers,
+            Some(json_body.as_bytes()),
+            None,
+            |chunk| {
+                if body.len() + chunk.len() > max_bytes {
+                    return Err(format!("响应体超过上限 {max_bytes} 字节"));
+                }
+                body.extend_from_slice(chunk);
+                Ok(())
+            },
+        )?;
         Ok(HttpResponse {
             status,
             content_length,
@@ -316,7 +400,8 @@ impl HttpClient for WinHttpClient {
     }
 
     fn head(&self, url: &str) -> Result<HttpResponse, String> {
-        let (status, content_length) = Self::send_request("HEAD", url, None, |_| Ok(()))?;
+        let (status, content_length) =
+            Self::send_request("HEAD", url, &[], None, None, |_| Ok(()))?;
         Ok(HttpResponse {
             status,
             content_length,
@@ -333,6 +418,27 @@ impl HttpClient for WinHttpClient {
         on_progress: HttpProgressFn<'_>,
         is_cancelled: HttpCancelFn<'_>,
     ) -> Result<u64, String> {
+        self.download_to_file_with_headers(
+            url,
+            dest,
+            &[],
+            range,
+            max_bytes,
+            on_progress,
+            is_cancelled,
+        )
+    }
+
+    fn download_to_file_with_headers(
+        &self,
+        url: &str,
+        dest: &Path,
+        headers: &[(&str, &str)],
+        range: Option<(u64, u64)>,
+        max_bytes: u64,
+        on_progress: HttpProgressFn<'_>,
+        is_cancelled: HttpCancelFn<'_>,
+    ) -> Result<u64, String> {
         use std::io::Write;
 
         if let Some(parent) = dest.parent() {
@@ -343,19 +449,20 @@ impl HttpClient for WinHttpClient {
         let mut written: u64 = 0;
         let expected_range = range.map(|(s, e)| e.saturating_sub(s) + 1);
 
-        let (status, content_length) = Self::send_request("GET", url, range, |chunk| {
-            if is_cancelled() {
-                return Err("已取消下载".to_string());
-            }
-            written = written.saturating_add(chunk.len() as u64);
-            if written > max_bytes {
-                return Err(format!("下载大小超过上限 {max_bytes} 字节"));
-            }
-            file.write_all(chunk)
-                .map_err(|e| format!("写入下载文件失败：{e}"))?;
-            on_progress(written, expected_range);
-            Ok(())
-        })?;
+        let (status, content_length) =
+            Self::send_request("GET", url, headers, None, range, |chunk| {
+                if is_cancelled() {
+                    return Err("已取消下载".to_string());
+                }
+                written = written.saturating_add(chunk.len() as u64);
+                if written > max_bytes {
+                    return Err(format!("下载大小超过上限 {max_bytes} 字节"));
+                }
+                file.write_all(chunk)
+                    .map_err(|e| format!("写入下载文件失败：{e}"))?;
+                on_progress(written, expected_range);
+                Ok(())
+            })?;
 
         if !(200..300).contains(&status) {
             let _ = std::fs::remove_file(dest);

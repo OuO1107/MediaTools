@@ -7,8 +7,8 @@ use mt_contract::format::FormatMediaCategory;
 use mt_contract::photo_layout::{LayoutExportSettings, LayoutMode, LayoutModeState};
 use mt_platform::PlatformBundle;
 use mt_services::{
-    ExportOutcome, FormatConvertService, PhotoLayoutService, QueueRunEvent, QueueRunItemInput,
-    SettingsService, split_by_orientation,
+    ExportOutcome, FormatConvertService, LutPreviewParams, LutSplitService, PhotoLayoutService,
+    QueueRunEvent, QueueRunItemInput, SettingsService, split_by_orientation,
 };
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -262,4 +262,85 @@ fn real_photo_layout_service_probes_computes_and_exports() {
     }
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+#[ignore = "需真实 rust_lut_backend.dll、RTX GPU 与 D:\\muse\\perf-test-lib\\_perf\\warm-grade.cube"]
+fn real_lut_service_gpu_matches_cpu_and_computes_delta_scope() {
+    let cube = Path::new(r"D:\muse\perf-test-lib\_perf\warm-grade.cube");
+    assert!(cube.is_file(), "缺少测试 LUT {}", cube.display());
+
+    let backend = load_real_backend();
+    let svc = LutSplitService::new(backend);
+
+    let loaded = svc
+        .load_cube(cube.to_string_lossy().as_ref())
+        .expect("加载测试 .cube 失败");
+    assert!(loaded.size >= 17, "LUT 边长应 >= 17");
+    let mapped = svc
+        .map_lut(&loaded, &LutPreviewParams::default())
+        .expect("映射 3D LUT 失败");
+
+    // 构造 64×64 彩色测试帧，验证 GPU(D3D11) 主路与 CPU 对照路径像素一致性（最大单通道误差 <= 1 LSB）
+    let (w, h) = (64u32, 64u32);
+    let mut src_rgba = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let off = ((y * w + x) * 4) as usize;
+            src_rgba[off] = ((x * 4) & 255) as u8;
+            src_rgba[off + 1] = ((y * 4) & 255) as u8;
+            src_rgba[off + 2] = (((x + y) * 2) & 255) as u8;
+            src_rgba[off + 3] = 255;
+        }
+    }
+
+    let gpu_frame = svc
+        .render_frame(
+            &src_rgba,
+            w,
+            h,
+            Some(&mapped),
+            None,
+            true,
+            &CancelToken::new(),
+        )
+        .expect("GPU 主路渲染 LUT 失败");
+    assert!(
+        gpu_frame.backend_label.contains("GPU") || gpu_frame.backend_label.contains("D3D11"),
+        "预期命中 GPU 主路，实际：{} ({:?})",
+        gpu_frame.backend_label,
+        gpu_frame.fallback_reason
+    );
+    let gpu_out = gpu_frame.preview_bgra.expect("GPU 应产出成片 BGRA");
+
+    let cpu_frame = svc
+        .render_frame(
+            &src_rgba,
+            w,
+            h,
+            Some(&mapped),
+            None,
+            false,
+            &CancelToken::new(),
+        )
+        .expect("CPU 对照路径渲染 LUT 失败");
+    let cpu_out = cpu_frame.preview_bgra.expect("CPU 应产出成片 BGRA");
+
+    assert_eq!(gpu_out.len(), cpu_out.len());
+    let max_diff = gpu_out
+        .iter()
+        .zip(cpu_out.iter())
+        .map(|(&a, &b)| a.abs_diff(b))
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max_diff <= 1,
+        "GPU 与 CPU 3D LUT 单通道最大偏差超过 1 LSB：实际 {max_diff}"
+    );
+    let scope = gpu_frame.scope.expect("GPU 帧应附带 ΔY/ΔC 示波器统计");
+    assert!(!scope.summary.is_empty());
+    eprintln!(
+        "GPU-vs-CPU LUT parity ok: backend={} gpu_ms={:.2} cpu_ms={:.2} max_diff={max_diff} scope={}",
+        gpu_frame.backend_label, gpu_frame.elapsed_ms, cpu_frame.elapsed_ms, scope.summary
+    );
 }

@@ -16,11 +16,12 @@ use mt_ui::{
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// 页面导航附带参数（如从首页或格式转换页直达设置页外部工具区）。
+/// 页面导航附带参数（如从首页或格式转换页直达设置页外部工具区，或跨页带入路径/批量拖入文件）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NavParam {
     Section(SharedString),
     Path(SharedString),
+    Paths(Vec<std::path::PathBuf>),
 }
 
 /// 11 个正式页面枚举，键名与旧 `settings.json` 的 `Shell.LastPage` 保持一致。

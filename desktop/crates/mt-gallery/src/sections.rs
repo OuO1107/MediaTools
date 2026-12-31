@@ -5,10 +5,11 @@ use gpui_kit::{
 use mt_ui::{
     ACCENT_PRESETS, ActiveTokens as _, Badge, BadgeTone, Button, CanvasSurface, CanvasViewport,
     Card, Checkbox, ColorField, ConfirmSpec, DEFAULT_ACCENT_RGB, Disclosure, DropZone, EmptyState,
-    Icon, IconButton, IndexPath, InlineNotice, InputEvent, InputState, NoticeSeverity, NumberField,
-    PageScaffold, PathField, ProgressLine, QueueList, Scheme, ScrollableElement as _,
-    SearchableVec, Segmented, Select, SelectState, SettingRow, Slider, Switch, SystemColors,
-    TextField, Tokens, WidthClass, confirm, font_size, layout, rgb_hex, space,
+    Icon, IconButton, IndexPath, InlineNotice, InputEvent, InputState, MediaCompareMode,
+    MediaFitMode, MediaGrid, MediaGridCard, MediaStage, NoticeSeverity, NumberField, PageScaffold,
+    PathField, ProgressLine, QueueList, Scheme, ScrollableElement as _, SearchableVec, Segmented,
+    Select, SelectState, SettingRow, Slider, Switch, SystemColors, TextField, Tokens, WidthClass,
+    confirm, font_size, layout, rgb_hex, space,
 };
 use std::rc::Rc;
 
@@ -33,6 +34,9 @@ pub struct GalleryView {
     slider_val: f64,
     sample_path: SharedString,
     canvas_viewport: CanvasViewport,
+    stage_split: f32,
+    stage_mode: MediaCompareMode,
+    grid_selected: usize,
     ime_text: SharedString,
     _sub: gpui_kit::Subscription,
     _color_sub: gpui_kit::Subscription,
@@ -116,6 +120,9 @@ impl GalleryView {
             slider_val: 72.0,
             sample_path: "D:\\MediaTools\\Output\\2026\\Commercial_Shoot\\Exports".into(),
             canvas_viewport: CanvasViewport::default(),
+            stage_split: 0.5,
+            stage_mode: MediaCompareMode::Wipe,
+            grid_selected: 0,
             ime_text: "".into(),
             _sub: sub,
             _color_sub: color_sub,
@@ -715,6 +722,73 @@ impl Render for GalleryView {
                     ),
             );
 
+        let stage_split = self.stage_split;
+        let stage_mode = self.stage_mode;
+        let grid_selected = self.grid_selected;
+        let phase3_media_section = Card::new().child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(space::MD))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_size(px(font_size::CARD_TITLE))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("阶段 3 媒体组件（MediaStage · MediaGrid）"),
+                        )
+                        .child(Badge::new("MediaStage + MediaGrid", BadgeTone::Accent)),
+                )
+                .child(
+                    div().h(px(160.0)).w_full().child(
+                        MediaStage::new("GalleryMediaStage")
+                            .compare_mode(stage_mode)
+                            .fit_mode(MediaFitMode::Fit)
+                            .split_ratio(stage_split)
+                            .labels("原片", "分离 LUT")
+                            .empty_placeholder(EmptyState::new(
+                                Icon::Lut,
+                                "媒体对比舞台（MediaStage）",
+                                "支持滑动分屏、并排对照、仅原图/结果、按住看原图与拖入媒体",
+                            ))
+                            .on_split_change(cx.listener(|this, r: &f32, _, cx| {
+                                this.stage_split = *r;
+                                cx.notify();
+                            })),
+                    ),
+                )
+                .child(
+                    MediaGrid::new("GalleryMediaGrid")
+                        .child(
+                            MediaGridCard::new("GalleryMediaCard0", "片段 01 · 4K60 横屏")
+                                .subtitle("3840×2160 · 12.4s")
+                                .selected(grid_selected == 0)
+                                .top_left_badge(Badge::new("视频", BadgeTone::Accent))
+                                .placeholder(Icon::Film.element(22.0))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.grid_selected = 0;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            MediaGridCard::new("GalleryMediaCard1", "样片 02 · 竖屏封面")
+                                .subtitle("2160×3840 · PNG")
+                                .selected(grid_selected == 1)
+                                .top_left_badge(Badge::new("图片", BadgeTone::Success))
+                                .placeholder(Icon::Image.element(22.0))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.grid_selected = 1;
+                                    cx.notify();
+                                })),
+                        ),
+                ),
+        );
+
         div()
             .size_full()
             .bg(tokens.surface.window)
@@ -724,7 +798,7 @@ impl Render for GalleryView {
             .child(
                 PageScaffold::new("MediaTools 组件画廊（mt-gallery）")
                     .subtitle(format!(
-                        "23 组组件（阶段 1 基础 + 阶段 2 样板扩展）· {width_label}"
+                        "25 组组件（阶段 1 基础 + 阶段 2 样板 + 阶段 3 媒体舞台/网格）· {width_label}"
                     ))
                     .badge(Badge::new("v1.2.0 · gpui-fast", BadgeTone::Accent))
                     .insets(layout::FORMAT_CONVERT_INSETS)
@@ -740,6 +814,7 @@ impl Render for GalleryView {
                             .child(feedback_section)
                             .child(phase2_inputs_section)
                             .child(phase2_media_section)
+                            .child(phase3_media_section)
                     }),
             )
     }

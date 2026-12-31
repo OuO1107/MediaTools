@@ -1,22 +1,37 @@
 #![allow(unsafe_code)]
 
 pub mod appearance;
+pub mod d3d11_lut;
 pub mod dialogs;
 pub mod dpapi;
+pub mod drives;
 pub mod fonts;
 pub mod http;
 pub mod paths;
+pub mod pipes;
 pub mod shell_ops;
 pub mod startup;
+pub mod tray;
 
 pub use appearance::{FakeSystemAppearance, PlatformHighContrast, SystemAppearance};
+pub use d3d11_lut::D3D11LutRenderer;
 pub use dialogs::{FakeFileDialogs, FileDialogProvider, FileFilter};
 pub use dpapi::{DpapiStore, FakeDpapiStore};
+pub use drives::{DriveProvider, FakeDriveProvider, RemovableDriveInfo};
 pub use fonts::{FakeFontCatalog, FontCatalogProvider, UiFontOption};
 pub use http::{FakeHttpClient, HttpClient, HttpResponse};
 pub use paths::AppPaths;
+pub use pipes::{
+    LocalWindowInfo, NamedPipeServer, current_process_start_ticks_utc, enumerate_top_level_windows,
+    find_other_mediatools_winui_pids, foreground_window_info, launch_elevated_uac,
+};
 pub use shell_ops::{FakeShellOps, ShellOps};
 pub use startup::{FakeStartupManager, StartupManager};
+pub use tray::{
+    SingleInstanceGuard, SingleInstanceStatus, TrayCommand, TrayController,
+    exit_for_install_event_name, hide_window_to_tray, show_window_from_tray,
+    stable_tray_guid_bytes,
+};
 
 #[cfg(windows)]
 pub use appearance::Win32SystemAppearance;
@@ -24,6 +39,8 @@ pub use appearance::Win32SystemAppearance;
 pub use dialogs::Win32FileDialogs;
 #[cfg(windows)]
 pub use dpapi::Win32DpapiStore;
+#[cfg(windows)]
+pub use drives::Win32DriveProvider;
 #[cfg(windows)]
 pub use fonts::Win32FontCatalog;
 #[cfg(windows)]
@@ -46,6 +63,7 @@ pub struct PlatformBundle {
     pub startup: Arc<dyn StartupManager>,
     pub dpapi: Arc<dyn DpapiStore>,
     pub http: Arc<dyn HttpClient>,
+    pub drives: Arc<dyn DriveProvider>,
 }
 
 impl PlatformBundle {
@@ -60,6 +78,7 @@ impl PlatformBundle {
             startup: Arc::new(Win32StartupManager),
             dpapi: Arc::new(Win32DpapiStore),
             http: Arc::new(WinHttpClient),
+            drives: Arc::new(Win32DriveProvider),
         }
     }
 
@@ -73,6 +92,7 @@ impl PlatformBundle {
             startup: Arc::new(FakeStartupManager::default()),
             dpapi: Arc::new(FakeDpapiStore),
             http: Arc::new(FakeHttpClient::default()),
+            drives: Arc::new(FakeDriveProvider::default()),
         }
     }
 }
@@ -98,11 +118,15 @@ mod tests {
             .unprotect(&encrypted, b"MediaTools.Test")
             .expect("fake unprotect");
         assert_eq!(plain, b"secret-cookie");
+
+        let ev = exit_for_install_event_name(std::path::Path::new(r"C:\MediaTools\"));
+        assert!(ev.starts_with("Local\\MediaTools.ExitForInstall."));
+        assert_eq!(ev.len(), "Local\\MediaTools.ExitForInstall.".len() + 32);
     }
 
     #[cfg(windows)]
     #[test]
-    fn win32_appearance_fonts_and_dpapi_work_on_real_host() {
+    fn win32_appearance_fonts_dpapi_and_d3d11_lut_work_on_real_host() {
         let appearance = Win32SystemAppearance;
         let _accent = appearance.accent();
         let _light = appearance.apps_use_light_theme();
@@ -121,5 +145,10 @@ mod tests {
             .unprotect(&cipher, b"MediaTools.AssetParser.Auth.v1")
             .expect("Win32 CryptUnprotectData");
         assert_eq!(roundtrip, b"mediatools-dpapi-check");
+
+        // 在真机硬件 GPU（RTX 3060）上构造 D3D11 Compute Shader LUT 渲染器并执行构造期自检
+        let gpu = D3D11LutRenderer::new().expect("真实硬件 D3D11 LUT 初始化与自检应成功");
+        assert!(!gpu.adapter_name().is_empty());
+        assert!(gpu.feature_level() >= 0xb000);
     }
 }

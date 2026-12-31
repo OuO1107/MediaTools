@@ -6,7 +6,9 @@ use gpui_kit::{App, Global, WeakEntity, Window};
 use mt_backend::{Backend, FakeBackend, NativeBackend, find_dll_path};
 use mt_platform::{PlatformBundle, PlatformHighContrast};
 use mt_services::{
-    FormatConvertService, PhotoLayoutService, SettingsDocument, SettingsService, ToolsService,
+    AssetParserService, BossKeyService, FormatConvertService, HomeService, IngestService,
+    LutSplitService, PhotoLayoutService, SettingsDocument, SettingsService, SorterService,
+    TimelineService, ToolsService, WatermarkService,
 };
 use mt_ui::{
     DEFAULT_ACCENT_RGB, Scheme, SystemColors, Tokens, argb, format_hex_rgb, parse_hex_rgb, rgb_hex,
@@ -26,6 +28,14 @@ pub struct AppState {
     pub tools: Arc<ToolsService>,
     pub format_convert: Arc<FormatConvertService>,
     pub photo_layout: Arc<PhotoLayoutService>,
+    pub lut: Arc<LutSplitService>,
+    pub ingest: Arc<IngestService>,
+    pub sorter: Arc<SorterService>,
+    pub boss_key: Arc<BossKeyService>,
+    pub watermark: Arc<WatermarkService>,
+    pub timeline: Arc<TimelineService>,
+    pub parser: Arc<AssetParserService>,
+    pub home: Arc<HomeService>,
     pub task_hub: TaskHub,
     pub theme_mode: String,
     pub follow_accent_color: bool,
@@ -59,6 +69,14 @@ impl AppState {
         let tools = Arc::new(ToolsService::new(backend.clone(), platform.clone()));
         let format_convert = Arc::new(FormatConvertService::new(backend.clone()));
         let photo_layout = Arc::new(PhotoLayoutService::new(backend.clone()));
+        let lut = Arc::new(LutSplitService::new(backend.clone()));
+        let ingest = Arc::new(IngestService::new(backend.clone(), platform.clone()));
+        let sorter = Arc::new(SorterService::new(backend.clone(), platform.clone()));
+        let boss_key = Arc::new(BossKeyService::new(platform.clone()));
+        let watermark = Arc::new(WatermarkService::new(backend.clone(), platform.clone()));
+        let timeline = Arc::new(TimelineService::new(backend.clone(), platform.clone()));
+        let parser = Arc::new(AssetParserService::new(backend.clone(), platform.clone()));
+        let home = Arc::new(HomeService::new(backend.clone()));
 
         Self {
             backend,
@@ -68,6 +86,14 @@ impl AppState {
             tools,
             format_convert,
             photo_layout,
+            lut,
+            ingest,
+            sorter,
+            boss_key,
+            watermark,
+            timeline,
+            parser,
+            home,
             task_hub: TaskHub::new(),
             theme_mode: "System".to_string(),
             follow_accent_color: true,

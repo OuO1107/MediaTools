@@ -31,6 +31,18 @@ type ExecuteProgressFn = unsafe extern "C" fn(
 type FreeBufferFn = unsafe extern "C" fn(buffer_ptr: *mut u8, buffer_len: usize);
 type CopyFrameFn =
     unsafe extern "C" fn(session_id: u64, destination: *mut u8, byte_length: usize) -> i32;
+type RenderLutRgbaFn = unsafe extern "C" fn(
+    pixels: *mut u8,
+    length: usize,
+    values: *const u8,
+    values_length: usize,
+    size: u32,
+    domain: *const [f32; 6],
+    strength: f32,
+    flags: u32,
+    callback: Option<CancelCallback>,
+    context: *mut c_void,
+) -> i32;
 
 const CALLBACK_ERROR_STATUS: i32 = 3;
 
@@ -118,6 +130,7 @@ pub struct NativeBackend {
     execute_progress: ExecuteProgressFn,
     free_buffer: FreeBufferFn,
     copy_frame: CopyFrameFn,
+    render_lut_rgba: Option<RenderLutRgbaFn>,
     _library: Library,
 }
 
@@ -173,11 +186,18 @@ impl NativeBackend {
                 .get::<CopyFrameFn>(b"mt_backend_copy_frame\0")
                 .map_err(|e| BackendError::Load(format!("缺少 mt_backend_copy_frame：{e}")))?
         };
+        let render_lut_rgba: Option<RenderLutRgbaFn> = unsafe {
+            library
+                .get::<RenderLutRgbaFn>(b"mt_backend_render_lut_rgba\0")
+                .ok()
+                .map(|s| *s)
+        };
 
         Ok(Self {
             execute_progress,
             free_buffer,
             copy_frame,
+            render_lut_rgba,
             _library: library,
         })
     }
@@ -284,6 +304,55 @@ impl Backend for NativeBackend {
                     .unwrap_or_else(|| "后端执行失败。".to_string()),
                 partial: response.payload,
             })
+        }
+    }
+
+    fn copy_session_frame(&self, session: NonZeroU64, rgba: &mut [u8]) -> Result<(), BackendError> {
+        FrameBackend::copy_frame(self, session, rgba)
+    }
+
+    fn render_lut_rgba_cpu(
+        &self,
+        pixels: &mut [u8],
+        values_rgb_f32: &[f32],
+        size: u32,
+        domain: [f32; 6],
+        strength: f32,
+        flags: u32,
+        cancel: &CancelToken,
+    ) -> Result<(), BackendError> {
+        let Some(func) = self.render_lut_rgba else {
+            return Err(BackendError::Protocol(
+                "后端 DLL 未导出 mt_backend_render_lut_rgba".to_string(),
+            ));
+        };
+        if pixels.is_empty() || values_rgb_f32.is_empty() {
+            return Err(BackendError::Status(-1));
+        }
+        let ctx = CallbackContext {
+            cancel,
+            progress: None,
+            failed: AtomicBool::new(false),
+        };
+        let values_bytes_len = std::mem::size_of_val(values_rgb_f32);
+        let code = unsafe {
+            func(
+                pixels.as_mut_ptr(),
+                pixels.len(),
+                values_rgb_f32.as_ptr().cast::<u8>(),
+                values_bytes_len,
+                size,
+                &domain as *const [f32; 6],
+                strength,
+                flags,
+                Some(on_cancel),
+                (&ctx as *const CallbackContext<'_>) as *mut c_void,
+            )
+        };
+        match code {
+            0 => Ok(()),
+            1 => Err(BackendError::Cancelled { partial: None }),
+            other => Err(BackendError::Status(other)),
         }
     }
 }
