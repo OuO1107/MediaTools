@@ -1,13 +1,15 @@
 use crate::pages::{NAV_ORDER, PageId, SHORTCUT_ORDER};
+use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::{
-    App, CursorStyle, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement, Styled as _, Window, div,
-    px,
+    Animation, AnimationExt, App, CursorStyle, ElementId, Entity, FontWeight, InteractiveElement,
+    IntoElement, ParentElement as _, Role, SharedString, StatefulInteractiveElement, Styled as _,
+    Window, div, px,
 };
 use mt_ui::{
     ActiveTokens as _, Icon, InputState, ScrollableElement as _, TextField, font_size, radius,
 };
 use std::rc::Rc;
+use std::time::Duration;
 
 pub type DismissFn = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 pub type JumpFn = Rc<dyn Fn(PageId, &mut Window, &mut App) + 'static>;
@@ -21,7 +23,7 @@ pub fn render_command_palette(
     on_dismiss: DismissFn,
     window: &Window,
     cx: &App,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     let tokens = *cx.tokens();
     let win_h = f32::from(window.viewport_size().height);
     let top_offset = 72.0f32.max((win_h * 0.11).clamp(28.0, 110.0));
@@ -177,12 +179,19 @@ pub fn render_command_palette(
                             TextField::new("CommandPaletteInput", query_input).prefix(Icon::Search),
                         ),
                 )
-                .child(list),
+                .child(list)
+                .relative()
+                .with_animation(
+                    ElementId::Name("CommandPaletteReveal".into()),
+                    Animation::new(Duration::from_millis(160))
+                        .with_easing(cubic_bezier(0.16, 1.0, 0.3, 1.0)),
+                    |el, t| el.top(px((1.0 - t) * 6.0)),
+                ),
         )
 }
 
 /// `Ctrl+/` 与 `?` 快捷键速查浮层（最宽 660，双列，按 T10 实际快捷键顺序展示）。
-pub fn render_shortcuts_overlay(on_dismiss: DismissFn, cx: &App) -> impl IntoElement {
+pub fn render_shortcuts_overlay(on_dismiss: DismissFn, cx: &App) -> impl IntoElement + use<> {
     let tokens = *cx.tokens();
 
     let mut left_col = div().flex().flex_col().flex_1().gap(px(6.0));
@@ -269,6 +278,13 @@ pub fn render_shortcuts_overlay(on_dismiss: DismissFn, cx: &App) -> impl IntoEle
                         .gap(px(12.0))
                         .child(left_col)
                         .child(right_col),
+                )
+                .relative()
+                .with_animation(
+                    ElementId::Name("ShortcutsReveal".into()),
+                    Animation::new(Duration::from_millis(160))
+                        .with_easing(cubic_bezier(0.16, 1.0, 0.3, 1.0)),
+                    |el, t| el.top(px((1.0 - t) * 6.0)),
                 ),
         )
 }

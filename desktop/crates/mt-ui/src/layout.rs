@@ -1,5 +1,5 @@
 /// T1 唯一落点：设置页内容最大宽度（px）。
-pub const SETTINGS_CONTENT_WIDTH: f32 = 800.0;
+pub const SETTINGS_CONTENT_WIDTH: f32 = 900.0;
 
 /// 断点（按页面内容区宽度计算，px）。
 pub const NARROW_BREAKPOINT: f32 = 760.0;
@@ -147,7 +147,7 @@ pub const BOSSKEY_INSETS: PageInsetSpec = PageInsetSpec {
 pub const SETTINGS_INSETS: PageInsetSpec = PageInsetSpec {
     narrow: PageInsets::new(14.0, 68.0, 14.0, 24.0),
     medium: PageInsets::new(20.0, 70.0, 20.0, 28.0),
-    wide: PageInsets::new(28.0, 70.0, 28.0, 32.0),
+    wide: PageInsets::new(24.0, 68.0, 24.0, 24.0),
     xwide: None,
     narrow_max: 760.0,
     medium_max: 1040.0,

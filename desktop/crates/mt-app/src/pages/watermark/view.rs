@@ -718,6 +718,7 @@ impl Render for WatermarkPage {
             .gap(px(2.0))
             .px(px(8.0))
             .py(px(6.0))
+            .max_h(px(112.0))
             .rounded(px(radius::TAG))
             .bg(tokens.surface.inset)
             .child(
@@ -747,7 +748,7 @@ impl Render for WatermarkPage {
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
-                .max_h(px(224.0))
+                .h(px(96.0))
                 .overflow_y_scroll();
             for (idx, item) in self.queue.iter().enumerate() {
                 let selected = self.selected_index == Some(idx);

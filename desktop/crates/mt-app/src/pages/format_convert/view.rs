@@ -3,14 +3,14 @@ use crate::pages::format_convert::page::{FormatConvertPage, FormatFilter};
 use crate::pages::format_convert::rows::{render_history_row, render_queue_row};
 use crate::pages::{NavParam, PageId};
 use gpui_kit::{
-    Context, FontWeight, InteractiveElement, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement, Styled as _, TestSupportExt as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    Context, CursorStyle, ExternalPaths, FontWeight, InteractiveElement, IntoElement,
+    ParentElement as _, Render, Role, StatefulInteractiveElement, Styled as _, TestSupportExt as _,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 use mt_services::FormatPresetKind;
 use mt_ui::{
-    ActiveTokens as _, Badge, BadgeTone, Button, Card, Checkbox, DropZone, EmptyState, Icon,
-    InlineNotice, NoticeSeverity, PageScaffold, PathField, QueueList, font_size, layout, space,
+    ActiveTokens as _, Badge, BadgeTone, Button, Card, Checkbox, EmptyState, Icon, InlineNotice,
+    NoticeSeverity, PageScaffold, PathField, QueueList, font_size, layout, radius, space,
 };
 
 impl Render for FormatConvertPage {
@@ -59,41 +59,105 @@ impl Render for FormatConvertPage {
             .as_ref()
             .map(|(sev, title, msg)| InlineNotice::new(*sev, title.clone(), msg.clone()));
 
-        let drop_zone = DropZone::new(
-            "FormatConvertDropZone",
-            Icon::Upload,
-            if has_items {
-                "继续拖入文件或文件夹加入队列"
-            } else {
-                "拖入音频、视频、图片或加密音乐"
-            },
-            "支持常见音视频、图片及 47 种音乐加密格式（无损流拷贝优先）",
-        )
-        .compact(has_items)
-        .disabled(is_converting)
-        .action(
-            Button::new("FormatConvertPickFiles", "添加文件")
-                .compact()
-                .icon(Icon::FilePlus)
-                .disabled(is_converting)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.pick_files(window, cx);
-                })),
-        )
-        .action(
-            Button::new("FormatConvertPickFolder", "添加文件夹")
-                .compact()
-                .icon(Icon::Folder)
-                .disabled(is_converting)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.pick_folder(window, cx);
-                })),
-        )
-        .on_drop_paths(
-            cx.listener(|this, paths: &Vec<std::path::PathBuf>, window, cx| {
-                this.enqueue_paths(paths.clone(), window, cx);
-            }),
-        );
+        let drop_title = if has_items {
+            "继续拖入文件或文件夹加入队列"
+        } else {
+            "拖入文件或整个文件夹到这里，点击可直接选择"
+        };
+        let drop_zone = div()
+            .id("FormatConvertDropZone")
+            .test_support()
+            .role(Role::Region)
+            .accessibility_id("FormatConvertDropZone")
+            .aria_label(drop_title)
+            .w_full()
+            .rounded(px(radius::CARD))
+            .bg(tokens.surface.inset)
+            .border_1()
+            .border_color(tokens.border.strong)
+            .px(px(16.0))
+            .py(px(12.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(14.0))
+            .when(is_converting, |d| d.opacity(0.45))
+            .when(!is_converting, |d| {
+                d.cursor(CursorStyle::PointingHand)
+                    .hover(move |s| s.bg(tokens.surface.card))
+                    .drag_over::<ExternalPaths>(move |s, _, _, _| {
+                        s.border_2()
+                            .border_color(tokens.accent.base)
+                            .bg(tokens.accent.subtle)
+                    })
+                    .on_drop(cx.listener(
+                        |this, paths: &ExternalPaths, window, cx| {
+                            this.enqueue_paths(paths.paths().to_vec(), window, cx);
+                        },
+                    ))
+            })
+            .child(
+                div()
+                    .size(px(40.0))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(10.0))
+                    .bg(tokens.surface.card)
+                    .border_1()
+                    .border_color(tokens.border.normal)
+                    .child(Icon::Upload.element(18.0).text_color(tokens.accent.base)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(tokens.text.primary)
+                            .child(drop_title),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(11.5))
+                            .text_color(tokens.text.tertiary)
+                            .child(
+                                "音频 (MP3/WAV/FLAC/AAC/OGG) · 视频 (MP4/MOV/MKV/WebM) · 图片 (JPG/PNG/WebP) · 加密音乐 (网易云/QQ/酷狗/酷我)",
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .flex_shrink_0()
+                    .child(
+                        Button::new("FormatConvertPickFiles", "选择文件")
+                            .compact()
+                            .disabled(is_converting)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.pick_files(window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("FormatConvertPickFolder", "选择文件夹")
+                            .compact()
+                            .disabled(is_converting)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.pick_folder(window, cx);
+                            })),
+                    ),
+            );
 
         let filter_btn =
             |id: &'static str, label: String, target: FormatFilter, cx: &mut Context<Self>| {
@@ -426,7 +490,8 @@ impl Render for FormatConvertPage {
             .w_full()
             .child(
                 PageScaffold::new("格式转换")
-                    .subtitle("音视频流拷贝、图片批处理与加密音乐无损还原")
+                    .subtitle("音视频 · 图片 · 加密音乐 · 原文件不动，同名自动加后缀")
+                    .content_width(1360.0)
                     .badge(Badge::new(
                         if is_converting {
                             "转换中"

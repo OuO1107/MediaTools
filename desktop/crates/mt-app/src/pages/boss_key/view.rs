@@ -703,14 +703,22 @@ impl Render for BossKeyPage {
                                 .gap(px(space::MD))
                                 .child(
                                     div()
-                                        .flex_1()
+                                        .flex_basis(px(0.0))
+                                        .flex_grow(1.2)
+                                        .min_w_0()
                                         .flex()
                                         .flex_col()
                                         .gap(px(space::MD))
                                         .child(hotkey_card)
                                         .child(bindings_card),
                                 )
-                                .child(div().w(px(390.0)).flex_shrink_0().child(presets_and_opts))
+                                .child(
+                                    div()
+                                        .flex_basis(px(0.0))
+                                        .flex_grow(1.0)
+                                        .min_w_0()
+                                        .child(presets_and_opts),
+                                )
                         } else {
                             div()
                                 .flex()

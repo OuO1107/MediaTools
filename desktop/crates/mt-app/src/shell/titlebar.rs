@@ -3,13 +3,17 @@ use crate::shell::dock::{
     CenterNavLayout, TopNavDockItemSpec, TopNavDockLayout, compute_center_nav_layout,
 };
 use crate::task_hub::{TaskSnapshot, format_capsule};
+use gpui_kit::base::animation::cubic_bezier;
+use gpui_kit::base::spring;
 use gpui_kit::{
-    App, CursorStyle, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement, Styled as _, TestSupportExt as _, Window,
-    WindowControlArea, div, prelude::FluentBuilder as _, px,
+    Animation, AnimationExt, App, CursorStyle, ElementId, FontWeight, InteractiveElement,
+    IntoElement, ParentElement as _, Role, SharedString, StatefulInteractiveElement, Styled as _,
+    TestSupportExt as _, Window, WindowControlArea, div, prelude::FluentBuilder as _, px,
 };
+use mt_ui::motion::selection_spring;
 use mt_ui::{ActiveTokens as _, Icon, Scheme, font_size, height, radius};
 use std::rc::Rc;
+use std::time::Duration;
 
 pub type VoidWindowHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 pub type PageSelectHandler = Rc<dyn Fn(PageId, &mut Window, &mut App) + 'static>;
@@ -41,7 +45,16 @@ pub fn build_default_dock_layout() -> TopNavDockLayout {
 }
 
 /// 渲染顶栏（高 56，左右 16；拖拽区垫在下方，交互胶囊全部 `.occlude()` 防止误拖窗口）。
-pub fn render_titlebar(props: TitleBarProps, window: &Window, cx: &App) -> impl IntoElement {
+fn dock_label_slot_width(page: PageId) -> f32 {
+    let chars = page.title().chars().count() as f32;
+    chars * 13.0 + 14.0
+}
+
+pub fn render_titlebar(
+    props: TitleBarProps,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + use<> {
     let tokens = *cx.tokens();
     let bar_width = (f32::from(window.viewport_size().width) - 32.0).max(0.0) as f64;
     let dock_layout = build_default_dock_layout();
@@ -102,27 +115,101 @@ pub fn render_titlebar(props: TitleBarProps, window: &Window, cx: &App) -> impl 
 
     let dock_el = if nav_layout.show_top_nav {
         let active_dock_ix = DOCK_ORDER.iter().position(|&p| p == props.active_page);
-        let expanded_ix = props.hovered_dock.or(active_dock_ix);
+        let target = dock_layout.compute_target(active_dock_ix, props.hovered_dock);
+        let expanded_ix = target.expanded_index;
         let on_hover_leave = props.on_hover_dock.clone();
+        let reduce_motion = cx.reduce_motion();
+        let policy = if reduce_motion {
+            selection_spring().with_travel(false)
+        } else {
+            selection_spring()
+        };
+
+        let capsule_id = ElementId::Name("CenterNavCapsuleBg".into());
+        let capsule_left = spring(
+            (capsule_id.clone(), "dock-capsule-left"),
+            target.capsule_left as f32,
+            policy,
+            window,
+            cx,
+        );
+        let capsule_width = spring(
+            (capsule_id, "dock-capsule"),
+            target.capsule_width as f32,
+            policy,
+            window,
+            cx,
+        );
+        let active_pill_id = ElementId::Name("DockActivePill".into());
+        let active_pill_x = spring(
+            (active_pill_id.clone(), "x"),
+            4.0 + target.active_pill_x as f32,
+            policy,
+            window,
+            cx,
+        );
+        let active_pill_width = spring(
+            (active_pill_id, "w"),
+            target.active_pill_width as f32,
+            policy,
+            window,
+            cx,
+        );
 
         let mut row = div()
             .id("CenterNavCapsule")
             .occlude()
+            .relative()
+            .w(px(dock_layout.max_capsule_width as f32))
             .h(px(height::TOPBAR_CAPSULE))
             .px(px(4.0))
-            .rounded(px(radius::CAPSULE))
-            .bg(tokens.topbar.capsule)
-            .border_1()
-            .border_color(tokens.border.normal)
             .flex()
             .flex_row()
             .items_center()
+            .justify_center()
             .gap(px(2.0))
             .on_hover(move |&hovered, window, cx| {
                 if !hovered {
                     on_hover_leave(None, window, cx);
                 }
-            });
+            })
+            .child(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(capsule_left))
+                    .w(px(capsule_width))
+                    .h(px(height::TOPBAR_CAPSULE))
+                    .rounded(px(radius::CAPSULE))
+                    .bg(tokens.topbar.capsule)
+                    .border_1()
+                    .border_color(tokens.border.normal),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(4.0))
+                    .left(px(active_pill_x))
+                    .w(px(active_pill_width))
+                    .h(px(32.0))
+                    .rounded(px(radius::DOCK_ITEM))
+                    .bg(tokens.topbar.active_pill)
+                    .border_1()
+                    .border_color(tokens.topbar.active_pill_border),
+            );
+
+        if target.show_hover_pill {
+            row = row.child(
+                div()
+                    .absolute()
+                    .top(px(4.0))
+                    .left(px(4.0 + target.hover_pill_x as f32))
+                    .w(px(target.hover_pill_width as f32))
+                    .h(px(32.0))
+                    .rounded(px(radius::DOCK_ITEM))
+                    .bg(tokens.topbar.item_hover),
+            );
+        }
 
         for (ix, &page) in DOCK_ORDER.iter().enumerate() {
             let is_active = active_dock_ix == Some(ix);
@@ -130,6 +217,24 @@ pub fn render_titlebar(props: TitleBarProps, window: &Window, cx: &App) -> impl 
             let on_select = props.on_select_page.clone();
             let on_hover = props.on_hover_dock.clone();
             let id: SharedString = format!("Dock-{}", page.automation_id()).into();
+            let target_width = target.item_widths.get(ix).copied().unwrap_or(0.0) as f32;
+            let width = spring(
+                (ElementId::Name(id.clone()), "dock-w"),
+                target_width,
+                policy,
+                window,
+                cx,
+            );
+            let label_t = spring(
+                (ElementId::Name(id.clone()), "dock-lbl"),
+                if is_expanded { 1.0 } else { 0.0 },
+                policy,
+                window,
+                cx,
+            );
+            let label_opacity = ((label_t - 0.765) / (0.979 - 0.765)).clamp(0.0, 1.0);
+            let label_left = -5.0 * (1.0 - label_t);
+            let label_slot = dock_label_slot_width(page);
 
             let fg = if is_active {
                 tokens.accent.text
@@ -143,26 +248,19 @@ pub fn render_titlebar(props: TitleBarProps, window: &Window, cx: &App) -> impl 
                 .role(Role::Button)
                 .accessibility_id(id)
                 .aria_label(page.title())
+                .w(px(width))
                 .h(px(32.0))
-                .min_w(px(if page == PageId::BossKey { 50.0 } else { 40.0 }))
+                .flex_shrink_0()
+                .overflow_hidden()
                 .px(px(10.0))
                 .rounded(px(radius::DOCK_ITEM))
                 .flex()
                 .flex_row()
                 .items_center()
-                .justify_center()
-                .gap(px(6.0))
+                .justify_start()
                 .cursor(CursorStyle::PointingHand)
-                .when(is_active, |d| {
-                    d.bg(tokens.topbar.active_pill)
-                        .border_1()
-                        .border_color(tokens.topbar.active_pill_border)
-                })
                 .when(!is_active, |d| {
-                    d.hover(move |s| {
-                        s.bg(tokens.topbar.item_hover)
-                            .text_color(tokens.text.primary)
-                    })
+                    d.hover(move |s| s.text_color(tokens.text.primary))
                 })
                 .on_hover(move |&hovered, window, cx| {
                     if hovered {
@@ -170,30 +268,43 @@ pub fn render_titlebar(props: TitleBarProps, window: &Window, cx: &App) -> impl 
                     }
                 })
                 .on_click(move |_, window, cx| on_select(page, window, cx))
-                .child(page.icon().element(16.0).text_color(fg))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .child(page.icon().element(16.0).text_color(fg)),
+                )
                 .when(page == PageId::BossKey, |d| {
                     d.child(
                         div()
+                            .ml(px(5.0))
+                            .flex_shrink_0()
                             .size(px(5.0))
                             .rounded(px(radius::FULL))
                             .bg(tokens.text.tertiary),
                     )
                 })
-                .when(is_expanded, |d| {
-                    d.child(
-                        div()
-                            .pr(px(4.0))
-                            .text_size(px(font_size::COMPACT))
-                            .line_height(px(32.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(if is_active {
-                                tokens.accent.text
-                            } else {
-                                tokens.text.primary
-                            })
-                            .child(page.title()),
-                    )
-                });
+                .child(
+                    div()
+                        .w(px(label_slot))
+                        .flex_shrink_0()
+                        .pl(px(6.0))
+                        .pr(px(8.0))
+                        .child(
+                            div()
+                                .relative()
+                                .left(px(label_left))
+                                .opacity(label_opacity)
+                                .text_size(px(font_size::COMPACT))
+                                .line_height(px(32.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(if is_active {
+                                    tokens.accent.text
+                                } else {
+                                    tokens.text.primary
+                                })
+                                .child(page.title()),
+                        ),
+                );
             row = row.child(item);
         }
         Some(row)
@@ -339,39 +450,46 @@ pub fn render_titlebar(props: TitleBarProps, window: &Window, cx: &App) -> impl 
     let mut right_group = div().flex().flex_row().items_center().gap(px(8.0));
     if let Some((target_page, label)) = task_capsule {
         let on_jump = props.on_select_page.clone();
+        let capsule = div()
+            .id("BackgroundTaskCapsule")
+            .test_support()
+            .occlude()
+            .role(Role::Button)
+            .accessibility_id("BackgroundTaskCapsule")
+            .aria_label(label.clone())
+            .relative()
+            .h(px(34.0))
+            .px(px(12.0))
+            .rounded(px(17.0))
+            .bg(tokens.topbar.capsule)
+            .border_1()
+            .border_color(tokens.accent.border)
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(6.0))
+            .cursor(CursorStyle::PointingHand)
+            .hover(move |s| s.bg(tokens.topbar.capsule_hover))
+            .on_click(move |_, window, cx| on_jump(target_page, window, cx))
+            .child(
+                div()
+                    .size(px(6.0))
+                    .rounded(px(radius::FULL))
+                    .bg(tokens.accent.base),
+            )
+            .child(
+                div()
+                    .text_size(px(font_size::CAPTION))
+                    .text_color(tokens.text.primary)
+                    .child(label),
+            );
         right_group = right_group.child(
-            div()
-                .id("BackgroundTaskCapsule")
-                .test_support()
-                .occlude()
-                .role(Role::Button)
-                .accessibility_id("BackgroundTaskCapsule")
-                .aria_label(label.clone())
-                .h(px(34.0))
-                .px(px(12.0))
-                .rounded(px(17.0))
-                .bg(tokens.topbar.capsule)
-                .border_1()
-                .border_color(tokens.accent.border)
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(6.0))
-                .cursor(CursorStyle::PointingHand)
-                .hover(move |s| s.bg(tokens.topbar.capsule_hover))
-                .on_click(move |_, window, cx| on_jump(target_page, window, cx))
-                .child(
-                    div()
-                        .size(px(6.0))
-                        .rounded(px(radius::FULL))
-                        .bg(tokens.accent.base),
-                )
-                .child(
-                    div()
-                        .text_size(px(font_size::CAPTION))
-                        .text_color(tokens.text.primary)
-                        .child(label),
-                ),
+            capsule.with_animation(
+                ElementId::Name("BackgroundTaskCapsuleReveal".into()),
+                Animation::new(Duration::from_millis(220))
+                    .with_easing(cubic_bezier(0.16, 1.0, 0.3, 1.0)),
+                |el, t| el.top(px((1.0 - t) * 8.0)),
+            ),
         );
     }
 

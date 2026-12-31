@@ -139,30 +139,66 @@ impl Render for AssetParserPage {
         let narrow = f32::from(window.viewport_size().width) < 960.0;
 
         // ---------------- 输入与解析配置卡 ----------------
-        let source_parse_video_btn = {
-            let active = self.parse_source == "parse-video";
-            let btn = Button::new("ParserSourceParseVideo", "parse-video")
-                .on_click(cx.listener(|this, _, _, cx| this.set_parse_source("parse-video", cx)));
-            if active { btn.primary() } else { btn.compact() }
+        let segment_slot = |active: bool, btn: Button| {
+            div()
+                .flex()
+                .items_center()
+                .rounded(px(radius::CONTROL))
+                .when(active, |d| {
+                    d.bg(tokens.accent.subtle)
+                        .border_1()
+                        .border_color(tokens.accent.border)
+                })
+                .child(btn)
         };
-        let source_flyparse_btn = {
-            let active = self.parse_source == "flyparse";
-            let btn = Button::new("ParserSourceFlyparse", "flyparse")
-                .on_click(cx.listener(|this, _, _, cx| this.set_parse_source("flyparse", cx)));
-            if active { btn.primary() } else { btn.compact() }
-        };
-        let mode_manual_btn = {
-            let active = self.download_mode == "manual";
-            let btn = Button::new("ParserModeManual", "先预览")
-                .on_click(cx.listener(|this, _, _, cx| this.set_download_mode("manual", cx)));
-            if active { btn.primary() } else { btn.compact() }
-        };
-        let mode_auto_btn = {
-            let active = self.download_mode == "automatic";
-            let btn = Button::new("ParserModeAuto", "自动最高画质")
-                .on_click(cx.listener(|this, _, _, cx| this.set_download_mode("automatic", cx)));
-            if active { btn.primary() } else { btn.compact() }
-        };
+        let source_group = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(2.0))
+            .p(px(2.0))
+            .rounded(px(radius::CONTROL))
+            .bg(tokens.surface.recessed)
+            .border_1()
+            .border_color(tokens.border.normal)
+            .child(segment_slot(
+                self.parse_source == "parse-video",
+                Button::new("ParserSourceParseVideo", "parse-video")
+                    .compact()
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.set_parse_source("parse-video", cx)),
+                    ),
+            ))
+            .child(segment_slot(
+                self.parse_source == "flyparse",
+                Button::new("ParserSourceFlyparse", "flyparse")
+                    .compact()
+                    .on_click(cx.listener(|this, _, _, cx| this.set_parse_source("flyparse", cx))),
+            ));
+        let mode_group = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(2.0))
+            .p(px(2.0))
+            .rounded(px(radius::CONTROL))
+            .bg(tokens.surface.recessed)
+            .border_1()
+            .border_color(tokens.border.normal)
+            .child(segment_slot(
+                self.download_mode == "manual",
+                Button::new("ParserModeManual", "先预览")
+                    .compact()
+                    .on_click(cx.listener(|this, _, _, cx| this.set_download_mode("manual", cx))),
+            ))
+            .child(segment_slot(
+                self.download_mode == "automatic",
+                Button::new("ParserModeAuto", "自动最高画质")
+                    .compact()
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.set_download_mode("automatic", cx)),
+                    ),
+            ));
 
         let auto_targets_bar = self.is_auto_mode().then(|| {
             div()
@@ -266,16 +302,14 @@ impl Render for AssetParserPage {
                                         .text_color(tokens.text.secondary)
                                         .child("解析源"),
                                 )
-                                .child(source_parse_video_btn)
-                                .child(source_flyparse_btn)
+                                .child(source_group)
                                 .child(
                                     div()
                                         .text_size(px(font_size::LABEL))
                                         .text_color(tokens.text.secondary)
                                         .child("下载模式"),
                                 )
-                                .child(mode_manual_btn)
-                                .child(mode_auto_btn),
+                                .child(mode_group),
                         )
                         .when_some(auto_targets_bar, |d, bar| d.child(bar))
                         .child(
@@ -858,7 +892,7 @@ impl Render for AssetParserPage {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(space::MD))
+                .gap(px(12.0))
                 .child(results_panel)
                 .child(history_card)
         } else {
@@ -866,7 +900,7 @@ impl Render for AssetParserPage {
                 .flex()
                 .flex_row()
                 .items_start()
-                .gap(px(space::MD))
+                .gap(px(12.0))
                 .child(div().flex_1().min_w_0().child(results_panel))
                 .child(history_card)
         };
@@ -921,6 +955,7 @@ impl Render for AssetParserPage {
                         },
                     ))
                     .insets(layout::ASSET_PARSER_INSETS)
+                    .content_width(1280.0)
                     .actions(vec![open_settings.into_any_element(), manage_account.into_any_element()])
                     .body(move |_| body_element),
             )

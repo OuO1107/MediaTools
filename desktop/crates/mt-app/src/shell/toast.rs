@@ -1,7 +1,9 @@
+use gpui_kit::base::spring;
 use gpui_kit::{
-    App, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    App, ElementId, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
+    div, prelude::FluentBuilder as _, px,
 };
+use mt_ui::motion::toast_in_spring;
 use mt_ui::{ActiveTokens as _, font_size, line_height, radius};
 use std::collections::VecDeque;
 
@@ -42,6 +44,7 @@ impl ToastSpec {
 pub struct ToastQueue {
     current: Option<ToastSpec>,
     pending: VecDeque<ToastSpec>,
+    seq: u64,
 }
 
 impl ToastQueue {
@@ -53,6 +56,7 @@ impl ToastQueue {
     pub fn push(&mut self, spec: ToastSpec) -> bool {
         if self.current.is_none() {
             self.current = Some(spec);
+            self.seq = self.seq.wrapping_add(1);
             return true;
         }
         if self.pending.len() < MAX_TOAST_QUEUE {
@@ -64,11 +68,18 @@ impl ToastQueue {
     /// 当前项退场后推进下一条，返回是否还有新项上屏。
     pub fn advance(&mut self) -> bool {
         self.current = self.pending.pop_front();
+        if self.current.is_some() {
+            self.seq = self.seq.wrapping_add(1);
+        }
         self.current.is_some()
     }
 
     pub fn current(&self) -> Option<&ToastSpec> {
         self.current.as_ref()
+    }
+
+    pub fn seq(&self) -> u64 {
+        self.seq
     }
 
     pub fn pending_len(&self) -> usize {
@@ -77,7 +88,12 @@ impl ToastQueue {
 }
 
 /// 渲染底部居中胶囊 Toast（无前置图标、文字居中、正常默认描边、错误红描边沿胶囊边走）。
-pub fn render_toast_overlay(current: &ToastSpec, window: &Window, cx: &App) -> impl IntoElement {
+pub fn render_toast_overlay(
+    current: &ToastSpec,
+    seq: u64,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + use<> {
     let tokens = *cx.tokens();
     let win_w = f32::from(window.viewport_size().width);
     let max_text_w = (win_w - 140.0).clamp(160.0, 460.0);
@@ -86,9 +102,39 @@ pub fn render_toast_overlay(current: &ToastSpec, window: &Window, cx: &App) -> i
         _ => tokens.border.toast,
     };
 
+    let reduce_motion = cx.reduce_motion();
+    let shown_seq = window.use_keyed_state(ElementId::Name("ToastInSeq".into()), cx, |_, _| 0u64);
+    let last_seq = *shown_seq.read(cx);
+    let toast_key = ElementId::Name("ToastIn".into());
+    let y = if reduce_motion {
+        if last_seq != seq {
+            shown_seq.update(cx, |shown, _| *shown = seq);
+        }
+        spring(
+            (toast_key, "toast-y"),
+            0.0,
+            toast_in_spring().with_travel(false),
+            window,
+            cx,
+        )
+    } else if last_seq != seq {
+        shown_seq.update(cx, |shown, _| *shown = seq);
+        spring(
+            (toast_key.clone(), "toast-y"),
+            16.0,
+            toast_in_spring().with_travel(false),
+            window,
+            cx,
+        );
+        window.request_animation_frame();
+        16.0
+    } else {
+        spring((toast_key, "toast-y"), 0.0, toast_in_spring(), window, cx)
+    };
+
     div()
         .absolute()
-        .bottom(px(24.0))
+        .bottom(px(24.0 + y))
         .left_0()
         .right_0()
         .flex()

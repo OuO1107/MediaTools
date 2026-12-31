@@ -8,7 +8,7 @@ use mt_services::DiskSpaceLevel;
 use mt_ui::{
     ActiveTokens as _, Badge, BadgeTone, Button, Card, Checkbox, Disclosure, EmptyState, Icon,
     InlineNotice, NoticeSeverity, PageScaffold, PathField, ProgressLine, ScrollableElement as _,
-    Segmented, Switch, TextField, WidthClass, font_size, radius, space,
+    Segmented, Switch, TextField, WidthClass, font_size, fonts, radius, space,
 };
 
 impl Render for IngestPage {
@@ -37,12 +37,11 @@ impl Render for IngestPage {
                     .on_click(cx.listener(|this, _, _, cx| this.refresh_drives(cx))),
             );
 
-        // 存储卡选择卡片
+        // 存储卡选择列表
         let mut drive_list = div()
             .id("IngestDriveSelector")
             .flex()
-            .flex_row()
-            .flex_wrap()
+            .flex_col()
             .gap(px(space::SM));
 
         if self.drives.is_empty() {
@@ -69,7 +68,7 @@ impl Render for IngestPage {
                 drive_list = drive_list.child(
                     div()
                         .id(("ingest-drive", idx))
-                        .min_w(px(210.0))
+                        .w_full()
                         .p(px(12.0))
                         .rounded(px(radius::CONTROL))
                         .bg(if selected {
@@ -117,45 +116,43 @@ impl Render for IngestPage {
             }
         }
 
-        let source_card = Card::new().child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(space::MD))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_size(px(font_size::CARD_TITLE))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("源存储卡（严格只读，绝不改动原卡）"),
-                        )
-                        .child(
-                            Button::new("IngestPickSourceButton", "手动选源目录")
-                                .compact()
-                                .icon(Icon::Folder)
-                                .disabled(busy)
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.pick_source_folder(cx)),
-                                ),
-                        ),
-                )
-                .child(drive_list)
-                .when(!self.selected_source_root.is_empty(), |d| {
-                    d.child(
+        let source_section = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(space::SM))
+                    .child(
                         div()
-                            .text_size(px(font_size::CAPTION))
+                            .text_size(px(font_size::LABEL))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(tokens.text.secondary)
-                            .child(format!("当前源路径：{}", self.selected_source_root)),
+                            .child("来源存储卡"),
                     )
-                }),
-        );
+                    .child(
+                        Button::new("IngestPickSourceButton", "手动选源目录")
+                            .compact()
+                            .icon(Icon::Folder)
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.pick_source_folder(cx))),
+                    ),
+            )
+            .child(drive_list)
+            .when(!self.selected_source_root.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_size(px(font_size::CAPTION))
+                        .text_color(tokens.text.secondary)
+                        .child(format!("当前源路径：{}", self.selected_source_root)),
+                )
+            });
 
-        // 目标目录与选项卡片
+        // 目标目录与选项
         let space_banner = self.disk_space.as_ref().and_then(|st| match st.level {
             DiskSpaceLevel::Ok | DiskSpaceLevel::Unknown => None,
             DiskSpaceLevel::Warning => Some(InlineNotice::new(
@@ -170,200 +167,226 @@ impl Render for IngestPage {
             )),
         });
 
-        let dest_card = Card::new().child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(space::MD))
+        let destination_section = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(space::SM))
+                    .child(
+                        div()
+                            .text_size(px(font_size::LABEL))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(tokens.text.secondary)
+                            .child("拷入目的地"),
+                    )
+                    .when(self.custom_destination.is_some(), |d| {
+                        d.child(
+                            Button::new("IngestResetDestinationButton", "恢复自动模板")
+                                .ghost()
+                                .compact()
+                                .icon(Icon::RotateCcw)
+                                .disabled(busy)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.reset_destination(cx);
+                                })),
+                        )
+                    }),
+            )
+            .child(
+                PathField::new("IngestDestinationField", self.resolved_destination.clone())
+                    .disabled(busy)
+                    .on_choose(
+                        "IngestPickDestinationButton",
+                        "更改目录",
+                        cx.listener(|this, _, _, cx| this.pick_destination_folder(cx)),
+                    ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .child(TextField::new("IngestProjectSuffixBox", &self.suffix_input)),
+            )
+            .when_some(space_banner, |d, b| d.child(b));
+
+        let switch_row = Switch::new(
+            "IngestCopyAndSortToggle",
+            self.copy_and_sort,
+            "拷贝后按后缀整理",
+        )
+        .disabled(busy)
+        .on_change(cx.listener(|this, v: &bool, _, cx| {
+            this.copy_and_sort = *v;
+            cx.notify();
+        }));
+
+        let more_options =
+            Disclosure::new("IngestMoreOptions", "更多收卡选项", self.more_options_open)
+                .on_toggle(cx.listener(|this, open: &bool, _, cx| {
+                    this.more_options_open = *open;
+                    cx.notify();
+                }))
                 .child(
                     div()
                         .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
+                        .flex_col()
+                        .gap(px(space::SM))
                         .child(
-                            div()
-                                .text_size(px(font_size::CARD_TITLE))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("收卡目标与项目后缀"),
-                        )
-                        .when(self.custom_destination.is_some(), |d| {
-                            d.child(
-                                Button::new("IngestResetDestinationButton", "恢复自动模板")
-                                    .ghost()
-                                    .icon(Icon::RotateCcw)
-                                    .disabled(busy)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.reset_destination(cx);
-                                    })),
-                            )
-                        }),
-                )
-                .child(
-                    PathField::new("IngestDestinationField", self.resolved_destination.clone())
-                        .disabled(busy)
-                        .on_choose(
-                            "IngestPickDestinationButton",
-                            "更改目录",
-                            cx.listener(|this, _, _, cx| this.pick_destination_folder(cx)),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(space::MD))
-                        .child(
-                            div().flex_1().min_w(px(220.0)).child(TextField::new(
-                                "IngestProjectSuffixBox",
-                                &self.suffix_input,
-                            )),
-                        )
-                        .child(
-                            Switch::new(
-                                "IngestCopyAndSortToggle",
-                                self.copy_and_sort,
-                                "拷贝后直接进入素材整理",
+                            Checkbox::new(
+                                "IngestCopyXmlBox",
+                                self.copy_xml,
+                                "同时复制相机 XML 伴随文件",
                             )
                             .disabled(busy)
                             .on_change(cx.listener(
                                 |this, v: &bool, _, cx| {
-                                    this.copy_and_sort = *v;
+                                    this.copy_xml = *v;
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                        .child(
+                            Checkbox::new(
+                                "IngestOpenAfterBox",
+                                self.open_after_copy,
+                                "收卡完成后打开目标文件夹",
+                            )
+                            .disabled(busy)
+                            .on_change(cx.listener(
+                                |this, v: &bool, _, cx| {
+                                    this.open_after_copy = *v;
                                     cx.notify();
                                 },
                             )),
                         ),
+                );
+
+        let bottom_actions = div()
+            .flex()
+            .flex_col()
+            .gap(px(space::SM))
+            .child(
+                Button::new("IngestStartButton", "开始收卡")
+                    .cta()
+                    .full_width()
+                    .icon(Icon::Ingest)
+                    .busy(self.is_copying)
+                    .disabled(busy || self.selected_source_root.is_empty())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.start_ingest(window, cx);
+                    })),
+            )
+            .when(busy, |d| {
+                d.child(
+                    Button::new("IngestCancelButton", "取消")
+                        .danger()
+                        .full_width()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.cancel_active(cx);
+                        })),
                 )
-                .when_some(space_banner, |d, b| d.child(b))
-                .child(
-                    Disclosure::new("IngestMoreOptions", "更多收卡选项", self.more_options_open)
-                        .on_toggle(cx.listener(|this, open: &bool, _, cx| {
-                            this.more_options_open = *open;
-                            cx.notify();
-                        }))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .flex_wrap()
-                                .gap(px(space::LG))
-                                .child(
-                                    Checkbox::new(
-                                        "IngestCopyXmlBox",
-                                        self.copy_xml,
-                                        "同时复制相机 XML 伴随文件",
-                                    )
-                                    .disabled(busy)
-                                    .on_change(cx.listener(
-                                        |this, v: &bool, _, cx| {
-                                            this.copy_xml = *v;
-                                            cx.notify();
-                                        },
-                                    )),
-                                )
-                                .child(
-                                    Checkbox::new(
-                                        "IngestOpenAfterBox",
-                                        self.open_after_copy,
-                                        "收卡完成后打开目标文件夹",
-                                    )
-                                    .disabled(busy)
-                                    .on_change(cx.listener(
-                                        |this, v: &bool, _, cx| {
-                                            this.open_after_copy = *v;
-                                            cx.notify();
-                                        },
-                                    )),
-                                ),
-                        ),
-                ),
+            });
+
+        // 左栏：来源 + 目的地 + 选项 + 底部通栏 CTA
+        let left_card = Card::new().child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(14.0))
+                .child(source_section)
+                .child(destination_section)
+                .child(switch_row)
+                .child(more_options)
+                .child(bottom_actions),
         );
 
-        // 执行、速度遥测与 SHA-256 校验区
+        // 右栏顶部四项大计数
+        let copied_count = self
+            .rows
+            .iter()
+            .filter(|r| matches!(r.state.as_str(), "Copied" | "Verified"))
+            .count();
+        let copied_size_text = Self::format_bytes(self.copied_bytes);
+        let remaining_size_text =
+            Self::format_bytes(self.total_bytes.saturating_sub(self.copied_bytes));
+        let show_size_metric = self.total_bytes > 0 || self.copied_bytes > 0;
+        let speed_text = format!("{:.1} MB/s", self.current_speed_mb_s);
+        let phase_text = self.phase_text.clone();
+
+        let metric = |label: &'static str, value: String| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(font_size::LABEL))
+                        .text_color(tokens.text.secondary)
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .font_family(fonts::MONO)
+                        .text_size(px(font_size::COUNTER))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text.primary)
+                        .child(value),
+                )
+        };
+
+        let monitor_top = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_start()
+            .justify_between()
+            .gap(px(space::MD))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_start()
+                    .gap(px(24.0))
+                    .child(metric("已拷入", format!("{:03}", copied_count)))
+                    .child(metric("已通过", format!("{:03}", self.verified_count)))
+                    .child(metric("速率", speed_text))
+                    .when(show_size_metric, |d| {
+                        d.child(metric(
+                            "已拷体量 / 预计剩余",
+                            format!("{copied_size_text} / {remaining_size_text}"),
+                        ))
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .px(px(10.0))
+                    .py(px(4.0))
+                    .rounded(px(radius::FULL))
+                    .bg(tokens.status.success_subtle)
+                    .border_1()
+                    .border_color(tokens.status.success_border)
+                    .text_size(px(font_size::CAPTION))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(tokens.status.success)
+                    .child("源卡只读 · 不覆盖原名"),
+            );
+
+        // 监视卡：大计数 + 进度 + 操作 + 明细
         let telemetry_card = Card::new().child(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(space::MD))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(space::SM))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(space::SM))
-                                .child(
-                                    Button::new("IngestStartButton", "开始安全收卡")
-                                        .cta()
-                                        .icon(Icon::Ingest)
-                                        .busy(self.is_copying)
-                                        .disabled(busy || self.selected_source_root.is_empty())
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.start_ingest(window, cx);
-                                        })),
-                                )
-                                .when(busy, |d| {
-                                    d.child(
-                                        Button::new("IngestCancelButton", "取消")
-                                            .danger()
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.cancel_active(cx);
-                                            })),
-                                    )
-                                })
-                                .child(
-                                    Button::new("IngestVerifyButton", "SHA-256 校验")
-                                        .secondary()
-                                        .icon(Icon::Shield)
-                                        .busy(self.is_verifying)
-                                        .disabled(
-                                            busy || self.rows.is_empty()
-                                                || !self.rows.iter().all(|r| r.can_verify()),
-                                        )
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.verify_current_rows(window, cx);
-                                        })),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_center()
-                                .gap(px(space::SM))
-                                .child(Badge::new(self.phase_text.clone(), BadgeTone::Accent))
-                                .when(
-                                    self.current_speed_mb_s > 0.1 || self.peak_speed_mb_s > 0.1,
-                                    |d| {
-                                        d.child(Badge::new(
-                                            format!(
-                                                "{:.1} MB/s · 峰值 {:.1} MB/s",
-                                                self.current_speed_mb_s, self.peak_speed_mb_s
-                                            ),
-                                            BadgeTone::Neutral,
-                                        ))
-                                    },
-                                )
-                                .child(Badge::new(
-                                    format!("已校验 {}/{}", self.verified_count, self.rows.len()),
-                                    if self.verified_failed_count > 0 {
-                                        BadgeTone::Error
-                                    } else {
-                                        BadgeTone::Success
-                                    },
-                                )),
-                        ),
-                )
+                .gap(px(space::SM))
+                .child(monitor_top)
                 .when(self.is_copying || self.copy_progress.is_some(), |d| {
                     d.child(ProgressLine::new(
                         "IngestOperationProgress",
@@ -382,33 +405,61 @@ impl Render for IngestPage {
                         .flex_row()
                         .flex_wrap()
                         .items_center()
+                        .justify_between()
                         .gap(px(space::SM))
                         .child(
-                            Button::new("IngestCopyPathButton", "复制目标路径")
-                                .compact()
-                                .icon(Icon::Copy)
-                                .disabled(self.resolved_destination.is_empty())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.copy_destination_path(cx);
-                                })),
+                            div()
+                                .text_size(px(font_size::CAPTION))
+                                .text_color(tokens.text.secondary)
+                                .child(phase_text),
                         )
                         .child(
-                            Button::new("IngestOpenFolderButton", "打开目录")
-                                .compact()
-                                .icon(Icon::ExternalLink)
-                                .disabled(self.resolved_destination.is_empty())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.open_destination_folder(cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("IngestGoSorterButton", "去素材整理")
-                                .compact()
-                                .icon(Icon::ArrowRight)
-                                .disabled(self.resolved_destination.is_empty())
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.go_sorter(window, cx);
-                                })),
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(space::SM))
+                                .child(
+                                    Button::new("IngestVerifyButton", "SHA-256 校验")
+                                        .secondary()
+                                        .icon(Icon::Shield)
+                                        .busy(self.is_verifying)
+                                        .disabled(
+                                            busy || self.rows.is_empty()
+                                                || !self.rows.iter().all(|r| r.can_verify()),
+                                        )
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.verify_current_rows(window, cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("IngestCopyPathButton", "复制目标路径")
+                                        .compact()
+                                        .icon(Icon::Copy)
+                                        .disabled(self.resolved_destination.is_empty())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.copy_destination_path(cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("IngestOpenFolderButton", "打开目录")
+                                        .compact()
+                                        .icon(Icon::ExternalLink)
+                                        .disabled(self.resolved_destination.is_empty())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.open_destination_folder(cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("IngestGoSorterButton", "去素材整理")
+                                        .compact()
+                                        .icon(Icon::ArrowRight)
+                                        .disabled(self.resolved_destination.is_empty())
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.go_sorter(window, cx);
+                                        })),
+                                ),
                         ),
                 ),
         );
@@ -613,36 +664,43 @@ impl Render for IngestPage {
             }))
             .child(
                 PageScaffold::new("收卡台")
-                    .subtitle("只读安全拷贝存储卡素材，实时吞吐遥测、断点恢复与全量 SHA-256 校验")
                     .badge(Badge::new("只读原卡 · SHA-256", BadgeTone::Success))
                     .insets(PageId::Ingest.insets())
                     .actions([header_actions.into_any_element()])
                     .body(move |width| {
-                        let top_section = if width == WidthClass::Wide {
+                        let content = if width == WidthClass::Wide {
                             div()
                                 .flex()
                                 .flex_row()
                                 .items_start()
-                                .gap(px(space::MD))
-                                .child(div().flex_1().child(source_card))
-                                .child(div().flex_1().child(dest_card))
+                                .gap(px(12.0))
+                                .child(div().w(px(340.0)).flex_shrink_0().child(left_card))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(12.0))
+                                        .child(telemetry_card)
+                                        .child(details_card),
+                                )
                         } else {
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(space::MD))
-                                .child(source_card)
-                                .child(dest_card)
+                                .gap(px(12.0))
+                                .child(left_card)
+                                .child(telemetry_card)
+                                .child(details_card)
                         };
 
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(space::MD))
+                            .gap(px(12.0))
                             .when_some(notice_el, |d, n| d.child(n))
-                            .child(top_section)
-                            .child(telemetry_card)
-                            .child(details_card)
+                            .child(content)
                     }),
             )
     }

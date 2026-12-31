@@ -1025,6 +1025,9 @@ impl Render for SettingsPage {
             let mut rail = div()
                 .w(px(172.0))
                 .flex_shrink_0()
+                .pr(px(10.0))
+                .border_r_1()
+                .border_color(tokens.border.subtle)
                 .flex()
                 .flex_col()
                 .gap(px(4.0));

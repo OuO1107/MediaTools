@@ -2,8 +2,9 @@ use crate::app_state::AppState;
 use crate::pages::split_lut::page::{LutListFilter, ReferenceMediaKind, SplitLutPage};
 use crate::pages::{NavParam, PageId};
 use gpui_kit::{
-    Context, Focusable as _, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
-    MouseButton, ParentElement as _, Render, StatefulInteractiveElement, Styled as _, Window, div,
+    Context, CursorStyle, Focusable as _, FontWeight, InteractiveElement, IntoElement,
+    KeyDownEvent, KeyUpEvent, MouseButton, ParentElement as _, Render, Role,
+    StatefulInteractiveElement, Styled as _, TestSupportExt as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 use mt_services::{BUILTIN_SLOG3_LC709, BUILTIN_SLOG3_REC709};
@@ -325,29 +326,35 @@ impl Render for SplitLutPage {
             );
 
         // 媒体对比舞台（MediaStage）
-        let stage_box = div().h(px(460.0)).w_full().child(
-            MediaStage::new("LutPreviewStage")
-                .original(self.original_image.clone())
-                .preview(self.preview_image.clone())
-                .image_size(self.frame_size)
-                .compare_mode(self.compare_mode)
-                .fit_mode(self.fit_mode)
-                .split_ratio(self.split_ratio)
-                .holding_original(self.holding_original)
-                .labels("原画面", "分离 LUT")
-                .empty_placeholder(EmptyState::new(
-                    Icon::Lut,
-                    "拖入 .cube LUT 与参考图片/视频",
-                    "支持 3D LUT 色彩与光影独立分离；视频实时预览走 libmpv + D3D11 GPU 主路",
-                ))
-                .on_split_change(cx.listener(|this, r: &f32, _, cx| {
-                    this.split_ratio = *r;
-                    cx.notify();
-                }))
-                .on_drop_paths(cx.listener(|this, paths: &Vec<PathBuf>, window, cx| {
-                    this.handle_dropped_paths(paths, window, cx);
-                })),
-        );
+        let stage_box = div()
+            .flex_1()
+            .min_h(px(320.0))
+            .w_full()
+            .rounded(px(0.0))
+            .bg(tokens.surface.inset)
+            .child(
+                MediaStage::new("LutPreviewStage")
+                    .original(self.original_image.clone())
+                    .preview(self.preview_image.clone())
+                    .image_size(self.frame_size)
+                    .compare_mode(self.compare_mode)
+                    .fit_mode(self.fit_mode)
+                    .split_ratio(self.split_ratio)
+                    .holding_original(self.holding_original)
+                    .labels("原画面", "分离 LUT")
+                    .empty_placeholder(EmptyState::new(
+                        Icon::Lut,
+                        "拖入 .cube LUT 与参考图片/视频",
+                        "支持 3D LUT 色彩与光影独立分离；视频实时预览走 libmpv + D3D11 GPU 主路",
+                    ))
+                    .on_split_change(cx.listener(|this, r: &f32, _, cx| {
+                        this.split_ratio = *r;
+                        cx.notify();
+                    }))
+                    .on_drop_paths(cx.listener(|this, paths: &Vec<PathBuf>, window, cx| {
+                        this.handle_dropped_paths(paths, window, cx);
+                    })),
+            );
 
         // 视频播放控制条（严格 D4：仅 libmpv 实时播放；缺失时只展示设置引导按钮）
         let video_bar = match self.media_kind {
@@ -544,15 +551,86 @@ impl Render for SplitLutPage {
         });
 
         // 右侧参数与导出控制面板
-        let mode_idx = match self.params.mode.as_str() {
-            "light" => 1,
-            "rebuild" => 2,
-            "original" => 3,
-            _ => 0,
-        };
         let is_original_mode = self.params.mode == "original";
         let color_enabled = !is_original_mode && self.params.mode != "light";
         let light_enabled = !is_original_mode && self.params.mode != "color";
+        let mode_card = |cx: &mut Context<Self>,
+                         mode: &'static str,
+                         idx: usize,
+                         title: &'static str,
+                         desc: &'static str| {
+            let selected = self.params.mode == mode;
+            div()
+                .id(format!("LutMode-{mode}"))
+                .test_support()
+                .role(Role::Button)
+                .accessibility_id(format!("LutModeSegmented-{idx}"))
+                .aria_label(title)
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .flex_1()
+                .min_w_0()
+                .p(px(10.0))
+                .rounded(px(radius::CONTROL))
+                .border_1()
+                .border_color(if selected {
+                    tokens.accent.base
+                } else {
+                    tokens.border.normal
+                })
+                .bg(if selected {
+                    tokens.accent.subtle
+                } else {
+                    tokens.surface.inset
+                })
+                .cursor(CursorStyle::PointingHand)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.set_mode(mode, window, cx);
+                }))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text.primary)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(tokens.text.secondary)
+                        .child(desc),
+                )
+        };
+        let mode_grid = div()
+            .id("LutModeSegmented")
+            .test_support()
+            .accessibility_id("LutModeSegmented")
+            .flex()
+            .flex_col()
+            .gap(px(7.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(7.0))
+                    .child(mode_card(cx, "color", 0, "保留色彩", "保持原片明暗"))
+                    .child(mode_card(cx, "light", 1, "保留明暗", "保持原片色彩")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(7.0))
+                    .child(mode_card(
+                        cx,
+                        "rebuild",
+                        2,
+                        "色彩明暗混合",
+                        "分别调节色彩与明暗比例",
+                    ))
+                    .child(mode_card(cx, "original", 3, "原始效果", "直接套用原 LUT")),
+            );
 
         let controls_panel = div()
             .flex()
@@ -585,24 +663,7 @@ impl Render for SplitLutPage {
                                         })),
                                 ),
                         )
-                        .child(
-                            Segmented::new(
-                                "LutModeSegmented",
-                                ["仅色彩", "仅光影", "重构", "原始"],
-                                mode_idx,
-                            )
-                            .on_change(cx.listener(
-                                |this, idx: &usize, window, cx| {
-                                    let m = match *idx {
-                                        1 => "light",
-                                        2 => "rebuild",
-                                        3 => "original",
-                                        _ => "color",
-                                    };
-                                    this.set_mode(m, window, cx);
-                                },
-                            )),
-                        )
+                        .child(mode_grid)
                         .child(
                             div()
                                 .flex()
@@ -959,7 +1020,7 @@ impl Render for SplitLutPage {
                                 .items_start()
                                 .gap(px(space::MD))
                                 .child(left_stage_col)
-                                .child(div().w(px(360.0)).flex_shrink_0().child(controls_panel))
+                                .child(div().w(px(344.0)).flex_shrink_0().child(controls_panel))
                         } else {
                             div()
                                 .flex()

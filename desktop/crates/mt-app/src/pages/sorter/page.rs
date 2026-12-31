@@ -1,13 +1,21 @@
 use crate::app_state::AppState;
 use crate::pages::{NavParam, PageId, StudioPage};
 use crate::shell::toast::{ToastSeverity, ToastSpec};
-use gpui_kit::{App, Context, FocusHandle, Focusable, Task, Window};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable, SharedString, Subscription,
+    Task, Window,
+};
 use mt_backend::CancelToken;
 use mt_services::{
     CategorySlot, SorterGroupMode, SorterMode, SorterRunResult, SorterScanConfig, SorterScanResult,
 };
-use mt_ui::{ConfirmSpec, NoticeSeverity, confirm};
+use mt_ui::{
+    ConfirmSpec, IndexPath, NoticeSeverity, SearchableVec, SelectEvent, SelectState, confirm,
+};
 use std::path::{Path, PathBuf};
+
+pub const SORTER_MODE_LABELS: [&str; 3] = ["按后缀", "按方向 · 快速", "按方向 · 准确（ONNX）"];
+pub const SORTER_GROUP_LABELS: [&str; 3] = ["自动识别日期文件夹", "整个选中目录一组", "按日期分组"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SorterViewMode {
@@ -43,17 +51,89 @@ pub struct SorterPage {
     pub undo_hint: String,
     pub status_notice: Option<(NoticeSeverity, String, String)>,
 
+    pub mode_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub group_select: Entity<SelectState<SearchableVec<SharedString>>>,
+
+    _subs: Vec<Subscription>,
     cancel_token: Option<CancelToken>,
     bg_task: Option<Task<()>>,
 }
 
 impl SorterPage {
-    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mode: SorterMode = SorterMode::OrientationFast;
+        let group_mode: SorterGroupMode = SorterGroupMode::AutoDate;
+        let mode_idx = match mode {
+            SorterMode::Extension => 0,
+            SorterMode::OrientationFast => 1,
+            SorterMode::OrientationAccurate => 2,
+        };
+        let group_idx = match group_mode {
+            SorterGroupMode::AutoDate => 0,
+            SorterGroupMode::SingleGroup => 1,
+            SorterGroupMode::ByDate => 2,
+        };
+        let mode_labels: Vec<SharedString> =
+            SORTER_MODE_LABELS.iter().map(|s| (*s).into()).collect();
+        let group_labels: Vec<SharedString> =
+            SORTER_GROUP_LABELS.iter().map(|s| (*s).into()).collect();
+        let mode_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(mode_labels),
+                Some(IndexPath::new(mode_idx)),
+                window,
+                cx,
+            )
+        });
+        let group_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(group_labels),
+                Some(IndexPath::new(group_idx)),
+                window,
+                cx,
+            )
+        });
+
+        let mut subs = Vec::new();
+        subs.push(cx.subscribe_in(
+            &mode_select,
+            window,
+            |this, state, ev: &SelectEvent<SearchableVec<SharedString>>, _, cx| {
+                if matches!(ev, SelectEvent::Confirm(_))
+                    && let Some(idx) = state.read(cx).selected_index(cx)
+                {
+                    this.mode = match idx.row {
+                        0 => SorterMode::Extension,
+                        2 => SorterMode::OrientationAccurate,
+                        _ => SorterMode::OrientationFast,
+                    };
+                    this.scan_result = None;
+                    cx.notify();
+                }
+            },
+        ));
+        subs.push(cx.subscribe_in(
+            &group_select,
+            window,
+            |this, state, ev: &SelectEvent<SearchableVec<SharedString>>, _, cx| {
+                if matches!(ev, SelectEvent::Confirm(_))
+                    && let Some(idx) = state.read(cx).selected_index(cx)
+                {
+                    this.group_mode = match idx.row {
+                        1 => SorterGroupMode::SingleGroup,
+                        2 => SorterGroupMode::ByDate,
+                        _ => SorterGroupMode::AutoDate,
+                    };
+                    cx.notify();
+                }
+            },
+        ));
+
         Self {
             focus_handle: cx.focus_handle(),
             root_path: String::new(),
-            mode: SorterMode::OrientationFast,
-            group_mode: SorterGroupMode::AutoDate,
+            mode,
+            group_mode,
             view_mode: SorterViewMode::Grouped,
             active_slot_filter: None,
             delete_originals_after_verify: false,
@@ -72,6 +152,9 @@ impl SorterPage {
             undo_available: false,
             undo_hint: String::new(),
             status_notice: None,
+            mode_select,
+            group_select,
+            _subs: subs,
             cancel_token: None,
             bg_task: None,
         }

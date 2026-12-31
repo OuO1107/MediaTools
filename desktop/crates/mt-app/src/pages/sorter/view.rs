@@ -4,11 +4,11 @@ use gpui_kit::{
     Context, ExternalPaths, FontWeight, InteractiveElement, IntoElement, ParentElement as _,
     Render, StatefulInteractiveElement, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
-use mt_services::{CategorySlot, SorterGroupMode, SorterMode};
+use mt_services::{CategorySlot, SorterMode};
 use mt_ui::{
     ActiveTokens as _, Badge, BadgeTone, Button, Card, Checkbox, Disclosure, EmptyState, Icon,
     InlineNotice, NumberField, PageScaffold, PathField, ProgressLine, ScrollableElement as _,
-    Segmented, Switch, WidthClass, font_size, radius, space,
+    Segmented, Select, Switch, WidthClass, font_size, radius, space,
 };
 use std::collections::BTreeMap;
 
@@ -44,209 +44,219 @@ impl Render for SorterPage {
                 )
             });
 
-        let mode_idx = match self.mode {
-            SorterMode::Extension => 0,
-            SorterMode::OrientationFast => 1,
-            SorterMode::OrientationAccurate => 2,
+        let section_label = |text: &'static str| {
+            div()
+                .text_size(px(font_size::LABEL))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens.text.tertiary)
+                .child(text)
         };
-        let group_idx = match self.group_mode {
-            SorterGroupMode::AutoDate => 0,
-            SorterGroupMode::SingleGroup => 1,
-            SorterGroupMode::ByDate => 2,
+        let mode_hint = match self.mode {
+            SorterMode::OrientationFast => {
+                "同卷直接移动，拿不准的留在原地。撤销只恢复位置，不校验文件内容。"
+            }
+            SorterMode::OrientationAccurate => {
+                "视频分横、竖、方版，图片按后缀。核验后归档原件，拿不准的留在原地。"
+            }
+            SorterMode::Extension => "图片、RAW 和视频按文件后缀归类",
         };
 
-        // 顶部配置与操作卡
-        let config_card =
-            Card::new().child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(space::MD))
-                    .child(
-                        PathField::new("SorterRootPath", self.root_path.clone())
-                            .placeholder("选择或拖入要整理的素材文件夹")
-                            .disabled(busy)
-                            .on_choose(
-                                "SorterPickFolderButton",
-                                "选择素材目录",
-                                cx.listener(|this, _, _, cx| this.pick_root_folder(cx)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(space::MD))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap(px(space::SM))
-                                    .child(
-                                        Segmented::new(
-                                            "SorterModeSelector",
-                                            ["按扩展名", "横竖屏 · 快速", "横竖屏 · ONNX 准确"],
-                                            mode_idx,
-                                        )
-                                        .disabled(busy)
-                                        .on_change(
-                                            cx.listener(|this, idx: &usize, _, cx| {
-                                                this.mode = match *idx {
-                                                    0 => SorterMode::Extension,
-                                                    2 => SorterMode::OrientationAccurate,
-                                                    _ => SorterMode::OrientationFast,
-                                                };
-                                                this.scan_result = None;
-                                                cx.notify();
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        Segmented::new(
-                                            "SorterGroupSelector",
-                                            ["自动日期", "单组归并", "按拍摄日期"],
-                                            group_idx,
-                                        )
-                                        .disabled(busy)
-                                        .on_change(
-                                            cx.listener(|this, idx: &usize, _, cx| {
-                                                this.group_mode = match *idx {
-                                                    1 => SorterGroupMode::SingleGroup,
-                                                    2 => SorterGroupMode::ByDate,
-                                                    _ => SorterGroupMode::AutoDate,
-                                                };
-                                                cx.notify();
-                                            }),
-                                        ),
-                                    ),
+        // 左列配置与操作卡
+        let config_card = Card::new().child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.0))
+                        .child(section_label("目标目录"))
+                        .child(
+                            PathField::new("SorterRootPath", self.root_path.clone())
+                                .placeholder("选择或拖入要整理的素材文件夹")
+                                .disabled(busy)
+                                .on_choose(
+                                    "SorterPickFolderButton",
+                                    "选择素材目录",
+                                    cx.listener(|this, _, _, cx| this.pick_root_folder(cx)),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(7.0))
+                        .child(section_label("分类方式"))
+                        .child(Select::new("SorterModeSelector", &self.mode_select).disabled(busy))
+                        .child(
+                            div()
+                                .text_size(px(font_size::CAPTION))
+                                .text_color(tokens.text.secondary)
+                                .child(mode_hint),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(7.0))
+                        .child(section_label("分组方式"))
+                        .child(
+                            Select::new("SorterGroupSelector", &self.group_select).disabled(busy),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(space::SM))
+                        .child(
+                            div()
+                                .text_size(px(13.0))
+                                .text_color(tokens.text.primary)
+                                .child("校验通过后删除视频原件"),
+                        )
+                        .child(
+                            Switch::new(
+                                "SorterDeleteOriginalsCheck",
+                                self.delete_originals_after_verify,
+                                "",
                             )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(space::SM))
-                                    .child(
-                                        Button::new("SorterScanButton", "扫描预览")
-                                            .secondary()
-                                            .icon(Icon::Search)
-                                            .busy(self.is_scanning)
-                                            .disabled(busy || self.root_path.is_empty())
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.scan_directory(window, cx);
-                                            })),
-                                    )
-                                    .child(
-                                        Button::new("SorterStartButton", "开始整理")
-                                            .cta()
-                                            .icon(Icon::Sorter)
-                                            .busy(self.is_sorting)
-                                            .disabled(busy || self.scan_result.is_none())
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.execute_sort(window, cx);
-                                            })),
-                                    )
-                                    .when(busy, |d| {
-                                        d.child(
-                                            Button::new("SorterCancelButton", "取消")
-                                                .danger()
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.cancel_active(cx);
-                                                })),
+                            .disabled(busy || !orientation_mode)
+                            .on_change(cx.listener(
+                                |this, v: &bool, _, cx| {
+                                    this.delete_originals_after_verify = *v;
+                                    cx.notify();
+                                },
+                            )),
+                        ),
+                )
+                .child(
+                    Disclosure::new("SorterAdvancedExpander", "高级设置", self.advanced_open)
+                        .on_toggle(cx.listener(|this, open: &bool, _, cx| {
+                            this.advanced_open = *open;
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(10.0))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap(px(space::SM))
+                                        .child(
+                                            div()
+                                                .text_size(px(13.0))
+                                                .text_color(tokens.text.primary)
+                                                .child("方向识别并发数"),
                                         )
-                                    }),
-                            ),
-                    )
-                    .child(
-                        Disclosure::new("SorterAdvancedExpander", "高级设置", self.advanced_open)
-                            .on_toggle(cx.listener(|this, open: &bool, _, cx| {
-                                this.advanced_open = *open;
-                                cx.notify();
-                            }))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap(px(space::LG))
-                                    .when(orientation_mode, |d| {
-                                        d.child(
-                                            Checkbox::new(
-                                                "SorterDeleteOriginalsCheck",
-                                                self.delete_originals_after_verify,
-                                                "拷贝并校验一致后删除原文件（默认保留原件）",
+                                        .child(
+                                            NumberField::new(
+                                                "SorterWorkersInput",
+                                                self.workers,
+                                                1.0,
+                                                16.0,
+                                                1.0,
                                             )
+                                            .unit(" 线程")
                                             .disabled(busy)
-                                            .on_change(cx.listener(|this, v: &bool, _, cx| {
-                                                this.delete_originals_after_verify = *v;
+                                            .on_change(cx.listener(|this, v: &f64, _, cx| {
+                                                this.workers = *v;
                                                 cx.notify();
                                             })),
-                                        )
-                                    })
-                                    .child(
-                                        Checkbox::new(
-                                            "SorterOpenOutputCheck",
-                                            self.open_output_after_sort,
-                                            "整理完成后打开目录",
+                                        ),
+                                )
+                                .when(self.mode == SorterMode::OrientationAccurate, |d| {
+                                    d.child(
+                                        Switch::new(
+                                            "SorterDirectMlSwitch",
+                                            self.enable_direct_ml,
+                                            "ONNX DirectML GPU 加速",
                                         )
                                         .disabled(busy)
                                         .on_change(
                                             cx.listener(|this, v: &bool, _, cx| {
-                                                this.open_output_after_sort = *v;
+                                                this.enable_direct_ml = *v;
                                                 cx.notify();
                                             }),
                                         ),
                                     )
-                                    .when(self.mode == SorterMode::OrientationAccurate, |d| {
-                                        d.child(
-                                            Switch::new(
-                                                "SorterDirectMlSwitch",
-                                                self.enable_direct_ml,
-                                                "ONNX DirectML GPU 加速",
-                                            )
-                                            .disabled(busy)
-                                            .on_change(cx.listener(|this, v: &bool, _, cx| {
-                                                this.enable_direct_ml = *v;
-                                                cx.notify();
-                                            })),
-                                        )
-                                    })
-                                    .child(
-                                        NumberField::new(
-                                            "SorterWorkersInput",
-                                            self.workers,
-                                            1.0,
-                                            16.0,
-                                            1.0,
-                                        )
-                                        .unit(" 线程")
-                                        .disabled(busy)
-                                        .on_change(
-                                            cx.listener(|this, v: &f64, _, cx| {
-                                                this.workers = *v;
-                                                cx.notify();
-                                            }),
-                                        ),
-                                    ),
-                            ),
-                    )
-                    .when(busy || self.progress.is_some(), |d| {
-                        d.child(ProgressLine::new("SorterOperationProgress", self.progress))
-                    })
-                    .child(
-                        div()
-                            .id("SorterStatus")
-                            .text_size(px(font_size::CAPTION))
-                            .text_color(tokens.text.secondary)
-                            .child(self.status_text.clone()),
-                    ),
-            );
+                                })
+                                .child(
+                                    Checkbox::new(
+                                        "SorterOpenOutputCheck",
+                                        self.open_output_after_sort,
+                                        "整理完成后打开目录",
+                                    )
+                                    .disabled(busy)
+                                    .on_change(cx.listener(
+                                        |this, v: &bool, _, cx| {
+                                            this.open_output_after_sort = *v;
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
+                        ),
+                )
+                .when(busy || self.progress.is_some(), |d| {
+                    d.child(ProgressLine::new("SorterOperationProgress", self.progress))
+                })
+                .child(
+                    div()
+                        .id("SorterStatus")
+                        .text_size(px(font_size::CAPTION))
+                        .text_color(tokens.text.secondary)
+                        .child(self.status_text.clone()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.0))
+                        .child(
+                            Button::new("SorterScanButton", "扫描预览")
+                                .secondary()
+                                .full_width()
+                                .icon(Icon::Search)
+                                .busy(self.is_scanning)
+                                .disabled(busy || self.root_path.is_empty())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.scan_directory(window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("SorterStartButton", "开始整理")
+                                .cta()
+                                .full_width()
+                                .icon(Icon::Sorter)
+                                .busy(self.is_sorting)
+                                .disabled(busy || self.scan_result.is_none())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.execute_sort(window, cx);
+                                })),
+                        )
+                        .when(busy, |d| {
+                            d.child(
+                                Button::new("SorterCancelButton", "取消")
+                                    .secondary()
+                                    .full_width()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.cancel_active(cx);
+                                    })),
+                            )
+                        }),
+                ),
+        );
 
         // 一键撤销条
         let undo_card = if self.undo_manifest_path.is_some() {
@@ -613,18 +623,49 @@ impl Render for SorterPage {
             }))
             .child(
                 PageScaffold::new("素材整理")
-                    .subtitle("按文件后缀或画面方向分类，先扫描预览，整理后可撤销")
                     .insets(PageId::Sorter.insets())
                     .actions([header_actions.into_any_element()])
-                    .body(move |_: WidthClass| {
+                    .body(move |width: WidthClass| {
+                        let columns = if width == WidthClass::Wide {
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_start()
+                                .gap(px(12.0))
+                                .child(
+                                    div()
+                                        .w(px(308.0))
+                                        .flex_shrink_0()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(12.0))
+                                        .child(config_card),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(12.0))
+                                        .when_some(undo_card, |d, u| d.child(u))
+                                        .child(results_card),
+                                )
+                        } else {
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(12.0))
+                                .child(config_card)
+                                .when_some(undo_card, |d, u| d.child(u))
+                                .child(results_card)
+                        };
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(space::MD))
+                            .gap(px(12.0))
                             .when_some(notice_el, |d, n| d.child(n))
-                            .child(config_card)
-                            .when_some(undo_card, |d, u| d.child(u))
-                            .child(results_card)
+                            .child(columns)
                     }),
             )
     }

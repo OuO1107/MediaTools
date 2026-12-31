@@ -10,8 +10,8 @@ use gpui_kit::{
 use mt_contract::timeline::DiscoveredDraft;
 use mt_ui::{
     ActiveTokens as _, Badge, BadgeTone, Button, Card, Disclosure, EmptyState, Icon, InlineNotice,
-    PageScaffold, ProgressLine, QueueList, Select, Switch, TextField, Tokens, font_size, layout,
-    radius, space,
+    PageScaffold, ProgressLine, QueueList, Select, Switch, TextField, Tokens, WidthClass,
+    font_size, layout, radius, space,
 };
 use std::path::Path;
 
@@ -308,52 +308,12 @@ impl Render for TimelinePage {
 
         let draft_list = self.render_draft_list(&rows, &tokens, cx);
 
-        let draft_panel = Card::new().padding(12.0).child(
+        let draft_panel = Card::new().padding(8.0).child(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(space::SM))
                 .w_full()
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(space::SM))
-                        .child(
-                            div()
-                                .text_size(px(font_size::CARD_TITLE))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens.text.primary)
-                                .child("草稿库"),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(6.0))
-                                .child(
-                                    Button::new("TimelineScanButton", "扫描草稿")
-                                        .compact()
-                                        .icon(Icon::RefreshCw)
-                                        .busy(self.is_scanning)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.refresh_scan(true, window, cx);
-                                        })),
-                                )
-                                .child(
-                                    Button::new("TimelinePickRootButton", "选择根目录")
-                                        .secondary()
-                                        .compact()
-                                        .icon(Icon::Folder)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.pick_root_folder(window, cx);
-                                        })),
-                                ),
-                        ),
-                )
                 .child(
                     div()
                         .id("TimelineDraftRefreshText")
@@ -491,6 +451,26 @@ impl Render for TimelinePage {
                 )
         };
 
+        // 起始时间码与 DF/NDF
+        let df_allowed = self.df_allowed();
+        let mode = self.timecode_mode;
+        let fps_value = self.timeline.as_ref().map(|t| t.fps).unwrap_or(0.0);
+        let df_btn = Button::new("TimelineDfSegment", "DF 丢帧")
+            .on_click(cx.listener(|this, _, _, cx| this.set_timecode_mode(0, cx)))
+            .disabled(!df_allowed);
+        let df_btn = if mode == 0 {
+            df_btn.primary()
+        } else {
+            df_btn.secondary()
+        };
+        let ndf_btn = Button::new("TimelineNdfSegment", "NDF 非丢帧")
+            .on_click(cx.listener(|this, _, _, cx| this.set_timecode_mode(1, cx)));
+        let ndf_btn = if mode == 1 {
+            ndf_btn.primary()
+        } else {
+            ndf_btn.secondary()
+        };
+
         let header_card = Card::new().padding(12.0).child(
             div()
                 .flex()
@@ -521,47 +501,6 @@ impl Render for TimelinePage {
                                 .child(Badge::new(tag, tag_tone)),
                         ),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(space::MD))
-                        .child(meta_item("TimelineDurationText", "时长", dur_text))
-                        .child(meta_item("TimelineFpsText", "帧率", fps_text))
-                        .child(meta_item("TimelineResolutionText", "分辨率", res_text))
-                        .child(meta_item("TimelineClipsText", "片段", clips_text))
-                        .child(meta_item("TimelineFlagsText", "标记", flags_text)),
-                ),
-        );
-
-        // 起始时间码与 DF/NDF
-        let df_allowed = self.df_allowed();
-        let mode = self.timecode_mode;
-        let fps_value = self.timeline.as_ref().map(|t| t.fps).unwrap_or(0.0);
-        let df_btn = Button::new("TimelineDfSegment", "DF 丢帧")
-            .on_click(cx.listener(|this, _, _, cx| this.set_timecode_mode(0, cx)))
-            .disabled(!df_allowed);
-        let df_btn = if mode == 0 {
-            df_btn.primary()
-        } else {
-            df_btn.secondary()
-        };
-        let ndf_btn = Button::new("TimelineNdfSegment", "NDF 非丢帧")
-            .on_click(cx.listener(|this, _, _, cx| this.set_timecode_mode(1, cx)));
-        let ndf_btn = if mode == 1 {
-            ndf_btn.primary()
-        } else {
-            ndf_btn.secondary()
-        };
-
-        let timecode_card = Card::new().padding(12.0).child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(space::SM))
-                .w_full()
                 .child(
                     div()
                         .flex()
@@ -602,7 +541,20 @@ impl Render for TimelinePage {
                                 "当前草稿帧率 {fps_value:.2} fps 不是 29.97 / 59.94，DF 丢帧不可用，已使用 NDF。"
                             )),
                     )
-                }),
+                })
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(space::MD))
+                        .child(meta_item("TimelineDurationText", "时长", dur_text))
+                        .child(meta_item("TimelineFpsText", "帧率", fps_text))
+                        .child(meta_item("TimelineResolutionText", "分辨率", res_text))
+                        .child(meta_item("TimelineClipsText", "片段", clips_text))
+                        .child(meta_item("TimelineFlagsText", "标记", flags_text)),
+                ),
         );
 
         // 看板
@@ -1163,44 +1115,28 @@ impl Render for TimelinePage {
                 ),
         );
 
+        let header_actions = [
+            Button::new("TimelineScanButton", "发现草稿")
+                .compact()
+                .icon(Icon::RefreshCw)
+                .busy(self.is_scanning)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.refresh_scan(true, window, cx);
+                }))
+                .into_any_element(),
+            Button::new("TimelinePickRootButton", "选择目录")
+                .secondary()
+                .compact()
+                .icon(Icon::Folder)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.pick_root_folder(window, cx);
+                }))
+                .into_any_element(),
+        ];
+
         let viewport_h = f32::from(window.viewport_size().height);
         let body_h = (viewport_h - 170.0).max(520.0);
-        let footer_reserved = if self.done_output_path.is_some() {
-            330.0
-        } else if self.result_notice.is_some() {
-            210.0
-        } else {
-            132.0
-        };
-        let row_h = (body_h - footer_reserved - space::MD).max(320.0);
-
-        let control_col = div()
-            .id("TimelineControlScroll")
-            .w(px(360.0))
-            .flex_none()
-            .h(px(row_h))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(px(space::MD))
-            .pr(px(4.0))
-            .pb(px(space::MD))
-            .child(header_card)
-            .child(timecode_card)
-            .child(advanced);
-
-        let preview_col = div()
-            .id("TimelinePreviewScroll")
-            .flex_1()
-            .min_w_0()
-            .h(px(row_h))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(px(space::MD))
-            .pr(px(4.0))
-            .pb(px(space::MD))
-            .child(board_card);
+        let row_h = (body_h - space::MD).max(320.0);
 
         div()
             .id("TimelinePage")
@@ -1210,35 +1146,57 @@ impl Render for TimelinePage {
             .w_full()
             .child(
                 PageScaffold::new("时间线转换")
-                    .subtitle("发现剪映草稿、预览多轨时间线并导出达芬奇 XML")
                     .badge(Badge::new(tag, tag_tone))
                     .insets(layout::TIMELINE_INSETS)
-                    .body(move |_| {
-                        div()
+                    .actions(header_actions)
+                    .body(move |width: WidthClass| {
+                        let wide = width == WidthClass::Wide;
+                        let draft_col = div()
+                            .id("TimelineLeftScroll")
+                            .w_full()
+                            .when(wide, |d| {
+                                d.w(px(288.0))
+                                    .flex_shrink_0()
+                                    .h(px(row_h))
+                                    .overflow_y_scroll()
+                            })
+                            .child(draft_panel);
+                        let right_scroll = div()
+                            .id("TimelinePreviewScroll")
                             .flex()
                             .flex_col()
-                            .gap(px(space::MD))
+                            .gap(px(12.0))
                             .w_full()
+                            .when(wide, |d| {
+                                d.h(px(row_h))
+                                    .min_h(px(0.0))
+                                    .overflow_y_scroll()
+                                    .pb(px(170.0))
+                                    .pr(px(4.0))
+                            })
+                            .child(header_card)
+                            .child(board_card)
+                            .child(advanced);
+                        let right_col = div()
+                            .relative()
+                            .w_full()
+                            .when(wide, |d| d.flex_1().min_w_0())
+                            .child(right_scroll)
                             .child(
                                 div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_start()
-                                    .gap(px(space::MD))
                                     .w_full()
-                                    .child(
-                                        div()
-                                            .id("TimelineLeftScroll")
-                                            .w(px(320.0))
-                                            .flex_none()
-                                            .h(px(row_h))
-                                            .overflow_y_scroll()
-                                            .child(draft_panel),
-                                    )
-                                    .child(control_col)
-                                    .child(preview_col),
-                            )
-                            .child(action_card)
+                                    .when(wide, |d| {
+                                        d.absolute().left(px(0.0)).right(px(0.0)).bottom(px(0.0))
+                                    })
+                                    .child(action_card),
+                            );
+                        div()
+                            .flex()
+                            .w_full()
+                            .when(wide, |d| d.flex_row().items_start().gap(px(12.0)))
+                            .when(!wide, |d| d.flex_col().gap(px(12.0)))
+                            .child(draft_col)
+                            .child(right_col)
                     }),
             )
     }

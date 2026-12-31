@@ -14,9 +14,11 @@ use crate::shell::sidebar::render_sidebar;
 use crate::shell::titlebar::{TitleBarProps, render_titlebar};
 use crate::shell::toast::{ToastQueue, ToastSeverity, ToastSpec, render_toast_overlay};
 use crate::task_hub::TaskSnapshot;
+use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    ParentElement as _, Render, Styled as _, Task, Window, div, prelude::FluentBuilder as _, px,
+    Animation, AnimationExt, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
+    Focusable, InteractiveElement, IntoElement, ParentElement as _, Render, Styled as _, Task,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 use mt_ui::{
     ActiveTokens as _, InputState, Scheme, ScrollableElement as _, font_size, layout, motion,
@@ -34,6 +36,7 @@ pub enum OverlayMode {
 
 pub struct AppShell {
     active_page: PageId,
+    nav_epoch: u64,
     pages: HashMap<PageId, PageSlot>,
     sidebar_open: bool,
     hovered_dock: Option<usize>,
@@ -139,6 +142,7 @@ impl AppShell {
 
         Self {
             active_page: initial_page,
+            nav_epoch: 0,
             pages,
             sidebar_open: false,
             hovered_dock: None,
@@ -247,6 +251,7 @@ impl AppShell {
         next.on_enter(param, window, cx);
 
         self.active_page = target;
+        self.nav_epoch = self.nav_epoch.wrapping_add(1);
         // 记忆上次访问页（仅在非隔离/可写模式下后台落盘，避免阻塞切页）
         let settings = cx.global::<AppState>().settings.clone();
         let key = target.key().to_string();
@@ -456,11 +461,21 @@ impl Render for AppShell {
         );
 
         let content_pane = div()
+            .relative()
             .flex_1()
             .min_w_0()
             .h_full()
             .overflow_y_scrollbar()
-            .when_some(active_view, |d, view| d.child(view));
+            .when_some(active_view, |d, view| d.child(view))
+            .with_animation(
+                (
+                    ElementId::Name("PageEnter".into()),
+                    self.nav_epoch.to_string(),
+                ),
+                Animation::new(Duration::from_millis(185))
+                    .with_easing(cubic_bezier(0.16, 1.0, 0.3, 1.0)),
+                |el, t| el.top(px((1.0 - t) * 5.0)),
+            );
 
         let mut body_row = div().flex().flex_row().items_stretch().size_full();
         if self.sidebar_open && !overlay_sidebar {
@@ -469,6 +484,7 @@ impl Render for AppShell {
                 false,
                 on_select_page.clone(),
                 None,
+                window,
                 cx,
             ));
         }
@@ -552,6 +568,7 @@ impl Render for AppShell {
                 true,
                 on_select_page.clone(),
                 Some(dismiss_sidebar),
+                window,
                 cx,
             ));
         }
@@ -584,8 +601,9 @@ impl Render for AppShell {
             OverlayMode::None => {}
         }
 
+        let toast_seq = self.toasts.seq();
         if let Some(current_toast) = self.toasts.current() {
-            root = root.child(render_toast_overlay(current_toast, window, cx));
+            root = root.child(render_toast_overlay(current_toast, toast_seq, window, cx));
         }
 
         root

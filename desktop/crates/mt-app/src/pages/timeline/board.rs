@@ -5,7 +5,7 @@ use gpui_kit::{
     TestSupportExt as _, canvas, div, prelude::FluentBuilder as _, px, relative,
 };
 use mt_contract::timeline::ParsedTimeline;
-use mt_ui::{ActiveTokens as _, font_size, radius};
+use mt_ui::{ActiveTokens as _, font_size, fonts, radius};
 
 pub const TRACK_LEFT: f32 = 56.0;
 pub const TRACK_RIGHT: f32 = 16.0;
@@ -146,6 +146,35 @@ fn format_ruler_time(seconds: f64) -> String {
 
 pub fn render_timeline_board(page: &TimelinePage, cx: &mut Context<TimelinePage>) -> AnyElement {
     let tokens = *cx.tokens();
+    let is_empty = page.timeline.is_none()
+        || page
+            .timeline
+            .as_ref()
+            .is_some_and(|t| t.duration_microseconds <= 0 && t.clips.is_empty());
+    if is_empty {
+        return div()
+            .id("TimelineBoard")
+            .test_support()
+            .accessibility_id("TimelineBoard")
+            .relative()
+            .w_full()
+            .h(px(210.0))
+            .rounded(px(radius::INNER))
+            .bg(tokens.surface.inset)
+            .border_1()
+            .border_color(tokens.border.normal)
+            .overflow_hidden()
+            .child(
+                div()
+                    .absolute()
+                    .left(px(16.0))
+                    .top(px(78.0))
+                    .text_size(px(12.0))
+                    .text_color(tokens.text.secondary)
+                    .child("选择草稿后显示真实时间线"),
+            )
+            .into_any_element();
+    }
     let (lanes, _hidden) = visible_lanes(page);
     let duration = page.effective_duration().max(0.001);
     let zoom = page.zoom.clamp(1.0, 4.0);
@@ -176,7 +205,10 @@ pub fn render_timeline_board(page: &TimelinePage, cx: &mut Context<TimelinePage>
 
     // 刻度标尺
     let track_est = page.board_width.get().max(200.0);
-    let ticks = ((track_est / 80.0).floor() as usize).clamp(1, 6);
+    let ticks = ((track_est - TRACK_LEFT - TRACK_RIGHT) / 80.0)
+        .floor()
+        .clamp(1.0, 6.0) as usize;
+    let mut tick_lines: Vec<AnyElement> = Vec::new();
     let ruler = div()
         .flex()
         .flex_row()
@@ -193,23 +225,46 @@ pub fn render_timeline_board(page: &TimelinePage, cx: &mut Context<TimelinePage>
                 .children((0..=ticks).map(|i| {
                     let frac = i as f32 / ticks as f32;
                     let t = (view_start + window_len * frac) as f64 * duration;
+                    let time = format_ruler_time(t);
+                    let label_w = time.chars().count() as f32 * 6.4 + 6.0;
+                    let x = track_est * frac;
+                    let max_left = (track_est - label_w).max(2.0);
+                    let delta = (x - label_w / 2.0).clamp(2.0, max_left) - x;
+                    tick_lines.push(
+                        div()
+                            .absolute()
+                            .left(relative(frac))
+                            .top(px(0.0))
+                            .bottom(px(0.0))
+                            .w(px(1.0))
+                            .bg(tokens.border.strong)
+                            .into_any_element(),
+                    );
                     div()
                         .absolute()
-                        .left(relative(frac.min(0.985)))
-                        .top(px(4.0))
-                        .flex()
-                        .flex_col()
-                        .items_start()
-                        .gap(px(2.0))
+                        .left(relative(frac))
+                        .top(px(5.0))
+                        .w(px(0.0))
                         .child(
                             div()
+                                .absolute()
+                                .left(px(delta))
+                                .whitespace_nowrap()
+                                .font_family(fonts::MONO)
                                 .text_size(px(font_size::BADGE_SMALL))
                                 .text_color(tokens.text.tertiary)
-                                .child(format_ruler_time(t)),
+                                .child(time),
                         )
-                        .child(div().w(px(1.0)).h(px(4.0)).bg(tokens.border.strong))
                 })),
-        );
+        )
+        .child(div().w(px(TRACK_RIGHT)).flex_none());
+    let tick_lines_layer = div()
+        .absolute()
+        .left(px(TRACK_LEFT))
+        .right(px(TRACK_RIGHT))
+        .top(px(0.0))
+        .bottom(px(0.0))
+        .children(tick_lines);
 
     // 标记点行
     let marker_band = if flags.is_empty() {
@@ -541,6 +596,7 @@ pub fn render_timeline_board(page: &TimelinePage, cx: &mut Context<TimelinePage>
                 }
             }),
         )
+        .child(tick_lines_layer)
         .child(
             div()
                 .flex()
