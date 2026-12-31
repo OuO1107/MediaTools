@@ -25,7 +25,13 @@ impl Fixture {
         let dll = std::env::var("MT_BACKEND_DLL").expect("请设置 MT_BACKEND_DLL");
         let backend =
             Arc::new(NativeBackend::load_verified(Path::new(&dll)).expect("校验 DLL ABI"));
-        let root = std::env::temp_dir().join(format!("mt-real-ingest-{}", uuid::Uuid::new_v4()));
+        let isolated = std::env::var_os("MEDIATOOLS_TEST_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        assert!(isolated.is_absolute() && isolated.is_dir());
+        // DLL 以 Windows 扩展路径打开文件。统一来自 Git Bash 的正斜杠。
+        let isolated: PathBuf = isolated.components().collect();
+        let root = isolated.join(format!("mt-real-ingest-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root).expect("新建隔离目录");
         let platform = PlatformBundle::fake(root.clone());
         let source = root.join("原卡");

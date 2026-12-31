@@ -586,6 +586,13 @@ fn update_error(message: String, checked_at: String) -> UpdateCheckResult {
 
 fn verify_sha256(path: &Path, expected_hex: &str) -> Result<(), String> {
     let mut file = std::fs::File::open(path).map_err(|e| format!("打开校验文件失败：{e}"))?;
+    verify_file_sha256(&mut file, expected_hex)
+}
+
+pub(crate) fn verify_file_sha256(
+    file: &mut std::fs::File,
+    expected_hex: &str,
+) -> Result<(), String> {
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {

@@ -26,6 +26,35 @@ fn test_root() -> PathBuf {
     root
 }
 
+#[cfg(windows)]
+#[test]
+#[ignore = "需真实 DLL、Windows DPAPI 与独立测试目录"]
+fn real_parser_dpapi_roundtrip() {
+    use mt_services::{AssetParserService, ParserAuthCredentials};
+    let root = test_root().join(format!("parser-{}", uuid::Uuid::new_v4()));
+    let mut platform = PlatformBundle::fake(root.clone());
+    platform.dpapi = Arc::new(mt_platform::Win32DpapiStore);
+    let file = platform.paths.parser_auth_candidates()[0].clone();
+    assert!(file.starts_with(&root));
+    let parser = AssetParserService::new(backend(), platform.clone());
+    let test_input = ParserAuthCredentials {
+        email: "phase3@example.invalid".into(),
+        password: uuid::Uuid::new_v4().to_string(),
+        session_id: String::new(),
+    };
+    parser.save_credentials(&test_input).expect("隔离保存");
+    let bytes = fs::read(&file).expect("读取测试密文");
+    assert!(
+        !bytes
+            .windows(test_input.password.len())
+            .any(|window| window == test_input.password.as_bytes())
+    );
+    let reader = AssetParserService::new(backend(), platform);
+    let roundtrip = reader.load_credentials().expect("重建服务后回读");
+    assert!(roundtrip.password == test_input.password && roundtrip.email == test_input.email);
+    fs::remove_dir_all(root).expect("清理独立测试目录");
+}
+
 #[test]
 #[ignore = "需真实 DLL、隔离目录及测试库的透明 PNG 与照片"]
 fn real_watermark_two_slots_export_png() {

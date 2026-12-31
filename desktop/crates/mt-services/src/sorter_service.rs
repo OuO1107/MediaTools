@@ -426,11 +426,14 @@ impl SorterService {
                     )?;
                     rotation_edit = response["edit"].clone();
                 }
-                let result = self.backend.call_raw(names::SORTPLAN_ORIENTATION_PLAN,json!({
-                    "root":root,"source":item.source_path,"options":options(cfg),"metadata":meta,
-                    "currentLength":item.size_bytes,"content":content[index],
-                    "formatSupportsRotationFix":rotation_edit.is_object()
-                }),&[],&ctl).map_err(|e|format!("方向计划失败：{e}"))?;
+                let result = self.backend.call_raw(
+                    names::SORTPLAN_ORIENTATION_PLAN,
+                    json!({
+                        "root": root, "source": item.source_path, "options": options(cfg),
+                        "metadata": meta, "currentLength": item.size_bytes,
+                        "content": content[index], "formatSupportsRotationFix": rotation_edit.is_object()
+                    }), &[], &ctl,
+                ).map_err(|e| format!("方向计划失败：{e}"))?;
                 let plan = &result["plan"];
                 item.slot = match plan["category"].as_str() {
                     Some("image") => CategorySlot::Image,
@@ -552,7 +555,7 @@ impl SorterService {
                 for ((index, (first, force_vote)), pair) in deep
                     .into_iter()
                     .zip(first_frames)
-                    .zip(extra.chunks_exact(2))
+                    .zip(extra.as_chunks::<2>().0)
                 {
                     let [Some(second), Some(third)] = pair else {
                         continue;
@@ -780,7 +783,13 @@ impl SorterService {
                     id
                 };
                 let apply = |kind: &str, target: &str| {
-                    self.state_call(names::SORTSTATE_MANIFEST_APPLY,json!({"sessionId":id,"kind":kind,"source":item.source_path,"target":target}))
+                    self.state_call(
+                        names::SORTSTATE_MANIFEST_APPLY,
+                        json!({
+                            "sessionId": id, "kind": kind,
+                            "source": item.source_path, "target": target
+                        }),
+                    )
                 };
                 if archive {
                     if rotate {
@@ -841,28 +850,58 @@ impl SorterService {
             format!("整理完成：成功 {organized} 项 · 跳过 {skipped} 项 · 需处理 {review} 项")
         };
         let now = crate::format_convert::now_iso8601_utc8();
-        let mut request = json!({"root":root,"success":success,"dryRun":false,"cancelled":cancelled,"generatedAt":now,"markdownTime":now});
-        let report=if cfg.mode==SorterMode::Extension {
-            request["message"]=json!(msg);
-            request["copied"]=json!(organized);
-            request["skipped"]=json!(skipped);
-            request["review"]=json!(review);
-            request["locationRecordPath"]=json!(manifest_path.as_deref().unwrap_or_default());
-            request["outcomes"]=Value::Array(items.iter().map(|item|json!({"source":item.source_path,"target":item.target_path,"copied":item.organized,"archive":if item.organized {item.target_path.as_str()} else {""},"error":item.reason})).collect());
-            self.backend.call::<SortPlanReportExtension>(&request,&CallControl::new())
-        }else{
-            request["options"]=options(cfg);
-            request["manifestPath"]=json!(manifest_path.as_deref().unwrap_or_default());
-            request["resultMessage"]=json!(msg);
-            request["resultVerified"]=json!(organized);
-            request["plans"]=Value::Array(items.iter().map(|item|{
-                let mut plan=item.plan.clone();
-                plan["wasCopied"]=json!(item.organized);
-                if item.slot==CategorySlot::Review {plan["category"]=json!("review");plan["review"]=json!(true);plan["error"]=json!(item.reason);}
-                plan
-            }).collect());
-            self.backend.call::<SortPlanReportOrientation>(&request,&CallControl::new())
-        }.map_err(|e|format!("生成整理报告失败：{e}"))?;
+        let mut request = json!({
+            "root": root, "success": success, "dryRun": false, "cancelled": cancelled,
+            "generatedAt": now, "markdownTime": now
+        });
+        let report = if cfg.mode == SorterMode::Extension {
+            request["message"] = json!(msg);
+            request["copied"] = json!(organized);
+            request["skipped"] = json!(skipped);
+            request["review"] = json!(review);
+            request["locationRecordPath"] = json!(manifest_path.as_deref().unwrap_or_default());
+            request["outcomes"] = Value::Array(
+                items
+                    .iter()
+                    .map(|item| {
+                        let archive = if item.organized {
+                            item.target_path.as_str()
+                        } else {
+                            ""
+                        };
+                        json!({
+                            "source": item.source_path, "target": item.target_path,
+                            "copied": item.organized, "archive": archive, "error": item.reason
+                        })
+                    })
+                    .collect(),
+            );
+            self.backend
+                .call::<SortPlanReportExtension>(&request, &CallControl::new())
+        } else {
+            request["options"] = options(cfg);
+            request["manifestPath"] = json!(manifest_path.as_deref().unwrap_or_default());
+            request["resultMessage"] = json!(msg);
+            request["resultVerified"] = json!(organized);
+            request["plans"] = Value::Array(
+                items
+                    .iter()
+                    .map(|item| {
+                        let mut plan = item.plan.clone();
+                        plan["wasCopied"] = json!(item.organized);
+                        if item.slot == CategorySlot::Review {
+                            plan["category"] = json!("review");
+                            plan["review"] = json!(true);
+                            plan["error"] = json!(item.reason);
+                        }
+                        plan
+                    })
+                    .collect(),
+            );
+            self.backend
+                .call::<SortPlanReportOrientation>(&request, &CallControl::new())
+        }
+        .map_err(|e| format!("生成整理报告失败：{e}"))?;
         Ok(SorterRunResult {
             organized_count: organized,
             skipped_count: skipped,
@@ -941,12 +980,103 @@ impl SorterService {
                 return undo_result(&step);
             }
             let entry = &step["waiting"]["entry"];
-            let result = match step["action"].as_str() {
-                Some("archive") => restore_archive(entry),
-                _ => Err("无法安全执行此撤销动作，已停止".into()),
+            let (stage, result) = match step["action"].as_str() {
+                Some("archive") => ("apply", self.restore_archive(&step, entry)),
+                Some("rotate") => match self.prepare_rotation_undo(entry) {
+                    Ok(edit) => (
+                        "apply",
+                        self.state_call(
+                            names::ORIENT_ROTATION_APPLY,
+                            json!({"path": entry["source"], "edit": edit}),
+                        )
+                        .map(|_| ()),
+                    ),
+                    Err(err) => ("check", Err(err)),
+                },
+                _ => ("check", Err("无法安全执行此撤销动作，已停止".into())),
             };
-            request = json!({"sessionId":session_id,"callbackOk":result.is_ok(),"callbackError":result.err(),"callbackStage":"apply"});
+            request = json!({
+                "sessionId": session_id, "callbackOk": result.is_ok(),
+                "callbackError": result.err(), "callbackStage": stage
+            });
         }
+    }
+
+    #[cfg(windows)]
+    fn restore_archive(&self, step: &Value, entry: &Value) -> Result<(), String> {
+        let source = field(entry, "source")?;
+        let target = field(entry, "target")?;
+        let root = field(step, "root")?;
+        mt_platform::shell_ops::restore_file(Path::new(target), Path::new(source), |file| {
+            for path in [target, source] {
+                self.state_call(
+                    names::SORTSTATE_PATHS_CHECK_PATH,
+                    json!({"root": root, "path": path}),
+                )?;
+            }
+            if let Some(rename_id) = entry["renameId"].as_str() {
+                self.state_call(
+                    names::SORTSTATE_PATHS_REQUIRE_IDENTITY,
+                    json!({
+                        "path": target, "length": entry["length"], "renameId": rename_id
+                    }),
+                )?;
+            } else {
+                if entry["length"] != file.metadata().map_err(|e| e.to_string())?.len() {
+                    return Err(format!("分类件已变化，拒绝恢复：{target}"));
+                }
+                crate::tools_service::verify_file_sha256(file, field(entry, "sha256")?)?;
+            }
+            Ok(())
+        })
+    }
+
+    #[cfg(not(windows))]
+    fn restore_archive(&self, _: &Value, _: &Value) -> Result<(), String> {
+        Err("归档恢复需要 Windows 文件句柄".into())
+    }
+
+    // 旧版 Rotate 清单必须按原始矩阵精确还原，不能只根据角度猜矩阵。
+    fn prepare_rotation_undo(&self, entry: &Value) -> Result<Value, String> {
+        let path = field(entry, "source")?;
+        let hex = field(entry, "originalMatrixHex")?;
+        if hex.len() != 72 || !hex.is_ascii() {
+            return Err("旋转矩阵记录不完整".into());
+        }
+        let matrix = (0..72)
+            .step_by(2)
+            .map(|offset| u8::from_str_radix(&hex[offset..offset + 2], 16))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| "旋转矩阵记录损坏")?;
+        let mut prepared = self.state_call(
+            names::ORIENT_ROTATION_PREPARE_EXACT,
+            json!({"path": path, "targetMatrix": matrix}),
+        )?;
+        let edit = prepared["edit"].take();
+        if !edit.is_object()
+            || edit["originalRotation"] != entry["targetRotation"]
+            || edit["targetRotation"] != entry["originalRotation"]
+        {
+            return Err("旋转标记已变化，拒绝恢复".into());
+        }
+        let identities = self.state_call(
+            names::ORIENT_ROTATION_IDENTITIES,
+            json!({
+                "path": path, "matrixOffset": edit["matrixOffset"], "targetMatrix": matrix
+            }),
+        )?;
+        for (side, length, hash) in [
+            ("before", "length", "sha256"),
+            ("after", "sourceLength", "sourceSha256"),
+        ] {
+            let identity = &identities[side];
+            if identity["length"] != entry[length]
+                || !field(identity, "sha256")?.eq_ignore_ascii_case(field(entry, hash)?)
+            {
+                return Err("旋转还原前后文件指纹与记录不一致".into());
+            }
+        }
+        Ok(edit)
     }
 }
 
@@ -961,14 +1091,6 @@ fn undo_result(response: &Value) -> Result<SortUndoResult, String> {
     serde_json::from_value(response["result"].clone()).map_err(|e| format!("撤销结果无效：{e}"))
 }
 
-fn restore_archive(entry: &Value) -> Result<(), String> {
-    let source = field(entry, "source")?;
-    let target = field(entry, "target")?;
-    // DLL 已预检身份并锁定本批次。先原子创建无覆盖链接，成功后才移除分类路径。
-    std::fs::hard_link(target, source).map_err(|e| format!("恢复原位失败：{e}"))?;
-    std::fs::remove_file(target).map_err(|e| format!("原件已恢复，移除分类链接失败：{e}"))
-}
-
 fn source_stamp(path: &Path) -> Result<(u64, std::time::SystemTime), String> {
     let metadata = std::fs::symlink_metadata(path).map_err(|e| format!("读取素材失败：{e}"))?;
     if !metadata.is_file() {
@@ -981,5 +1103,11 @@ fn source_stamp(path: &Path) -> Result<(u64, std::time::SystemTime), String> {
 }
 
 fn options(cfg: &SorterScanConfig) -> Value {
-    json!({"groupMode":cfg.group_mode as i32,"orientationMode":i32::from(cfg.mode==SorterMode::OrientationAccurate),"horizontalFolderName":cfg.horizontal_folder,"verticalFolderName":cfg.vertical_folder,"enableDirectMl":cfg.enable_direct_ml,"deleteOriginalsAfterVerify":cfg.delete_originals_after_verify})
+    json!({
+        "groupMode": cfg.group_mode as i32,
+        "orientationMode": i32::from(cfg.mode == SorterMode::OrientationAccurate),
+        "horizontalFolderName": cfg.horizontal_folder, "verticalFolderName": cfg.vertical_folder,
+        "enableDirectMl": cfg.enable_direct_ml,
+        "deleteOriginalsAfterVerify": cfg.delete_originals_after_verify
+    })
 }

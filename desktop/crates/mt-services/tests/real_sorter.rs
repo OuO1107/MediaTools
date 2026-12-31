@@ -1,4 +1,3 @@
-#![allow(unsafe_code)]
 use mt_backend::{CancelToken, NativeBackend};
 use mt_platform::PlatformBundle;
 use mt_services::{SorterGroupMode, SorterMode, SorterScanConfig, SorterService};
@@ -41,8 +40,7 @@ fn real_sorter_roundtrip() {
     }
     let dll = std::env::var("MT_BACKEND_DLL")
         .unwrap_or_else(|_| "D:/muse/MediaTools-gpui-skeleton/backend/rust_lut_backend.dll".into());
-    // SAFETY: 受信任的工程 DLL，加载时验证 ABI 2。
-    let backend = unsafe { NativeBackend::load(Path::new(&dll)) }.expect("加载 DLL");
+    let backend = NativeBackend::load_verified(Path::new(&dll)).expect("加载 ABI 2 DLL");
     let base = std::env::current_dir().expect("cwd");
     let root = base.join("SorterInput");
     fs::create_dir(&root).expect("mkdir");

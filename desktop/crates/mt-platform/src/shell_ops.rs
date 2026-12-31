@@ -1,6 +1,55 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+/// 绑定同一个文件句柄完成身份复核与原位恢复，禁止覆盖新建的同名文件。
+#[cfg(windows)]
+pub fn restore_file(
+    archived: &Path,
+    original: &Path,
+    verify: impl FnOnce(&mut std::fs::File) -> Result<(), String>,
+) -> Result<(), String> {
+    use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle};
+    use windows::Win32::Foundation::{GENERIC_READ, HANDLE};
+    use windows::Win32::Storage::FileSystem::{
+        DELETE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_RENAME_INFO, FILE_SHARE_READ, FileRenameInfo,
+        SetFileInformationByHandle,
+    };
+
+    let name: Vec<u16> = original.as_os_str().encode_wide().collect();
+    if !original.is_absolute() || name.contains(&0) || name.len() > 32767 {
+        return Err("原件恢复路径无效".into());
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .access_mode(GENERIC_READ.0 | DELETE.0)
+        .share_mode(FILE_SHARE_READ.0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(archived)
+        .map_err(|e| format!("无法锁定分类件：{e}"))?;
+    verify(&mut file)?;
+
+    let name_bytes = size_of_val(name.as_slice());
+    let bytes = size_of::<FILE_RENAME_INFO>() + name_bytes;
+    let mut storage = vec![0usize; bytes.div_ceil(size_of::<usize>())];
+    let info = storage.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+    // SAFETY: 以指针宽度对齐并为尾部 UTF-16 路径预留空间。清零的标志禁止替换，
+    // 句柄和路径缓冲在同步调用结束前均存活。
+    unsafe {
+        (*info).FileNameLength = name_bytes as u32;
+        std::ptr::copy_nonoverlapping(
+            name.as_ptr(),
+            (&raw mut (*info).FileName).cast(),
+            name.len(),
+        );
+        SetFileInformationByHandle(
+            HANDLE(file.as_raw_handle()),
+            FileRenameInfo,
+            info.cast(),
+            bytes as u32,
+        )
+        .map_err(|e| format!("恢复原位失败：{e}"))
+    }
+}
+
 pub trait ShellOps: Send + Sync {
     fn open_folder(&self, dir: &Path) -> Result<(), String>;
     fn reveal_file(&self, file: &Path) -> Result<(), String>;

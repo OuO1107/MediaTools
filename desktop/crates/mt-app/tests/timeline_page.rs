@@ -793,7 +793,8 @@ async fn timeline_conversion_success_cancel_copy_and_open_output(cx: &mut TestAp
             .filter(|(op, _)| op == ResolveConversionRun::NAME)
             .collect();
         assert_eq!(conv.len(), 1);
-        assert_eq!(conv[0].1["outputTypes"], "fcp7_xml");
+        assert_eq!(p.timecode_mode, 0, "29.97 fps 默认使用 DF");
+        assert_eq!(conv[0].1["outputTypes"], "audio_df");
         assert_eq!(conv[0].1["outputDirectory"], out_dir_s);
         assert_eq!(conv[0].1["inputPath"], alpha_s);
         assert!(conv[0].1["ffprobePath"].is_string());

@@ -192,6 +192,26 @@ async fn sorter_page_scans_directory_and_filters_t9_five_slots(cx: &mut TestAppC
         assert_eq!(req["root"], json!(scan_root));
         Ok(json!({ "files": [img_path, vid_path], "checkedFiles": 2 }))
     });
+    backend.on(names::SORTPLAN_EXTENSION_DESCRIBE, |req| {
+        let path = req["path"].as_str().expect("枚举文件路径");
+        Ok(json!({ "eligible": true, "isVideo": path.ends_with(".mp4") }))
+    });
+    backend.on(names::SORTPLAN_ORIENTATION_PLAN, |req| {
+        let source = req["source"].as_str().expect("待分类源路径");
+        let meta = &req["metadata"];
+        let category = if source.ends_with(".png") {
+            "image"
+        } else {
+            assert_eq!(meta["displayWidth"], 1920);
+            assert_eq!(meta["displayHeight"], 1080);
+            "horizontal"
+        };
+        Ok(json!({ "plan": {
+            "category": category, "destination": format!("{source}.sorted"),
+            "orientationSource": "container-header",
+            "displayWidth": meta["displayWidth"], "displayHeight": meta["displayHeight"]
+        }}))
+    });
     backend.on(names::ORIENT_CONTAINER_PROBE, |_| {
         Ok(json!({
             "ok": true,
