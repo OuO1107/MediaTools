@@ -12,7 +12,10 @@ use mt_services::{
 };
 use mt_ui::{InputEvent, InputState, NoticeSeverity};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// FileProgress 采样与重绘合并的最小时间间隔（避免高速读卡时 200+ Hz 刷屏重绘）。
+const SPEED_SAMPLE_INTERVAL: Duration = Duration::from_millis(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IngestRowFilter {
@@ -57,6 +60,8 @@ pub struct IngestPage {
     pub current_file_copied: u64,
     pub current_file_total: u64,
     pub current_file_progress: Option<f32>,
+    /// 上次将 FileProgress 采样压入 speed_samples 的时间（≥60ms 节流）。
+    pub last_speed_sample_at: Option<Instant>,
     pub verified_count: usize,
     pub verified_failed_count: usize,
     pub total_files: usize,
@@ -120,6 +125,7 @@ impl IngestPage {
             current_file_copied: 0,
             current_file_total: 0,
             current_file_progress: None,
+            last_speed_sample_at: None,
             verified_count: 0,
             verified_failed_count: 0,
             total_files: 0,
@@ -136,6 +142,20 @@ impl IngestPage {
             _subs: vec![sub],
             bg_task: None,
         }
+    }
+
+    /// 统一清理活动传输状态（速率采样、当前文件与峰值），避免阶段切换后残留。
+    pub fn clear_active_transfer_state(&mut self) {
+        self.speed_samples.clear();
+        self.current_file_index = None;
+        self.current_file_name.clear();
+        self.current_file_path.clear();
+        self.current_file_copied = 0;
+        self.current_file_total = 0;
+        self.current_file_progress = None;
+        self.current_speed_mb_s = 0.0;
+        self.peak_speed_mb_s = 0.0;
+        self.last_speed_sample_at = None;
     }
 
     fn shanghai_ymd() -> (i32, u32, u32) {
@@ -368,15 +388,7 @@ impl IngestPage {
         self.verify_progress = None;
         self.verified_count = 0;
         self.verified_failed_count = 0;
-        self.current_speed_mb_s = 0.0;
-        self.peak_speed_mb_s = 0.0;
-        self.speed_samples.clear();
-        self.current_file_index = None;
-        self.current_file_name.clear();
-        self.current_file_path.clear();
-        self.current_file_copied = 0;
-        self.current_file_total = 0;
-        self.current_file_progress = None;
+        self.clear_active_transfer_state();
         self.copied_bytes = 0;
         self.rows.clear();
         self.last_summary = None;
@@ -401,8 +413,9 @@ impl IngestPage {
 
             while let Ok(ev) = rx.recv().await {
                 let _ = this.update(cx, |page, cx| {
-                    page.apply_ingest_event(ev);
-                    cx.notify();
+                    if page.apply_ingest_event(ev) {
+                        cx.notify();
+                    }
                 });
             }
 
@@ -412,6 +425,7 @@ impl IngestPage {
             let _ = this.update_in(cx, |page, window, cx| {
                 page.is_copying = false;
                 page.cancel_token = None;
+                page.clear_active_transfer_state();
                 match res {
                     Ok(summary) => {
                         page.phase_text = if summary.cancelled {
@@ -422,7 +436,6 @@ impl IngestPage {
                         if !summary.cancelled && summary.failed_count == 0 {
                             page.copy_progress = Some(1.0);
                         }
-                        page.peak_speed_mb_s = summary.peak_mb_s;
                         page.rows = summary.files.clone();
                         let out_dir = summary.destination_dir.clone();
                         let ok_msg = format!(
@@ -482,9 +495,14 @@ impl IngestPage {
         self.bg_task = Some(bg_task);
     }
 
-    pub fn apply_ingest_event(&mut self, ev: IngestEvent) {
+    /// 应用单条收卡事件；返回是否需要立即重绘。
+    /// FileProgress 按 ≥60ms 节流采样到 speed_samples 并合并重绘，其余事件总是重绘。
+    pub fn apply_ingest_event(&mut self, ev: IngestEvent) -> bool {
         match ev {
-            IngestEvent::Phase(p) => self.phase_text = p,
+            IngestEvent::Phase(p) => {
+                self.phase_text = p;
+                true
+            }
             IngestEvent::Scanned {
                 total_files,
                 total_bytes,
@@ -498,6 +516,7 @@ impl IngestPage {
                 self.skipped_thumbs = skipped_thumbnails.max(0) as usize;
                 self.skipped_system = skipped_system.max(0) as usize;
                 self.copy_progress = Some(0.0);
+                true
             }
             IngestEvent::FileStarted {
                 index,
@@ -517,6 +536,7 @@ impl IngestPage {
                 self.current_file_copied = 0;
                 self.current_file_total = size;
                 self.current_file_progress = (size > 0).then_some(0.0);
+                true
             }
             IngestEvent::FileProgress {
                 index,
@@ -524,16 +544,23 @@ impl IngestPage {
                 total_bytes,
                 speed_mb_s,
             } => {
+                let now = Instant::now();
+                let sample_due = self.last_speed_sample_at.is_none_or(|last| {
+                    now.saturating_duration_since(last) >= SPEED_SAMPLE_INTERVAL
+                });
                 if let Some(r) = self.rows.get_mut(index) {
                     r.copied_bytes = copied_bytes;
                 }
                 self.current_speed_mb_s = speed_mb_s;
                 self.peak_speed_mb_s = self.peak_speed_mb_s.max(speed_mb_s);
-                if speed_mb_s.is_finite() && speed_mb_s >= 0.0 {
-                    self.speed_samples.push(speed_mb_s);
-                    if self.speed_samples.len() > 60 {
-                        let overflow = self.speed_samples.len() - 60;
-                        self.speed_samples.drain(0..overflow);
+                if sample_due {
+                    self.last_speed_sample_at = Some(now);
+                    if speed_mb_s.is_finite() && speed_mb_s >= 0.0 {
+                        self.speed_samples.push(speed_mb_s);
+                        if self.speed_samples.len() > 60 {
+                            let overflow = self.speed_samples.len() - 60;
+                            self.speed_samples.drain(0..overflow);
+                        }
                     }
                 }
                 let done: u64 = self.rows.iter().map(|r| r.copied_bytes).sum();
@@ -558,6 +585,7 @@ impl IngestPage {
                 self.current_file_total = total;
                 self.current_file_progress =
                     (total > 0).then(|| (copied_bytes as f32 / total as f32).clamp(0.0, 1.0));
+                sample_due
             }
             IngestEvent::FileDone {
                 index,
@@ -594,6 +622,7 @@ impl IngestPage {
                     self.copy_progress =
                         Some((done as f32 / self.total_bytes as f32).clamp(0.0, 1.0));
                 }
+                true
             }
             IngestEvent::VerifyDone {
                 index,
@@ -608,6 +637,7 @@ impl IngestPage {
                     r.state = if passed { "Verified" } else { "Failed" }.to_string();
                     r.error = error;
                 }
+                true
             }
         }
     }
@@ -628,13 +658,7 @@ impl IngestPage {
         self.is_verifying = true;
         self.verify_progress = Some(0.0);
         self.phase_text = "SHA-256 校验中".to_string();
-        self.speed_samples.clear();
-        self.current_file_index = None;
-        self.current_file_name.clear();
-        self.current_file_path.clear();
-        self.current_file_copied = 0;
-        self.current_file_total = 0;
-        self.current_file_progress = None;
+        self.clear_active_transfer_state();
         cx.notify();
 
         let mut rows_bg = self.rows.clone();
@@ -655,7 +679,7 @@ impl IngestPage {
                     done += 1;
                 }
                 let _ = this.update(cx, |page, cx| {
-                    page.apply_ingest_event(ev);
+                    let _ = page.apply_ingest_event(ev);
                     page.verified_count = done;
                     page.verify_progress = Some((done as f32 / total_rows as f32).clamp(0.0, 1.0));
                     cx.notify();
@@ -723,6 +747,12 @@ impl IngestPage {
         };
         let cancel = task_handle.shutdown();
         self.cancel_token = Some(cancel.clone());
+        self.clear_active_transfer_state();
+        self.current_file_index = Some(index);
+        self.current_file_name = Self::file_name_of(&row.relative_path);
+        self.current_file_path = row.relative_path.clone();
+        self.current_file_total = row.source_size;
+        self.current_file_progress = None;
         self.is_copying = true;
         cx.notify();
         let task = cx.spawn_in(window, async move |this, cx| {
@@ -738,6 +768,7 @@ impl IngestPage {
             let _ = this.update(cx, |page, cx| {
                 page.is_copying = false;
                 page.cancel_token = None;
+                page.clear_active_transfer_state();
                 let (outcome, updated) = res;
                 if let Some(slot) = page.rows.get_mut(index) {
                     *slot = updated;

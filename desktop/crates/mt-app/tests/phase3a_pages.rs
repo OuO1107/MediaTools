@@ -14,7 +14,10 @@ use mt_app::shell::AppShell;
 use mt_app::shell::shortcuts::bind_shell_keys;
 use mt_backend::FakeBackend;
 use mt_contract::ops::names;
-use mt_platform::{FakeDriveProvider, PlatformBundle, RemovableDriveInfo};
+use mt_platform::{
+    FakeDriveProvider, FakeSystemAppearance, PlatformBundle, RemovableDriveInfo,
+    SystemAppearance as _,
+};
 use mt_services::{CategorySlot, CubeLutData, IngestEvent, SorterMode, SorterRunResult};
 use mt_ui::MediaCompareMode;
 use serde_json::json;
@@ -583,7 +586,9 @@ async fn ingest_m15_active_transfer_curve_and_current_file_progress(cx: &mut Tes
     ));
     let _ = std::fs::create_dir_all(&temp);
     let backend = Arc::new(FakeBackend::new());
-    let platform = PlatformBundle::fake(temp);
+    let mut platform = PlatformBundle::fake(temp);
+    let appearance = Arc::new(FakeSystemAppearance::default());
+    platform.appearance = appearance.clone();
     cx.update(|cx| {
         mt_ui::init(cx);
         bind_shell_keys(cx);
@@ -615,35 +620,43 @@ async fn ingest_m15_active_transfer_curve_and_current_file_progress(cx: &mut Tes
         );
         page.update(cx, |p, cx| {
             p.is_copying = true;
-            p.apply_ingest_event(IngestEvent::Scanned {
+            let _ = p.apply_ingest_event(IngestEvent::Scanned {
                 total_files: 1,
                 total_bytes: 1000,
                 skipped_xml: 0,
                 skipped_thumbnails: 0,
                 skipped_system: 0,
             });
-            p.apply_ingest_event(IngestEvent::FileStarted {
+            let _ = p.apply_ingest_event(IngestEvent::FileStarted {
                 index: 0,
                 relative_path: "DCIM/CLIP001.MP4".to_string(),
                 size: 1000,
             });
-            p.apply_ingest_event(IngestEvent::FileProgress {
-                index: 0,
-                copied_bytes: 400,
-                total_bytes: 1000,
-                speed_mb_s: 80.0,
-            });
-            p.apply_ingest_event(IngestEvent::FileProgress {
-                index: 0,
-                copied_bytes: 600,
-                total_bytes: 1000,
-                speed_mb_s: 120.0,
-            });
+            assert!(
+                p.apply_ingest_event(IngestEvent::FileProgress {
+                    index: 0,
+                    copied_bytes: 400,
+                    total_bytes: 1000,
+                    speed_mb_s: 80.0,
+                }),
+                "首条 FileProgress 应采样并请求重绘"
+            );
+            assert!(
+                !p.apply_ingest_event(IngestEvent::FileProgress {
+                    index: 0,
+                    copied_bytes: 600,
+                    total_bytes: 1000,
+                    speed_mb_s: 120.0,
+                }),
+                "60ms 内 FileProgress 应合并重绘且不重复采样"
+            );
             cx.notify();
         });
         window.render_frame(cx);
         let p = page.read(cx);
-        assert_eq!(p.speed_samples, vec![80.0, 120.0]);
+        assert_eq!(p.speed_samples, vec![80.0]);
+        assert_eq!(p.current_speed_mb_s, 120.0);
+        assert_eq!(p.peak_speed_mb_s, 120.0);
         assert_eq!(p.current_file_name, "CLIP001.MP4");
         assert_eq!(p.current_file_path, "DCIM/CLIP001.MP4");
         assert_eq!(p.current_file_copied, 600);
@@ -653,5 +666,116 @@ async fn ingest_m15_active_transfer_curve_and_current_file_progress(cx: &mut Tes
         assert!(window.try_find("IngestActiveTransferPanel").is_some());
         assert!(window.try_find("IngestSpeedChart").is_some());
         assert!(window.try_find("IngestCurrentFileCard").is_some());
+
+        // ≥60ms 后重新采样并重绘。
+        std::thread::sleep(std::time::Duration::from_millis(65));
+        page.update(cx, |p, cx| {
+            assert!(
+                p.apply_ingest_event(IngestEvent::FileProgress {
+                    index: 0,
+                    copied_bytes: 700,
+                    total_bytes: 1000,
+                    speed_mb_s: 90.0,
+                }),
+                "≥60ms 后 FileProgress 应重新采样并请求重绘"
+            );
+            cx.notify();
+        });
+        window.render_frame(cx);
+        let p = page.read(cx);
+        assert_eq!(p.speed_samples, vec![80.0, 90.0]);
+        assert_eq!(p.current_file_copied, 700);
+
+        // 校验阶段：即使残留样本/峰值，也不渲染速度卡与当前文件卡，只显示独立校验进度条。
+        page.update(cx, |p, cx| {
+            p.is_copying = false;
+            p.is_verifying = true;
+            p.verify_progress = Some(0.25);
+            p.speed_samples = vec![50.0];
+            p.peak_speed_mb_s = 50.0;
+            p.current_file_name.clear();
+            p.current_file_progress = None;
+            cx.notify();
+        });
+        window.render_frame(cx);
+        assert!(
+            window.try_find("IngestActiveTransferPanel").is_none(),
+            "校验阶段不得显示实时传输面板"
+        );
+        assert!(window.try_find("IngestSpeedChart").is_none());
+        assert!(window.try_find("IngestCurrentFileCard").is_none());
+        assert!(window.try_find("IngestVerificationProgress").is_some());
+
+        // clear_active_transfer_state 一次性清空速率采样/当前文件/峰值。
+        page.update(cx, |p, _cx| {
+            p.is_verifying = false;
+            p.current_speed_mb_s = 77.0;
+            p.peak_speed_mb_s = 99.0;
+            p.speed_samples = vec![1.0, 2.0];
+            p.current_file_index = Some(3);
+            p.current_file_name = "A.MP4".into();
+            p.current_file_path = "DCIM/A.MP4".into();
+            p.current_file_copied = 5;
+            p.current_file_total = 10;
+            p.current_file_progress = Some(0.5);
+            p.clear_active_transfer_state();
+            assert!(p.speed_samples.is_empty());
+            assert_eq!(p.current_speed_mb_s, 0.0);
+            assert_eq!(p.peak_speed_mb_s, 0.0);
+            assert_eq!(p.current_file_index, None);
+            assert!(p.current_file_name.is_empty());
+            assert!(p.current_file_path.is_empty());
+            assert_eq!(p.current_file_copied, 0);
+            assert_eq!(p.current_file_total, 0);
+            assert_eq!(p.current_file_progress, None);
+        });
+
+        // 单行重试：先清残留，再填入当前重试行，进度为 None 走不定态。
+        page.update(cx, |p, _cx| {
+            p.speed_samples = vec![42.0];
+            p.current_speed_mb_s = 42.0;
+            p.peak_speed_mb_s = 42.0;
+            p.current_file_name = "旧文件".into();
+            p.rows = vec![mt_services::IngestFileRow {
+                relative_path: "DCIM/CLIP002.MP4".into(),
+                source_size: 2048,
+                ..Default::default()
+            }];
+        });
+        page.update(cx, |p, cx| {
+            p.retry_row(0, window, cx);
+        });
+        let p = page.read(cx);
+        assert!(p.is_copying);
+        assert_eq!(p.current_file_index, Some(0));
+        assert_eq!(p.current_file_name, "CLIP002.MP4");
+        assert_eq!(p.current_file_path, "DCIM/CLIP002.MP4");
+        assert_eq!(p.current_file_total, 2048);
+        assert_eq!(p.current_file_progress, None);
+        assert!(p.speed_samples.is_empty());
+        assert_eq!(p.current_speed_mb_s, 0.0);
+        assert_eq!(p.peak_speed_mb_s, 0.0);
+
+        // 为 reduce_motion 渲染准备一条明细行。
+        page.update(cx, |p, _cx| {
+            p.is_copying = false;
+            p.rows = vec![mt_services::IngestFileRow {
+                relative_path: "DCIM/CLIP003.MP4".into(),
+                source_size: 4096,
+                state: "Copied".into(),
+                ..Default::default()
+            }];
+        });
+    });
+
+    // reduce_motion：开启时明细行直接渲染，不挂 350ms 位移动画。
+    appearance.set_reduce_motion(true);
+    cx.update(AppState::apply_appearance);
+    let _ = cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let p = page.read(cx);
+        assert!(appearance.reduce_motion());
+        assert_eq!(p.rows.len(), 1);
+        assert_eq!(p.rows[0].relative_path, "DCIM/CLIP003.MP4");
     });
 }

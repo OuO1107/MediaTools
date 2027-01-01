@@ -385,9 +385,8 @@ impl Render for IngestPage {
             );
 
         // M15：实时传输速率曲线（进度/速率折线）+ 当前文件进度动画。
-        let active_transfer_panel: Option<gpui_kit::AnyElement> = if self.is_copying
-            || self.is_verifying
-        {
+        // 仅拷贝阶段展示；校验阶段走独立的 IngestVerificationProgress，不展示速率/当前文件卡。
+        let active_transfer_panel: Option<gpui_kit::AnyElement> = if self.is_copying {
             let samples = self.speed_samples.clone();
             let peak_sample = samples.iter().cloned().fold(0.0f64, f64::max);
             let peak = self.peak_speed_mb_s.max(peak_sample);
@@ -526,19 +525,13 @@ impl Render for IngestPage {
                 )
                 .child(chart);
 
-            let active_phase = if self.is_verifying {
-                "校验中".to_string()
-            } else if self.phase_text.trim().is_empty() {
+            let active_phase = if self.phase_text.trim().is_empty() {
                 "拷贝中".to_string()
             } else {
                 self.phase_text.clone()
             };
             let active_name = if self.current_file_name.trim().is_empty() {
-                if self.is_verifying {
-                    "正在校验本批文件…".to_string()
-                } else {
-                    "正在准备本批文件…".to_string()
-                }
+                "正在准备本批文件…".to_string()
             } else {
                 self.current_file_name.clone()
             };
@@ -644,13 +637,13 @@ impl Render for IngestPage {
                 .when(self.is_copying || self.copy_progress.is_some(), |d| {
                     d.child(ProgressLine::new(
                         "IngestOperationProgress",
-                        self.copy_progress,
+                        self.copy_progress.map(|p| (p * 100.0).clamp(0.0, 100.0)),
                     ))
                 })
                 .when(self.is_verifying || self.verify_progress.is_some(), |d| {
                     d.child(ProgressLine::new(
                         "IngestVerificationProgress",
-                        self.verify_progress,
+                        self.verify_progress.map(|p| (p * 100.0).clamp(0.0, 100.0)),
                     ))
                 })
                 .child(
@@ -853,14 +846,18 @@ impl Render for IngestPage {
                                 )
                             }),
                     );
-                rows_col = rows_col.child(row_el.with_animation(
-                    (
-                        ElementId::Name(format!("IngestLiveRowReveal-{orig_idx}").into()),
-                        "reveal",
-                    ),
-                    row_reveal,
-                    |el, t| el.opacity(t).top(px((1.0 - t) * 4.0)),
-                ));
+                rows_col = if cx.reduce_motion() {
+                    rows_col.child(row_el)
+                } else {
+                    rows_col.child(row_el.with_animation(
+                        (
+                            ElementId::Name(format!("IngestLiveRowReveal-{orig_idx}").into()),
+                            "reveal",
+                        ),
+                        row_reveal,
+                        |el, t| el.opacity(t).top(px((1.0 - t) * 4.0)),
+                    ))
+                };
             }
         }
 
