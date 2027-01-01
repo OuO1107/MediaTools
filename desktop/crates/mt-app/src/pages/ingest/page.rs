@@ -748,6 +748,7 @@ impl IngestPage {
         let cancel = task_handle.shutdown();
         self.cancel_token = Some(cancel.clone());
         self.clear_active_transfer_state();
+        self.phase_text = "单项重拷中".to_string();
         self.current_file_index = Some(index);
         self.current_file_name = Self::file_name_of(&row.relative_path);
         self.current_file_path = row.relative_path.clone();
@@ -773,6 +774,7 @@ impl IngestPage {
                 if let Some(slot) = page.rows.get_mut(index) {
                     *slot = updated;
                 }
+                page.refresh_summary_after_row_change();
                 match outcome {
                     Ok(()) => {
                         AppState::toast(ToastSpec::new("单项重试成功", ToastSeverity::Success), cx)
@@ -783,6 +785,45 @@ impl IngestPage {
             });
         });
         self.bg_task = Some(task);
+    }
+
+    /// 单行重试等改变行状态后，刷新汇总计数与完成横幅。
+    pub fn refresh_summary_after_row_change(&mut self) {
+        let copied = self
+            .rows
+            .iter()
+            .filter(|r| matches!(r.state.as_str(), "Copied" | "Verified"))
+            .count();
+        let failed = self
+            .rows
+            .iter()
+            .filter(|r| matches!(r.state.as_str(), "Failed" | "Conflict" | "Unsupported"))
+            .count();
+        self.verified_count = self.rows.iter().filter(|r| r.state == "Verified").count();
+        self.verified_failed_count = self.rows.iter().filter(|r| r.state == "Corrupt").count();
+        // 批次已取消时保留「已取消」标题，不把重试成功误报成整批完成。
+        let cancelled = self.last_summary.as_ref().is_some_and(|s| s.cancelled);
+        let (sev, title) = if failed > 0 {
+            (NoticeSeverity::Warning, "拷贝完成")
+        } else if cancelled {
+            (NoticeSeverity::Info, "已取消")
+        } else {
+            (NoticeSeverity::Success, "拷贝完成")
+        };
+        if let Some(summary) = self.last_summary.as_mut() {
+            summary.copied_count = copied;
+            summary.failed_count = failed;
+            summary.files = self.rows.clone();
+            let msg = format!(
+                "成功 {copied} · 跳过 XML {} · 失败 {failed} · 峰值 {:.1} MB/s",
+                summary.skipped_xml, summary.peak_mb_s
+            );
+            self.status_notice = Some((sev, title.into(), msg));
+        } else {
+            self.status_notice =
+                Some((sev, title.into(), format!("成功 {copied} · 失败 {failed}")));
+        }
+        self.phase_text = title.to_string();
     }
 
     pub fn load_latest_manifest(&mut self, cx: &mut Context<Self>) {

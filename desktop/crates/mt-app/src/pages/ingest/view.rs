@@ -406,84 +406,88 @@ impl Render for IngestPage {
                 .relative()
                 .w_full()
                 .h(px(76.0))
-                .child(canvas(
-                    move |_bounds, _, _| (),
-                    move |bounds, _, window, _| {
-                        let w = f32::from(bounds.size.width);
-                        let h = f32::from(bounds.size.height);
-                        if w <= 4.0 || h <= 4.0 {
-                            return;
-                        }
-                        let left = bounds.left();
-                        let top = bounds.top();
-                        for y in [8.0f32, h * 0.52] {
-                            let mut x = 0.0f32;
-                            while x < w {
-                                let seg = 4.0f32.min(w - x);
-                                window.paint_quad(fill(
-                                    Bounds::new(
-                                        point(left + px(x), top + px(y)),
-                                        size(px(seg), px(1.0)),
-                                    ),
-                                    grid,
-                                ));
-                                x += 8.0;
+                .child(
+                    canvas(
+                        move |_bounds, _, _| (),
+                        move |bounds, _, window, _| {
+                            let w = f32::from(bounds.size.width);
+                            let h = f32::from(bounds.size.height);
+                            if w <= 4.0 || h <= 4.0 {
+                                return;
                             }
-                        }
-                        if samples.len() >= 2 {
-                            let max = (peak * 1.15).max(20.0);
-                            let step_x = w / (samples.len() - 1) as f32;
-                            let y_for = |v: f64| -> f32 {
-                                let ratio = (v / max).clamp(0.0, 1.0) as f32;
-                                h - 4.0 - ratio * (h - 12.0)
-                            };
-                            for (i, s) in samples.iter().enumerate() {
-                                let x = i as f32 * step_x;
-                                let y = y_for(*s);
-                                let bw = if i + 1 < samples.len() {
-                                    step_x + 0.5
-                                } else {
-                                    1.5
-                                };
-                                window.paint_quad(fill(
-                                    Bounds::new(
-                                        point(left + px(x), top + px(y)),
-                                        size(px(bw.max(1.0)), px((h - y).max(0.0))),
-                                    ),
-                                    accent_soft.opacity(0.55),
-                                ));
-                            }
-                            const SUB: usize = 8;
-                            for (i, pair) in samples.windows(2).enumerate() {
-                                let x0 = i as f32 * step_x;
-                                let x1 = (i + 1) as f32 * step_x;
-                                let y0 = y_for(pair[0]);
-                                let y1 = y_for(pair[1]);
-                                for k in 0..=SUB {
-                                    let t = k as f32 / SUB as f32;
-                                    let x = x0 + (x1 - x0) * t;
-                                    let y = y0 + (y1 - y0) * t;
+                            let left = bounds.left();
+                            let top = bounds.top();
+                            for y in [8.0f32, h * 0.52] {
+                                let mut x = 0.0f32;
+                                while x < w {
+                                    let seg = 4.0f32.min(w - x);
                                     window.paint_quad(fill(
                                         Bounds::new(
-                                            point(left + px(x - 1.0), top + px(y - 1.0)),
-                                            size(px(2.0), px(2.0)),
+                                            point(left + px(x), top + px(y)),
+                                            size(px(seg), px(1.0)),
                                         ),
-                                        accent,
+                                        grid,
                                     ));
+                                    x += 8.0;
                                 }
                             }
-                            let last_x = (samples.len() - 1) as f32 * step_x;
-                            let last_y = y_for(*samples.last().unwrap_or(&0.0));
-                            window.paint_quad(fill(
-                                Bounds::new(
-                                    point(left + px(last_x - 2.0), top + px(last_y - 2.0)),
-                                    size(px(4.0), px(4.0)),
-                                ),
-                                accent,
-                            ));
-                        }
-                    },
-                ));
+                            if samples.len() >= 2 {
+                                let max = (peak * 1.15).max(20.0);
+                                let step_x = w / (samples.len() - 1) as f32;
+                                let y_for = |v: f64| -> f32 {
+                                    let ratio = (v / max).clamp(0.0, 1.0) as f32;
+                                    h - 4.0 - ratio * (h - 12.0)
+                                };
+                                for (i, s) in samples.iter().enumerate() {
+                                    let x = i as f32 * step_x;
+                                    let y = y_for(*s);
+                                    let bw = if i + 1 < samples.len() {
+                                        step_x + 0.5
+                                    } else {
+                                        1.5
+                                    };
+                                    window.paint_quad(fill(
+                                        Bounds::new(
+                                            point(left + px(x), top + px(y)),
+                                            size(px(bw.max(1.0)), px((h - y).max(0.0))),
+                                        ),
+                                        accent_soft.opacity(0.55),
+                                    ));
+                                }
+                                const SUB: usize = 8;
+                                for (i, pair) in samples.windows(2).enumerate() {
+                                    let x0 = i as f32 * step_x;
+                                    let x1 = (i + 1) as f32 * step_x;
+                                    let y0 = y_for(pair[0]);
+                                    let y1 = y_for(pair[1]);
+                                    for k in 0..=SUB {
+                                        let t = k as f32 / SUB as f32;
+                                        let x = x0 + (x1 - x0) * t;
+                                        let y = y0 + (y1 - y0) * t;
+                                        window.paint_quad(fill(
+                                            Bounds::new(
+                                                point(left + px(x - 1.0), top + px(y - 1.0)),
+                                                size(px(2.0), px(2.0)),
+                                            ),
+                                            accent,
+                                        ));
+                                    }
+                                }
+                                let last_x = (samples.len() - 1) as f32 * step_x;
+                                let last_y = y_for(*samples.last().unwrap_or(&0.0));
+                                window.paint_quad(fill(
+                                    Bounds::new(
+                                        point(left + px(last_x - 2.0), top + px(last_y - 2.0)),
+                                        size(px(4.0), px(4.0)),
+                                    ),
+                                    accent,
+                                ));
+                            }
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                );
             let speed_card = div()
                 .flex()
                 .flex_col()

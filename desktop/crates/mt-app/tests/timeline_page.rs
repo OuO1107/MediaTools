@@ -12,7 +12,8 @@ use mt_backend::{BackendError, FakeBackend};
 use mt_contract::Operation as _;
 use mt_contract::ops::names;
 use mt_contract::timeline::{
-    CommonWaveformRead, ResolveConversionRun, ResolveDiscoveryScan, ResolveTimelineParse,
+    CommonWaveformRead, ParsedTimeline, ResolveConversionRun, ResolveDiscoveryScan,
+    ResolveTimelineParse, TimelineClip,
 };
 use mt_platform::{FakeShellOps, PlatformBundle};
 use serde_json::{Value, json};
@@ -974,6 +975,10 @@ async fn timeline_parse_cancel_and_rescan_clears_failed_state(cx: &mut TestAppCo
         assert!(p.parse_error.is_none());
         assert_eq!(p.status_text, "已取消解析");
         window.render_frame(cx);
+        assert!(
+            window.try_find("TimelineOperationProgress").is_none(),
+            "取消后不应渲染不定态进度线"
+        );
     })
     .unwrap();
     cx.run_until_parked();
@@ -984,6 +989,61 @@ async fn timeline_parse_cancel_and_rescan_clears_failed_state(cx: &mut TestAppCo
         assert!(!p.is_parsing);
         assert_eq!(p.status_text, "已取消解析");
         assert_eq!(p.draft_tag(), "WAITING");
+    })
+    .unwrap();
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui_kit::test]
+async fn timeline_large_draft_board_renders_without_expanding_every_clip(cx: &mut TestAppContext) {
+    let root = fresh_dir("large-board");
+    let backend = Arc::new(FakeBackend::new());
+    cx.update(|cx| init_app_with(backend, root.clone(), cx));
+    let (handle, page) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.0), px(900.0)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| TimelinePage::new(window, cx)),
+            )
+        })
+        .await
+        .unwrap();
+
+    cx.update_window(handle, |_, window, cx| {
+        let mut clips = Vec::with_capacity(5_000);
+        for i in 0..5_000 {
+            clips.push(TimelineClip {
+                lane: "V1".into(),
+                start: i as f64 * 0.1,
+                duration: 0.1,
+                name: format!("片段 {i}"),
+                ..Default::default()
+            });
+        }
+        let timeline = ParsedTimeline {
+            duration_microseconds: 500_000_000,
+            fps: 30.0,
+            resolution: "1920×1080".into(),
+            clips,
+            ..Default::default()
+        };
+        page.update(cx, |p, cx| {
+            p.timeline = Some(timeline);
+            p.is_parsing = false;
+            p.detail_open = false;
+            cx.notify();
+        });
+        window.render_frame(cx);
+        assert!(window.try_find("TimelineBoard").is_some());
+        assert_eq!(page.read(cx).timeline.as_ref().unwrap().clips.len(), 5_000);
     })
     .unwrap();
 

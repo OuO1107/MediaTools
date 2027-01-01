@@ -1,13 +1,14 @@
 use crate::pages::timeline::board::{render_timeline_board, visible_lanes};
 use crate::pages::timeline::page::{
-    DetailFilter, DetailKind, DraftCache, DraftFilter, TimelinePage, format_duration_meta,
+    DetailFilter, DetailItem, DetailKind, DraftCache, DraftFilter, TimelinePage,
+    format_duration_meta,
 };
 use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, Context, CursorStyle, ElementId, FontWeight,
     InteractiveElement, IntoElement, ParentElement as _, Render, Role, SharedString,
     StatefulInteractiveElement, Styled as _, TestSupportExt as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    prelude::FluentBuilder as _, px, uniform_list,
 };
 use mt_contract::timeline::DiscoveredDraft;
 use mt_ui::{
@@ -239,6 +240,76 @@ fn render_draft_row(
                 ),
         )
         .child(info)
+        .into_any_element()
+}
+
+/// 详细标记单行（虚拟列表复用，行高固定 22px）。
+fn render_detail_row(
+    item: &DetailItem,
+    ix: usize,
+    tokens: &Tokens,
+    cx: &mut Context<TimelinePage>,
+) -> AnyElement {
+    let id = format!("TimelineDetailItem-{ix}");
+    let jump = item.jump;
+    let kind_label = match item.kind {
+        DetailKind::Speed => "变速",
+        DetailKind::Transition => "转场",
+        DetailKind::Effect => "特效",
+        DetailKind::Keyframe => "关键帧",
+    };
+    div()
+        .id(ElementId::Name(SharedString::from(id.clone())))
+        .test_support()
+        .role(Role::Button)
+        .accessibility_id(id)
+        .aria_label(format!("{} {}", item.time_text, item.title))
+        .w_full()
+        .h(px(22.0))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(space::SM))
+        .px(px(8.0))
+        .rounded(px(radius::TAG))
+        .cursor(CursorStyle::PointingHand)
+        .hover(move |s| s.bg(tokens.surface.hover))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.jump_to_seconds(jump, cx);
+        }))
+        .child(
+            div()
+                .w(px(64.0))
+                .text_size(px(font_size::BADGE))
+                .text_color(tokens.accent.text)
+                .child(item.time_text.clone()),
+        )
+        .child(
+            div()
+                .px(px(5.0))
+                .py(px(1.0))
+                .rounded(px(radius::TAG))
+                .bg(tokens.surface.recessed)
+                .text_size(px(font_size::BADGE_SMALL))
+                .text_color(tokens.text.secondary)
+                .child(kind_label),
+        )
+        .child(
+            div()
+                .text_size(px(font_size::CAPTION))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(tokens.text.primary)
+                .child(item.title.clone()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(font_size::BADGE))
+                .text_color(tokens.text.tertiary)
+                .overflow_hidden()
+                .child(item.detail.clone()),
+        )
         .into_any_element()
 }
 
@@ -721,94 +792,60 @@ impl Render for TimelinePage {
                             }
                         };
                     let filtered_items = self.filtered_detail_items();
-                    let detail_rows: Vec<AnyElement> = filtered_items
-                        .iter()
-                        .enumerate()
-                        .map(|(ix, item)| {
-                            let id = format!("TimelineDetailItem-{ix}");
-                            let jump = item.jump;
-                            let kind_label = match item.kind {
-                                DetailKind::Speed => "变速",
-                                DetailKind::Transition => "转场",
-                                DetailKind::Effect => "特效",
-                                DetailKind::Keyframe => "关键帧",
-                            };
-                            div()
-                                .id(ElementId::Name(SharedString::from(id.clone())))
-                                .test_support()
-                                .role(Role::Button)
-                                .accessibility_id(id)
-                                .aria_label(format!("{} {}", item.time_text, item.title))
-                                .w_full()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(space::SM))
-                                .px(px(8.0))
-                                .py(px(1.0))
-                                .rounded(px(radius::TAG))
-                                .cursor(CursorStyle::PointingHand)
-                                .hover(move |s| s.bg(tokens.surface.hover))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.jump_to_seconds(jump, cx);
-                                }))
-                                .child(
-                                    div()
-                                        .w(px(64.0))
-                                        .text_size(px(font_size::BADGE))
-                                        .text_color(tokens.accent.text)
-                                        .child(item.time_text.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .px(px(5.0))
-                                        .py(px(1.0))
-                                        .rounded(px(radius::TAG))
-                                        .bg(tokens.surface.recessed)
-                                        .text_size(px(font_size::BADGE_SMALL))
-                                        .text_color(tokens.text.secondary)
-                                        .child(kind_label),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(font_size::CAPTION))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(tokens.text.primary)
-                                        .child(item.title.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_size(px(font_size::BADGE))
-                                        .text_color(tokens.text.tertiary)
-                                        .overflow_hidden()
-                                        .child(item.detail.clone()),
-                                )
-                                .into_any_element()
-                        })
-                        .collect();
-                    let mut list = div()
-                        .id("TimelineDetailList")
-                        .test_support()
-                        .accessibility_id("TimelineDetailList")
-                        .w_full()
-                        .max_h(px(68.0))
-                        .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0));
-                    if detail_rows.is_empty() {
-                        list = list.child(
-                            div()
-                                .py(px(10.0))
-                                .text_size(px(font_size::CAPTION))
-                                .text_color(tokens.text.tertiary)
-                                .child("当前筛选下暂无详细标记。"),
-                        );
+                    let detail_count = filtered_items.len();
+                    let list: AnyElement = if detail_count == 0 {
+                        div()
+                            .id("TimelineDetailList")
+                            .test_support()
+                            .accessibility_id("TimelineDetailList")
+                            .w_full()
+                            .max_h(px(68.0))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .py(px(10.0))
+                                    .text_size(px(font_size::CAPTION))
+                                    .text_color(tokens.text.tertiary)
+                                    .child("当前筛选下暂无详细标记。"),
+                            )
+                            .into_any_element()
                     } else {
-                        list = list.children(detail_rows);
-                    }
+                        // 详细标记可能有数万条（如 12 万片段合成草稿），只渲染可见行，避免 UI 线程卡死。
+                        let entity = cx.entity().clone();
+                        let items = filtered_items;
+                        let tokens_copy = tokens;
+                        div()
+                            .id("TimelineDetailList")
+                            .test_support()
+                            .accessibility_id("TimelineDetailList")
+                            .w_full()
+                            .h(px(68.0))
+                            .overflow_hidden()
+                            .child(
+                                uniform_list(
+                                    ElementId::Name(SharedString::from("TimelineDetailList-rows")),
+                                    detail_count,
+                                    move |range: std::ops::Range<usize>, _, cx| {
+                                        range
+                                            .map(|ix| {
+                                                let Some(item) = items.get(ix).cloned() else {
+                                                    return div().into_any_element();
+                                                };
+                                                entity.update(cx, |_page, cx| {
+                                                    render_detail_row(&item, ix, &tokens_copy, cx)
+                                                })
+                                            })
+                                            .collect::<Vec<_>>()
+                                    },
+                                )
+                                .w_full()
+                                .h(px(68.0)),
+                            )
+                            .into_any_element()
+                    };
                     d.child(
                         div()
                             .flex()
@@ -1171,14 +1208,19 @@ impl Render for TimelinePage {
                                 ),
                         ),
                 )
-                .child(div().w_full().child(ProgressLine::new(
-                    "TimelineOperationProgress",
-                    if self.is_converting || self.progress.is_some() {
-                        self.progress
-                    } else {
-                        None
+                .when(
+                    self.is_parsing || self.is_converting || self.progress.is_some(),
+                    |d| {
+                        d.child(div().w_full().child(ProgressLine::new(
+                            "TimelineOperationProgress",
+                            if self.is_converting || self.progress.is_some() {
+                                self.progress
+                            } else {
+                                None
+                            },
+                        )))
                     },
-                )))
+                )
                 .when_some(notice_el, |d, n| d.child(n))
                 .when_some(done_card, |d, c| d.child(c)),
         );

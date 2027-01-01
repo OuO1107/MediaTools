@@ -4,12 +4,16 @@ use gpui_kit::{
     MouseDownEvent, MouseMoveEvent, ParentElement as _, StatefulInteractiveElement, Styled as _,
     TestSupportExt as _, canvas, div, prelude::FluentBuilder as _, px, relative,
 };
-use mt_contract::timeline::ParsedTimeline;
+use mt_contract::timeline::{ParsedTimeline, TimelineClip, TimelineFlag};
 use mt_ui::{ActiveTokens as _, font_size, fonts, radius};
 
 pub const TRACK_LEFT: f32 = 56.0;
 pub const TRACK_RIGHT: f32 = 16.0;
 pub const DEFAULT_LANES: [&str; 5] = ["T1", "V2", "V1", "A1", "A2"];
+/// 单轨逐个渲染片段的上限，超出后改用密度概览。
+const MAX_SEGMENTS_PER_LANE: usize = 400;
+/// 密度概览的等宽分箱数量。
+const DENSITY_BINS: usize = 240;
 
 fn lane_category_rank(lane: &str) -> u8 {
     match lane.chars().next() {
@@ -183,10 +187,10 @@ pub fn render_timeline_board(page: &TimelinePage, cx: &mut Context<TimelinePage>
     let view_end = view_start + window_len;
     let map_ratio = |r: f32| -> f32 { ((r - view_start) / window_len).clamp(0.0, 1.0) };
 
-    let flags = page
+    let flags: Vec<&TimelineFlag> = page
         .timeline
         .as_ref()
-        .map(|t| t.flags.clone())
+        .map(|t| t.flags.iter().collect())
         .unwrap_or_default();
     let marker_h = if flags.is_empty() { 0.0 } else { 24.0 };
     let has_video = lanes
@@ -196,11 +200,11 @@ pub fn render_timeline_board(page: &TimelinePage, cx: &mut Context<TimelinePage>
     let divider_h = if has_video && has_audio { 14.0 } else { 0.0 };
     let canvas_h = (26.0 + marker_h + lanes.len() as f32 * 32.0 + divider_h + 8.0).max(198.0);
 
-    let clips = page
+    let clips: &[TimelineClip] = page
         .timeline
         .as_ref()
-        .map(|t| t.clips.clone())
-        .unwrap_or_default();
+        .map(|t| t.clips.as_slice())
+        .unwrap_or(&[]);
 
     // 刻度标尺：以实际轨道区域宽度（去除左右留白）计算刻度间隔。
     let lane_est = page.board_width.get().max(200.0);
@@ -272,7 +276,7 @@ pub fn render_timeline_board(page: &TimelinePage, cx: &mut Context<TimelinePage>
     let marker_band = if flags.is_empty() {
         None
     } else {
-        let mut sorted = flags.clone();
+        let mut sorted = flags;
         sorted.sort_by(|a, b| a.start.total_cmp(&b.start));
         let mut merged: Vec<(f32, String, usize)> = Vec::new();
         for f in sorted {
@@ -378,74 +382,126 @@ pub fn render_timeline_board(page: &TimelinePage, cx: &mut Context<TimelinePage>
             .h_full()
             .overflow_hidden();
 
+        let mut visible_count = 0usize;
         for clip in clips.iter().filter(|c| &c.lane == lane) {
             let start_r = (clip.start / duration) as f32;
             let end_r = ((clip.start + clip.duration.max(0.001)) / duration) as f32;
-            if end_r < view_start || start_r > view_end {
-                continue;
+            if !(end_r < view_start || start_r > view_end) {
+                visible_count += 1;
             }
-            let left = map_ratio(start_r);
-            let right = map_ratio(end_r);
-            let width = (right - left).max(0.0015);
-            let is_hit = playhead >= start_r && playhead <= end_r;
-            let px_width = width * track_est * zoom;
-            let bg = color.opacity(if clip.waveform.is_empty() { 0.86 } else { 0.42 });
-            let mut segment = div()
-                .absolute()
-                .left(relative(left))
-                .top(px(3.5))
-                .w(relative(width))
-                .h(px(25.0))
-                .rounded(px(4.0))
-                .bg(bg)
-                .when(is_hit, |d| d.border_1().border_color(tokens.text.primary))
-                .overflow_hidden();
+        }
+        if visible_count > MAX_SEGMENTS_PER_LANE {
+            // 片段过多时按视野等宽分箱绘制密度概览，避免逐片段创建元素。
+            // 差分数组：每个片段只做两次有界更新，再一遍前缀和，渲染代价 O(片段数 + 箱数)。
+            let mut diff = [0i32; DENSITY_BINS + 1];
+            for clip in clips.iter().filter(|c| &c.lane == lane) {
+                let start_r = (clip.start / duration) as f32;
+                let end_r = ((clip.start + clip.duration.max(0.001)) / duration) as f32;
+                if end_r < view_start || start_r > view_end {
+                    continue;
+                }
+                let b0 = ((map_ratio(start_r) * DENSITY_BINS as f32).floor() as usize)
+                    .min(DENSITY_BINS - 1);
+                let b1 = ((map_ratio(end_r) * DENSITY_BINS as f32).ceil() as usize)
+                    .min(DENSITY_BINS - 1);
+                diff[b0] += 1;
+                diff[b1 + 1] -= 1;
+            }
+            let bin_w = 1.0 / DENSITY_BINS as f32;
+            let mut count = 0i32;
+            for (i, delta) in diff.iter().take(DENSITY_BINS).enumerate() {
+                count += *delta;
+                if count <= 0 {
+                    continue;
+                }
+                let bin_left = i as f32 / DENSITY_BINS as f32;
+                track = track.child(
+                    div()
+                        .absolute()
+                        .left(relative(bin_left))
+                        .top(px(3.5))
+                        .w(relative(bin_w))
+                        .h(px(25.0))
+                        .rounded(px(2.0))
+                        .bg(color.opacity(0.78)),
+                );
+            }
+        } else {
+            let visible: Vec<&TimelineClip> = clips
+                .iter()
+                .filter(|c| &c.lane == lane)
+                .filter(|clip| {
+                    let start_r = (clip.start / duration) as f32;
+                    let end_r = ((clip.start + clip.duration.max(0.001)) / duration) as f32;
+                    !(end_r < view_start || start_r > view_end)
+                })
+                .collect();
+            for clip in &visible {
+                let start_r = (clip.start / duration) as f32;
+                let end_r = ((clip.start + clip.duration.max(0.001)) / duration) as f32;
+                let left = map_ratio(start_r);
+                let right = map_ratio(end_r);
+                let width = (right - left).max(0.0015);
+                let is_hit = playhead >= start_r && playhead <= end_r;
+                let px_width = width * track_est * zoom;
+                let bg = color.opacity(if clip.waveform.is_empty() { 0.86 } else { 0.42 });
+                let mut segment = div()
+                    .absolute()
+                    .left(relative(left))
+                    .top(px(3.5))
+                    .w(relative(width))
+                    .h(px(25.0))
+                    .rounded(px(4.0))
+                    .bg(bg)
+                    .when(is_hit, |d| d.border_1().border_color(tokens.text.primary))
+                    .overflow_hidden();
 
-            if lane.starts_with('A') && !clip.waveform.is_empty() {
-                let sample_count = clip.waveform.len().clamp(1, 28);
-                let bars: Vec<AnyElement> = (0..sample_count)
-                    .map(|i| {
-                        let idx = i * clip.waveform.len() / sample_count;
-                        let v = clip
-                            .waveform
-                            .get(idx)
-                            .copied()
-                            .unwrap_or(0.0)
-                            .clamp(0.0, 1.0) as f32;
+                if lane.starts_with('A') && !clip.waveform.is_empty() {
+                    let sample_count = clip.waveform.len().clamp(1, 28);
+                    let bars: Vec<AnyElement> = (0..sample_count)
+                        .map(|i| {
+                            let idx = i * clip.waveform.len() / sample_count;
+                            let v = clip
+                                .waveform
+                                .get(idx)
+                                .copied()
+                                .unwrap_or(0.0)
+                                .clamp(0.0, 1.0) as f32;
+                            div()
+                                .w(px(1.0))
+                                .h(px((v * 14.0).max(1.0)))
+                                .bg(tokens.text.primary.opacity(0.68))
+                                .into_any_element()
+                        })
+                        .collect();
+                    segment = segment.child(
                         div()
-                            .w(px(1.0))
-                            .h(px((v * 14.0).max(1.0)))
-                            .bg(tokens.text.primary.opacity(0.68))
-                            .into_any_element()
-                    })
-                    .collect();
-                segment = segment.child(
-                    div()
-                        .absolute()
-                        .left(px(1.0))
-                        .right(px(1.0))
-                        .bottom(px(2.0))
-                        .h(px(14.0))
-                        .flex()
-                        .flex_row()
-                        .items_end()
-                        .justify_between()
-                        .overflow_hidden()
-                        .children(bars),
-                );
+                            .absolute()
+                            .left(px(1.0))
+                            .right(px(1.0))
+                            .bottom(px(2.0))
+                            .h(px(14.0))
+                            .flex()
+                            .flex_row()
+                            .items_end()
+                            .justify_between()
+                            .overflow_hidden()
+                            .children(bars),
+                    );
+                }
+                if px_width > 26.0 && !clip.name.trim().is_empty() {
+                    segment = segment.child(
+                        div()
+                            .absolute()
+                            .left(px(4.0))
+                            .top(px(5.0))
+                            .text_size(px(font_size::MICRO))
+                            .text_color(tokens.text.primary)
+                            .child(truncate_chars(clip.name.trim(), 18)),
+                    );
+                }
+                track = track.child(segment);
             }
-            if px_width > 26.0 && !clip.name.trim().is_empty() {
-                segment = segment.child(
-                    div()
-                        .absolute()
-                        .left(px(4.0))
-                        .top(px(5.0))
-                        .text_size(px(font_size::MICRO))
-                        .text_color(tokens.text.primary)
-                        .child(truncate_chars(clip.name.trim(), 18)),
-                );
-            }
-            track = track.child(segment);
         }
 
         lane_views.push(

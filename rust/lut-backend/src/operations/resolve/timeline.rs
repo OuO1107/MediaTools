@@ -1,4 +1,5 @@
 use super::jsonutil as ju;
+use crate::{Cancellation, ProcessingError};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -6,9 +7,14 @@ use std::path::Path;
 
 const MAX_MS: i64 = 922_337_203_685_477_580 / 10;
 
-pub(crate) fn parse_timeline(root: &Value, path: Option<&str>) -> Value {
+pub(crate) fn parse_timeline(
+    root: &Value,
+    path: Option<&str>,
+    cancel: &Cancellation,
+) -> Result<Value, ProcessingError> {
+    cancel.check()?;
     if !root.is_object() {
-        return json!({ "error": "草稿结构不是对象，预览不可读。" });
+        return Ok(json!({ "error": "草稿结构不是对象，预览不可读。" }));
     }
     let resolution = resolve_resolution(root, path);
     let mut result = json!({
@@ -52,6 +58,7 @@ pub(crate) fn parse_timeline(root: &Value, path: Option<&str>) -> Value {
     let mut duration_us = result["durationMicroseconds"].as_i64().unwrap_or(0);
     if let Some(Value::Array(tracks)) = ju::get(root, "tracks") {
         for track in tracks {
+            cancel.check()?;
             let segments = ju::get(track, "segments");
             if !matches!(segments, Some(Value::Array(_))) {
                 if is_empty_track(track) {
@@ -76,7 +83,10 @@ pub(crate) fn parse_timeline(root: &Value, path: Option<&str>) -> Value {
             if !ju::enabled(track) {
                 continue;
             }
-            for segment in segments {
+            for (seg_idx, segment) in segments.iter().enumerate() {
+                if seg_idx % 64 == 0 {
+                    cancel.check()?;
+                }
                 if !segment.is_object() || !matches!(ju::get(segment, "target_timerange"), Some(Value::Object(_))) {
                     error = format!("草稿的 {} 轨含无效片段。", lane);
                     continue;
@@ -318,7 +328,7 @@ pub(crate) fn parse_timeline(root: &Value, path: Option<&str>) -> Value {
         error = "草稿缺少顶层 tracks 列表。".into();
     }
     if duration_us > MAX_MS {
-        return json!({ "error": "草稿时长超出预览范围。" });
+        return Ok(json!({ "error": "草稿时长超出预览范围。" }));
     }
     result["durationMicroseconds"] = json!(duration_us);
     result["error"] = json!(error);
@@ -329,7 +339,7 @@ pub(crate) fn parse_timeline(root: &Value, path: Option<&str>) -> Value {
     result["effects"] = json!(effects);
     result["keyframes"] = json!(keyframes);
     result["hasExportableSegment"] = json!(has_exportable);
-    result
+    Ok(result)
 }
 
 fn text_key(element: &Value, key: &str) -> String {

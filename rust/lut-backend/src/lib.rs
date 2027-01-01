@@ -359,6 +359,26 @@ mod tests {
     }
 
     #[test]
+    fn parse_timeline_stops_when_cancelled() {
+        unsafe extern "C" fn always_cancelled(_context: *mut c_void) -> i32 {
+            1
+        }
+        let cancel = Cancellation {
+            callback: Some(always_cancelled),
+            progress: None,
+            context: 0,
+        };
+        let request = serde_json::json!({
+            "apiVersion": API_VERSION,
+            "operation": "resolve.timeline.parse",
+            "payload": { "rootJson": "{\"tracks\":[]}" }
+        });
+        let bytes = serde_json::to_vec(&request).unwrap();
+        let outcome = execute_request(&bytes, &[], &cancel);
+        assert!(matches!(outcome, Err(ProcessingError::Cancelled)));
+    }
+
+    #[test]
     fn invalid_binary_pointer_clears_response_slots() {
         let mut response = ptr::dangling_mut();
         let mut length = usize::MAX;

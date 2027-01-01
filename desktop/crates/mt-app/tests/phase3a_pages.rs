@@ -19,7 +19,7 @@ use mt_platform::{
     SystemAppearance as _,
 };
 use mt_services::{CategorySlot, CubeLutData, IngestEvent, SorterMode, SorterRunResult};
-use mt_ui::MediaCompareMode;
+use mt_ui::{MediaCompareMode, NoticeSeverity};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -747,6 +747,7 @@ async fn ingest_m15_active_transfer_curve_and_current_file_progress(cx: &mut Tes
         });
         let p = page.read(cx);
         assert!(p.is_copying);
+        assert_eq!(p.phase_text, "单项重拷中");
         assert_eq!(p.current_file_index, Some(0));
         assert_eq!(p.current_file_name, "CLIP002.MP4");
         assert_eq!(p.current_file_path, "DCIM/CLIP002.MP4");
@@ -755,6 +756,53 @@ async fn ingest_m15_active_transfer_curve_and_current_file_progress(cx: &mut Tes
         assert!(p.speed_samples.is_empty());
         assert_eq!(p.current_speed_mb_s, 0.0);
         assert_eq!(p.peak_speed_mb_s, 0.0);
+
+        // 行状态变化后刷新汇总计数与横幅：失败清零应转为成功提示。
+        page.update(cx, |p, _cx| {
+            p.last_summary = Some(mt_services::IngestSessionSummary {
+                destination_dir: String::new(),
+                manifest_path: String::new(),
+                source_root: String::new(),
+                copied_count: 1,
+                failed_count: 1,
+                skipped_xml: 0,
+                skipped_thumbnails: 0,
+                skipped_system: 0,
+                total_bytes: 0,
+                elapsed_secs: 0.0,
+                avg_mb_s: 0.0,
+                peak_mb_s: 10.0,
+                cancelled: false,
+                files: Vec::new(),
+            });
+            p.status_notice = Some((
+                NoticeSeverity::Warning,
+                "拷贝完成".into(),
+                "成功 1 · 跳过 XML 0 · 失败 1 · 峰值 10.0 MB/s".into(),
+            ));
+            p.rows = vec![
+                mt_services::IngestFileRow {
+                    relative_path: "DCIM/CLIP004.MP4".into(),
+                    state: "Conflict".into(),
+                    ..Default::default()
+                },
+                mt_services::IngestFileRow {
+                    relative_path: "DCIM/CLIP005.MP4".into(),
+                    state: "Copied".into(),
+                    ..Default::default()
+                },
+            ];
+            // 冲突行重试后变为已拷贝。
+            p.rows[0].state = "Copied".into();
+            p.refresh_summary_after_row_change();
+            let summary = p.last_summary.as_ref().expect("重试后应保留汇总");
+            assert_eq!(summary.failed_count, 0);
+            assert_eq!(summary.copied_count, 2);
+            let (sev, _, msg) = p.status_notice.as_ref().expect("重试后应刷新横幅");
+            assert_eq!(*sev, NoticeSeverity::Success);
+            assert!(msg.contains("失败 0"), "msg = {msg}");
+            assert_eq!(p.phase_text, "拷贝完成");
+        });
 
         // 为 reduce_motion 渲染准备一条明细行。
         page.update(cx, |p, _cx| {

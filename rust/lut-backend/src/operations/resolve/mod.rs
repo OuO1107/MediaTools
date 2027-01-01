@@ -318,11 +318,12 @@ fn op_is_empty_track(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> 
     Ok(json!({ "result": timeline::is_empty_track(&track) }))
 }
 
-fn op_parse_timeline(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<Value, ProcessingError> {
+fn op_parse_timeline(payload: Value, _binary: &[u8], cancel: &Cancellation) -> Result<Value, ProcessingError> {
     let root: Value = serde_json::from_str(&payload_str(&payload, "rootJson")?)
         .map_err(|e| ProcessingError::Failure(format!("JSON 解析失败：{e}")))?;
     let path = payload.get("path").and_then(|v| v.as_str());
-    Ok(json!({ "timeline": timeline::parse_timeline(&root, path) }))
+    let timeline = timeline::parse_timeline(&root, path, cancel)?;
+    Ok(json!({ "timeline": timeline }))
 }
 
 fn op_discovery_scan(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<Value, ProcessingError> {
