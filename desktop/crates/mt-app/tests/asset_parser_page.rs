@@ -80,7 +80,7 @@ fn sample_entry(id: &str) -> ParserHistoryEntry {
     ParserHistoryEntry {
         id: id.to_string(),
         created_at: "2026-12-31_12-00-00".to_string(),
-        link: "https://v.douyin.com/sample/".to_string(),
+        original_link: "https://v.douyin.com/sample/".to_string(),
         source: "parse-video".to_string(),
         title: "示例作品".to_string(),
         text: "示例文案".to_string(),
@@ -89,7 +89,7 @@ fn sample_entry(id: &str) -> ParserHistoryEntry {
         status: "解析完成".to_string(),
         thumbnail_cache_file: String::new(),
         used_image_fallback: false,
-        items: vec![
+        media_items: vec![
             sample_item(
                 "video-group",
                 "示例视频",
@@ -126,6 +126,7 @@ fn sample_entry(id: &str) -> ParserHistoryEntry {
                 "320k",
             ),
         ],
+        ..Default::default()
     }
 }
 
@@ -222,7 +223,7 @@ async fn asset_parser_page_renders_sources_persist_and_auto_targets(cx: &mut Tes
         let latest = page_ref.history.first().expect("失败历史应入库");
         assert_eq!(latest.source, "flyparse");
         assert_eq!(latest.status, "解析失败");
-        assert_eq!(latest.link, "https://v.douyin.com/abc123/");
+        assert_eq!(latest.original_link, "https://v.douyin.com/abc123/");
     });
 
     // 手动切回 parse-video 后持久化。
@@ -588,8 +589,8 @@ async fn asset_parser_loads_winui_history_reparse_and_cached_cover(cx: &mut Test
         {
             let page_ref = page.read(cx);
             let entry = page_ref.history.first().expect("WinUI 历史应载入");
-            assert_eq!(entry.link, "https://v.douyin.com/winui-original/");
-            assert_eq!(entry.items.len(), 1);
+            assert_eq!(entry.original_link, "https://v.douyin.com/winui-original/");
+            assert_eq!(entry.media_items.len(), 1);
             assert_eq!(entry.thumbnail_cache_file, "cover.png");
             assert_eq!(
                 page_ref
@@ -611,6 +612,62 @@ async fn asset_parser_loads_winui_history_reparse_and_cached_cover(cx: &mut Test
     });
     cx.run_until_parked();
     cx.run_until_parked();
+    let _ = cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+    });
+}
+
+#[gpui_kit::test]
+async fn asset_parser_history_without_link_prompts_clearly(cx: &mut TestAppContext) {
+    let root = fresh_dir("no-link");
+    let backend = Arc::new(FakeBackend::new());
+    let platform = PlatformBundle::fake(root.clone());
+    cx.update(|cx| init_app(backend, platform, cx));
+    let (page, handle) = open_page(cx).await;
+
+    let entry = ParserHistoryEntry {
+        id: "no-link-1".to_string(),
+        created_at: "2026-12-31_12-00-00".to_string(),
+        original_link: String::new(),
+        source: "parse-video".to_string(),
+        title: "无链接历史记录".to_string(),
+        summary: "旧记录".to_string(),
+        status: "解析完成".to_string(),
+        media_items: Vec::new(),
+        ..Default::default()
+    };
+    cx.update(|cx| {
+        page.update(cx, |page, cx| {
+            page.push_history_entry(entry.clone(), cx);
+        });
+    });
+    let _ = cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let input = page.read(cx).links_input.clone();
+        input.update(cx, |state, cx| {
+            state.set_value("keep-me", window, cx);
+        });
+        window.click("ParserInlineHistoryReparse", cx);
+        window.render_frame(cx);
+        let page_ref = page.read(cx);
+        let banner = page_ref.error_banner.as_ref().expect("无链接应提示错误条");
+        assert!(banner.2.contains("该记录无原始链接"), "提示：{}", banner.2);
+        assert!(!banner.2.contains("请先粘贴链接"));
+        assert_eq!(
+            input.read(cx).value().as_ref(),
+            "keep-me",
+            "不得清空输入或落入粘贴链接流程"
+        );
+        assert!(!page_ref.is_parsing);
+    });
+    let _ = cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("ParserInlineHistoryRedownload", cx);
+        window.render_frame(cx);
+        let page_ref = page.read(cx);
+        let banner = page_ref.error_banner.as_ref().expect("无链接下载应提示");
+        assert!(banner.2.contains("该记录无原始链接"), "提示：{}", banner.2);
+    });
     let _ = cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
     });

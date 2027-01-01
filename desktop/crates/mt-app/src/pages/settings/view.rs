@@ -1102,8 +1102,8 @@ impl Render for SettingsPage {
             )
             .absolute()
             .inset_0();
-            // M12：设置分区 300ms Reveal，按序号错峰（前 2 项 0ms，后续 min(index,2)*40ms）。
-            let delay_ms = (idx.min(2) as u64) * 40;
+            // M12：设置分区 300ms Reveal，前 2 项 0ms，从第 3 项起每项 +40ms，上限 80ms。
+            let delay_ms = (idx.saturating_sub(1).min(2) as u64) * 40;
             let total_ms = (delay_ms + 300) as f32;
             let ease = cubic_bezier(0.16, 1.0, 0.3, 1.0);
             let reveal =

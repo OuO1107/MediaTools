@@ -18,8 +18,8 @@ use mt_ui::{
     Select, Slider, Switch, TextField, WidthClass, font_size, radius, space,
 };
 
-const STAR_OUTLINE_SVG: &[u8] = br##"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2\"/></svg>"##;
-const STAR_FILLED_SVG: &[u8] = br##"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2\"/></svg>"##;
+const STAR_OUTLINE_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>"##;
+const STAR_FILLED_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#000000" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>"##;
 
 fn favorite_star_button(active: bool, cx: &mut Context<SplitLutPage>) -> AnyElement {
     let tokens = *cx.tokens();
@@ -749,6 +749,9 @@ impl Render for SplitLutPage {
         };
 
         let controls_panel = div()
+            .id("LutControlsPanel")
+            .test_support()
+            .accessibility_id("LutControlsPanel")
             .flex()
             .flex_col()
             .gap(px(space::MD))
@@ -1094,6 +1097,7 @@ impl Render for SplitLutPage {
             .map(|(sev, title, msg)| InlineNotice::new(*sev, title.clone(), msg.clone()));
 
         let viewport_w = f32::from(window.viewport_size().width);
+        let viewport_h = f32::from(window.viewport_size().height);
         let width_class = WidthClass::from_width(viewport_w);
         let pad = PageId::Lut.insets().resolve(viewport_w);
 
@@ -1148,6 +1152,9 @@ impl Render for SplitLutPage {
         };
 
         let header = div()
+            .id("LutHeader")
+            .test_support()
+            .accessibility_id("LutHeader")
             .flex()
             .flex_col()
             .flex_shrink_0()
@@ -1208,9 +1215,14 @@ impl Render for SplitLutPage {
         let focus_handle = self.focus_handle.clone();
         div()
             .id("LutPage")
+            .test_support()
+            .accessibility_id("LutPage")
             .track_focus(&focus_handle)
             .relative()
-            .size_full()
+            .w_full()
+            // L2/L3：页面高度锁死为视口高度，外层内容区不再产生整页滚动；
+            // 标题固定，滚轮只作用于画布缩放或右侧参数列自身。
+            .h(px(viewport_h))
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -1237,5 +1249,31 @@ impl Render for SplitLutPage {
             .when_some(notice_el, |d, n| d.child(n))
             .child(workspace)
             .when_some(switcher_overlay, |d, sw| d.child(sw))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn favorite_star_svg_payloads_are_valid_xml_and_distinct() {
+        for (name, data) in [("outline", STAR_OUTLINE_SVG), ("filled", STAR_FILLED_SVG)] {
+            let text = std::str::from_utf8(data).expect("SVG 应为 UTF-8");
+            assert!(
+                text.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""),
+                "{name} SVG 属性引号不得被转义：{text}"
+            );
+            assert!(!text.contains("\\\""), "{name} SVG 不应含转义引号");
+            assert!(
+                text.contains("<polygon points=\""),
+                "{name} SVG 应包含星形多边形"
+            );
+            assert!(text.ends_with("</svg>"), "{name} SVG 应闭合");
+        }
+        assert_ne!(
+            STAR_OUTLINE_SVG, STAR_FILLED_SVG,
+            "收藏与未收藏星标应可区分（描边 vs 填充）"
+        );
     }
 }

@@ -67,7 +67,8 @@ impl RenderOnce for Disclosure {
             },
             Spring::new(Duration::from_millis(180))
                 .with_damping(1.0)
-                .with_epsilon(0.01),
+                .with_epsilon(0.01)
+                .with_travel(!cx.reduce_motion()),
             window,
             cx,
         );

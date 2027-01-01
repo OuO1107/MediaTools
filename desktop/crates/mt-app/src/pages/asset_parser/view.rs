@@ -103,7 +103,7 @@ impl Render for AssetParserPage {
         let current_link = self
             .current_entry
             .as_ref()
-            .map(|e| e.link.clone())
+            .map(|e| e.original_link.clone())
             .unwrap_or_default();
         for item in &self.results {
             let url = item.thumbnail_url.trim();
@@ -139,7 +139,7 @@ impl Render for AssetParserPage {
             if cache_file.is_empty() && cover.trim().is_empty() {
                 continue;
             }
-            history_needed.push((key, cache_file, cover, entry.link.clone()));
+            history_needed.push((key, cache_file, cover, entry.original_link.clone()));
         }
         for (key, cache_file, cover, link) in history_needed {
             self.ensure_history_thumbnail(&key, &cache_file, &cover, &link, window, cx);
@@ -663,7 +663,7 @@ impl Render for AssetParserPage {
             .map(|entry| {
                 let entry_id = entry.id.clone();
                 let title = if entry.title.trim().is_empty() {
-                    entry.link.clone()
+                    entry.original_link.clone()
                 } else {
                     entry.title.clone()
                 };
@@ -675,7 +675,7 @@ impl Render for AssetParserPage {
                         entry.source.trim()
                     },
                     display_created_at(&entry.created_at),
-                    entry.items.len()
+                    entry.media_items.len()
                 );
                 let thumb = self.thumbnails.get(&history_thumb_key(&entry.id)).cloned();
                 let thumb_box = if let Some(image) = thumb {

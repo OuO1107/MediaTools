@@ -630,6 +630,12 @@ impl Render for SorterPage {
             .track_focus(&focus_handle)
             .size_full()
             .overflow_y_scrollbar()
+            // M16：真实拖放经过时高亮投放区（原版 EmptyDropHighlight 180ms 高亮，这里用静态强调态）。
+            .drag_over::<ExternalPaths>(move |s, _, _, _| {
+                s.border_2()
+                    .border_color(tokens.accent.base)
+                    .bg(tokens.accent.subtle.opacity(0.35))
+            })
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 this.handle_dropped_paths(paths.paths(), cx);
             }))

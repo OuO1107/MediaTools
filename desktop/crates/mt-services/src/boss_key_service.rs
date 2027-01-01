@@ -392,7 +392,7 @@ impl BossKeyService {
             return Err("未找到 MediaTools.BossKeyAgent.exe，请确认预览包完整。".to_string());
         };
         let pipe_name = format!("mediatools.bosskey.{}", uuid::Uuid::new_v4().simple());
-        let mut pipe = NamedPipeServer::create(&pipe_name)?;
+        let pipe = NamedPipeServer::create(&pipe_name)?;
 
         let handoff_dir = self.platform.paths.bosskey_dir();
         let _ = std::fs::create_dir_all(&handoff_dir);
@@ -415,44 +415,56 @@ impl BossKeyService {
         let working_dir = exe.parent().unwrap_or(&handoff_dir);
         let attempt = (|| -> Result<BossKeyStatusSnapshot, String> {
             launch_elevated_uac(&exe, &args, working_dir)?;
-
-            pipe.wait_connect(Duration::from_secs(25), &|| false)?;
-            let mut hello = BossKeyPacket::request(1, "hello", prefs.chord());
-            hello.bindings = prefs.bindings.clone();
-            hello.presets = prefs.presets.clone();
-            hello.selected_preset_id = prefs.selected_preset_id.clone();
-            hello.options = prefs.options.clone();
-
-            write_packet(&pipe, &hello)?;
-            let resp = read_status_packet(&pipe, 1, false)?;
-            let snap = packet_to_snapshot(&resp, true);
-
-            if let Ok(mut a) = self.agent.lock() {
-                *a = Some(ConnectedAgent { pipe, next_id: 2 });
-            }
-            if let Ok(mut st) = self.status.lock() {
-                *st = snap.clone();
-            }
-            Ok(snap)
+            self.handshake(pipe, prefs, Duration::from_secs(25))
         })();
 
         if let Err(err) = &attempt {
-            // B2：启动失败后必须回到一致的「未启动」态，不能残留在「启动中/提权被拒」，
-            // 否则页面徽章与运行态判定会自相矛盾。
-            if let Ok(mut a) = self.agent.lock() {
-                *a = None;
-            }
-            if let Ok(mut st) = self.status.lock() {
-                st.connected = false;
-                st.registered = false;
-                st.suspended = false;
-                st.hidden = false;
-                st.hidden_count = 0;
-                st.lifecycle = "未启动".to_string();
-                st.detail = err.clone();
-            }
+            self.reset_after_start_failure(err);
         }
         attempt
+    }
+
+    /// B2/B3：启动失败（提权被拒、握手超时、通信失败）后统一回到「未启动」一致态。
+    fn reset_after_start_failure(&self, err: &str) {
+        if let Ok(mut a) = self.agent.lock() {
+            *a = None;
+        }
+        if let Ok(mut st) = self.status.lock() {
+            st.connected = false;
+            st.registered = false;
+            st.suspended = false;
+            st.hidden = false;
+            st.hidden_count = 0;
+            st.lifecycle = "未启动".to_string();
+            st.detail = err.to_string();
+        }
+    }
+
+    /// 等待守护进程连接并完成 hello/status 握手；超时或回复异常返回错误。
+    fn handshake(
+        &self,
+        mut pipe: NamedPipeServer,
+        prefs: &BossKeyPreferences,
+        connect_timeout: Duration,
+    ) -> Result<BossKeyStatusSnapshot, String> {
+        pipe.wait_connect(connect_timeout, &|| false)?;
+        let mut hello = BossKeyPacket::request(1, "hello", prefs.chord());
+        hello.bindings = prefs.bindings.clone();
+        hello.presets = prefs.presets.clone();
+        hello.selected_preset_id = prefs.selected_preset_id.clone();
+        hello.options = prefs.options.clone();
+
+        write_packet(&pipe, &hello)?;
+        let resp = read_status_packet(&pipe, 1, false)?;
+        let snap = packet_to_snapshot(&resp, true);
+
+        if let Ok(mut a) = self.agent.lock() {
+            *a = Some(ConnectedAgent { pipe, next_id: 2 });
+        }
+        if let Ok(mut st) = self.status.lock() {
+            *st = snap.clone();
+        }
+        Ok(snap)
     }
 
     pub fn send_command(
@@ -630,5 +642,72 @@ fn packet_to_snapshot(p: &BossKeyPacket, connected: bool) -> BossKeyStatusSnapsh
             modifiers: p.modifiers,
             key: p.key,
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fresh_service(tag: &str) -> (BossKeyService, PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "mt-bosskey-{tag}-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let _ = std::fs::create_dir_all(&root);
+        (
+            BossKeyService::new(PlatformBundle::fake(root.clone())),
+            root,
+        )
+    }
+
+    #[test]
+    fn start_agent_missing_exe_resets_to_not_started() {
+        let (svc, root) = fresh_service("missing");
+        let prefs = BossKeyPreferences::default();
+        let err = svc
+            .start_agent(1, &prefs)
+            .expect_err("缺少守护程序必须报错");
+        assert!(
+            err.contains("未找到 MediaTools.BossKeyAgent.exe"),
+            "错误应说明缺少守护程序：{err}"
+        );
+        let snap = svc.status_snapshot();
+        assert!(!snap.connected);
+        assert!(!snap.registered);
+        assert!(!snap.suspended);
+        assert!(!snap.hidden);
+        assert_eq!(snap.lifecycle, "未启动");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn handshake_timeout_resets_to_not_started() {
+        let (svc, root) = fresh_service("timeout");
+        let prefs = BossKeyPreferences::default();
+        let pipe_name = format!("mediatools.bosskey.test.{}", uuid::Uuid::new_v4().simple());
+        let pipe = NamedPipeServer::create(&pipe_name).expect("创建测试管道");
+        let started = std::time::Instant::now();
+        let err = svc
+            .handshake(pipe, &prefs, Duration::from_millis(120))
+            .expect_err("无守护进程连接应握手超时");
+        assert!(
+            err.contains("超时") || err.contains("等待管道"),
+            "超时错误应可识别：{err}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "测试用短握手超时应快速返回"
+        );
+        svc.reset_after_start_failure(&err);
+        let snap = svc.status_snapshot();
+        assert!(!snap.connected);
+        assert!(!snap.registered);
+        assert!(!snap.suspended);
+        assert!(!snap.hidden);
+        assert_eq!(snap.hidden_count, 0);
+        assert_eq!(snap.lifecycle, "未启动");
+        assert_eq!(snap.detail, err);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

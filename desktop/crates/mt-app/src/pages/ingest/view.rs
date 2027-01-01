@@ -2,9 +2,10 @@ use crate::pages::PageId;
 use crate::pages::ingest::page::{IngestPage, IngestRowFilter};
 use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::{
-    Animation, AnimationExt, Context, ElementId, ExternalPaths, FontWeight, InteractiveElement,
-    IntoElement, ParentElement as _, Render, StatefulInteractiveElement, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    Animation, AnimationExt, Bounds, Context, ElementId, ExternalPaths, FontWeight,
+    InteractiveElement, IntoElement, ParentElement as _, Render, StatefulInteractiveElement,
+    Styled as _, TestSupportExt as _, Window, canvas, div, fill, point,
+    prelude::FluentBuilder as _, px, size,
 };
 use mt_services::DiskSpaceLevel;
 use mt_ui::{
@@ -383,6 +384,255 @@ impl Render for IngestPage {
                     .child("源卡只读 · 不覆盖原名"),
             );
 
+        // M15：实时传输速率曲线（进度/速率折线）+ 当前文件进度动画。
+        let active_transfer_panel: Option<gpui_kit::AnyElement> = if self.is_copying
+            || self.is_verifying
+        {
+            let samples = self.speed_samples.clone();
+            let peak_sample = samples.iter().cloned().fold(0.0f64, f64::max);
+            let peak = self.peak_speed_mb_s.max(peak_sample);
+            let avg = if samples.is_empty() {
+                self.current_speed_mb_s
+            } else {
+                samples.iter().sum::<f64>() / samples.len() as f64
+            };
+            let header_stats = format!("峰值 {peak:.1} MB/s · 平均 {avg:.1} MB/s");
+            let accent = tokens.accent.base;
+            let accent_soft = tokens.accent.subtle;
+            let grid = tokens.border.normal;
+            let chart = div()
+                .id("IngestSpeedChart")
+                .test_support()
+                .accessibility_id("IngestSpeedChart")
+                .relative()
+                .w_full()
+                .h(px(76.0))
+                .child(canvas(
+                    move |_bounds, _, _| (),
+                    move |bounds, _, window, _| {
+                        let w = f32::from(bounds.size.width);
+                        let h = f32::from(bounds.size.height);
+                        if w <= 4.0 || h <= 4.0 {
+                            return;
+                        }
+                        let left = bounds.left();
+                        let top = bounds.top();
+                        for y in [8.0f32, h * 0.52] {
+                            let mut x = 0.0f32;
+                            while x < w {
+                                let seg = 4.0f32.min(w - x);
+                                window.paint_quad(fill(
+                                    Bounds::new(
+                                        point(left + px(x), top + px(y)),
+                                        size(px(seg), px(1.0)),
+                                    ),
+                                    grid,
+                                ));
+                                x += 8.0;
+                            }
+                        }
+                        if samples.len() >= 2 {
+                            let max = (peak * 1.15).max(20.0);
+                            let step_x = w / (samples.len() - 1) as f32;
+                            let y_for = |v: f64| -> f32 {
+                                let ratio = (v / max).clamp(0.0, 1.0) as f32;
+                                h - 4.0 - ratio * (h - 12.0)
+                            };
+                            for (i, s) in samples.iter().enumerate() {
+                                let x = i as f32 * step_x;
+                                let y = y_for(*s);
+                                let bw = if i + 1 < samples.len() {
+                                    step_x + 0.5
+                                } else {
+                                    1.5
+                                };
+                                window.paint_quad(fill(
+                                    Bounds::new(
+                                        point(left + px(x), top + px(y)),
+                                        size(px(bw.max(1.0)), px((h - y).max(0.0))),
+                                    ),
+                                    accent_soft.opacity(0.55),
+                                ));
+                            }
+                            const SUB: usize = 8;
+                            for (i, pair) in samples.windows(2).enumerate() {
+                                let x0 = i as f32 * step_x;
+                                let x1 = (i + 1) as f32 * step_x;
+                                let y0 = y_for(pair[0]);
+                                let y1 = y_for(pair[1]);
+                                for k in 0..=SUB {
+                                    let t = k as f32 / SUB as f32;
+                                    let x = x0 + (x1 - x0) * t;
+                                    let y = y0 + (y1 - y0) * t;
+                                    window.paint_quad(fill(
+                                        Bounds::new(
+                                            point(left + px(x - 1.0), top + px(y - 1.0)),
+                                            size(px(2.0), px(2.0)),
+                                        ),
+                                        accent,
+                                    ));
+                                }
+                            }
+                            let last_x = (samples.len() - 1) as f32 * step_x;
+                            let last_y = y_for(*samples.last().unwrap_or(&0.0));
+                            window.paint_quad(fill(
+                                Bounds::new(
+                                    point(left + px(last_x - 2.0), top + px(last_y - 2.0)),
+                                    size(px(4.0), px(4.0)),
+                                ),
+                                accent,
+                            ));
+                        }
+                    },
+                ));
+            let speed_card = div()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .p(px(12.0))
+                .rounded(px(10.0))
+                .bg(tokens.surface.recessed)
+                .border_1()
+                .border_color(tokens.border.normal)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(div().size(px(6.0)).rounded_full().bg(tokens.accent.base))
+                                .child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(tokens.text.secondary)
+                                        .child("实时传输速率曲线"),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .font_family(fonts::MONO)
+                                .text_size(px(11.5))
+                                .text_color(tokens.text.tertiary)
+                                .child(header_stats),
+                        ),
+                )
+                .child(chart);
+
+            let active_phase = if self.is_verifying {
+                "校验中".to_string()
+            } else if self.phase_text.trim().is_empty() {
+                "拷贝中".to_string()
+            } else {
+                self.phase_text.clone()
+            };
+            let active_name = if self.current_file_name.trim().is_empty() {
+                if self.is_verifying {
+                    "正在校验本批文件…".to_string()
+                } else {
+                    "正在准备本批文件…".to_string()
+                }
+            } else {
+                self.current_file_name.clone()
+            };
+            let file_bytes = if self.current_file_total > 0 {
+                format!(
+                    "{} / {}",
+                    Self::format_bytes(self.current_file_copied),
+                    Self::format_bytes(self.current_file_total)
+                )
+            } else {
+                String::new()
+            };
+            let file_pct = self
+                .current_file_progress
+                .map(|p| (p * 100.0).clamp(0.0, 100.0));
+            let file_card = div()
+                .id("IngestCurrentFileCard")
+                .test_support()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .p(px(12.0))
+                .rounded(px(10.0))
+                .bg(tokens.surface.inset)
+                .border_1()
+                .border_color(tokens.border.normal)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .px(px(6.0))
+                                .py(px(2.0))
+                                .rounded(px(5.0))
+                                .bg(tokens.accent.subtle)
+                                .border_1()
+                                .border_color(tokens.accent.border)
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(tokens.accent.text)
+                                .child(active_phase),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(tokens.text.primary)
+                                .child(active_name),
+                        )
+                        .child(
+                            div()
+                                .font_family(fonts::MONO)
+                                .text_size(px(12.0))
+                                .text_color(tokens.text.secondary)
+                                .child(file_bytes),
+                        ),
+                )
+                .when(!self.current_file_path.trim().is_empty(), |d| {
+                    d.child(
+                        div()
+                            .truncate()
+                            .font_family(fonts::MONO)
+                            .text_size(px(11.5))
+                            .text_color(tokens.text.tertiary)
+                            .child(self.current_file_path.clone()),
+                    )
+                })
+                .child(
+                    div()
+                        .w_full()
+                        .child(ProgressLine::new("IngestCurrentFileProgress", file_pct)),
+                );
+
+            Some(
+                div()
+                    .id("IngestActiveTransferPanel")
+                    .test_support()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .child(speed_card)
+                    .child(file_card)
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
+
         // 监视卡：大计数 + 进度 + 操作 + 明细
         let telemetry_card = Card::new().child(
             div()
@@ -390,6 +640,7 @@ impl Render for IngestPage {
                 .flex_col()
                 .gap(px(space::SM))
                 .child(monitor_top)
+                .when_some(active_transfer_panel, |d, panel| d.child(panel))
                 .when(self.is_copying || self.copy_progress.is_some(), |d| {
                     d.child(ProgressLine::new(
                         "IngestOperationProgress",
@@ -534,72 +785,82 @@ impl Render for IngestPage {
                     other => other,
                 };
                 let err_msg = (!r.error.is_empty()).then(|| r.error.clone());
-                rows_col = rows_col.child(
-                    div()
-                        .id(("ingest-row", orig_idx))
-                        .px(px(10.0))
-                        .py(px(8.0))
-                        .rounded(px(radius::CONTROL))
-                        .bg(tokens.surface.inset)
-                        .border_1()
-                        .border_color(if r.can_retry() || !r.error.is_empty() {
-                            tokens.status.error_border
-                        } else {
-                            tokens.border.subtle
-                        })
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(space::SM))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(px(2.0))
-                                .child(
+                // M15：实时清单逐项 350ms 显现（原版实时清单进度显现）。
+                let row_reveal = Animation::new(Duration::from_millis(350))
+                    .with_easing(cubic_bezier(0.16, 1.0, 0.3, 1.0));
+                let row_el = div()
+                    .id(("ingest-row", orig_idx))
+                    .relative()
+                    .px(px(10.0))
+                    .py(px(8.0))
+                    .rounded(px(radius::CONTROL))
+                    .bg(tokens.surface.inset)
+                    .border_1()
+                    .border_color(if r.can_retry() || !r.error.is_empty() {
+                        tokens.status.error_border
+                    } else {
+                        tokens.border.subtle
+                    })
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(space::SM))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(font_size::BODY))
+                                    .text_color(tokens.text.primary)
+                                    .child(r.relative_path.clone()),
+                            )
+                            .when_some(err_msg, |d, e| {
+                                d.child(
                                     div()
                                         .truncate()
-                                        .text_size(px(font_size::BODY))
-                                        .text_color(tokens.text.primary)
-                                        .child(r.relative_path.clone()),
-                                )
-                                .when_some(err_msg, |d, e| {
-                                    d.child(
-                                        div()
-                                            .truncate()
-                                            .text_size(px(font_size::CAPTION))
-                                            .text_color(tokens.status.error)
-                                            .child(e),
-                                    )
-                                }),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(space::SM))
-                                .child(
-                                    div()
                                         .text_size(px(font_size::CAPTION))
-                                        .text_color(tokens.text.tertiary)
-                                        .child(Self::format_bytes(r.source_size)),
+                                        .text_color(tokens.status.error)
+                                        .child(e),
                                 )
-                                .child(Badge::new(state_zh, tone))
-                                .when(r.can_retry() && !busy, |d| {
-                                    d.child(
-                                        Button::new(format!("IngestRetry-{orig_idx}"), "重试")
-                                            .compact()
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.retry_row(orig_idx, window, cx);
-                                            })),
-                                    )
-                                }),
-                        ),
-                );
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(space::SM))
+                            .child(
+                                div()
+                                    .text_size(px(font_size::CAPTION))
+                                    .text_color(tokens.text.tertiary)
+                                    .child(Self::format_bytes(r.source_size)),
+                            )
+                            .child(Badge::new(state_zh, tone))
+                            .when(r.can_retry() && !busy, |d| {
+                                d.child(
+                                    Button::new(format!("IngestRetry-{orig_idx}"), "重试")
+                                        .compact()
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.retry_row(orig_idx, window, cx);
+                                        })),
+                                )
+                            }),
+                    );
+                rows_col = rows_col.child(row_el.with_animation(
+                    (
+                        ElementId::Name(format!("IngestLiveRowReveal-{orig_idx}").into()),
+                        "reveal",
+                    ),
+                    row_reveal,
+                    |el, t| el.opacity(t).top(px((1.0 - t) * 4.0)),
+                ));
             }
         }
 

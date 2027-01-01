@@ -6,29 +6,29 @@ use serde_json::Value;
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ParserMediaItem {
-    #[serde(default)]
+    #[serde(default, alias = "GroupKey")]
     pub group_key: String,
-    #[serde(default)]
+    #[serde(default, alias = "CoverGroupId")]
     pub cover_group_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, alias = "CoverGroupScope")]
     pub cover_group_scope: Option<String>,
-    #[serde(default)]
+    #[serde(default, alias = "Name")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, alias = "Url")]
     pub url: String,
-    #[serde(default)]
+    #[serde(default, alias = "ThumbnailUrl")]
     pub thumbnail_url: String,
-    #[serde(rename = "type", default)]
+    #[serde(rename = "type", default, alias = "Type", alias = "mediaType")]
     pub media_type: String,
-    #[serde(default)]
+    #[serde(default, alias = "Quality")]
     pub quality: String,
-    #[serde(default)]
+    #[serde(default, alias = "Bitrate")]
     pub bitrate: String,
-    #[serde(default)]
+    #[serde(default, alias = "Format")]
     pub format: String,
-    #[serde(default)]
+    #[serde(default, alias = "Size")]
     pub size: String,
-    #[serde(default)]
+    #[serde(default, alias = "Id")]
     pub id: Option<String>,
 }
 

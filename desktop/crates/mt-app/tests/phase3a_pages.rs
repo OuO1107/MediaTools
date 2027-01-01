@@ -1,14 +1,21 @@
 //! 阶段 3a 硬页（分离 LUT、收卡台、素材整理、老板键）无头集成测试。
 
-use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, Bounds, InputEvent as _, KeyDownEvent, KeyUpEvent, Keystroke,
+    Modifiers, ScrollDelta, ScrollEvent, TestAppContext, WindowBounds, WindowOptions, point, px,
+    size,
+};
 use mt_app::app_state::AppState;
-use mt_app::pages::{BossKeyPage, PageId, PageSlot, SorterPage, SplitLutPage, StudioPage};
+use mt_app::pages::{
+    BossKeyPage, IngestPage, PageId, PageSlot, SorterPage, SplitLutPage, StudioPage,
+};
 use mt_app::shell::AppShell;
 use mt_app::shell::shortcuts::bind_shell_keys;
 use mt_backend::FakeBackend;
 use mt_contract::ops::names;
 use mt_platform::{FakeDriveProvider, PlatformBundle, RemovableDriveInfo};
-use mt_services::{CategorySlot, SorterMode, SorterRunResult};
+use mt_services::{CategorySlot, CubeLutData, IngestEvent, SorterMode, SorterRunResult};
 use mt_ui::MediaCompareMode;
 use serde_json::json;
 use std::sync::Arc;
@@ -388,4 +395,263 @@ async fn sorter_copy_report_paths_writes_files_and_paths_not_report_content(
     });
 
     let _ = std::fs::remove_dir_all(&temp);
+}
+
+async fn open_lut_page(
+    cx: &mut TestAppContext,
+) -> (gpui_kit::Entity<SplitLutPage>, AnyWindowHandle) {
+    let temp =
+        std::env::temp_dir().join(format!("mt-test-lut-r2-{}", uuid::Uuid::new_v4().simple()));
+    let _ = std::fs::create_dir_all(&temp);
+    let backend = Arc::new(FakeBackend::new());
+    let platform = PlatformBundle::fake(temp);
+    cx.update(|cx| {
+        mt_ui::init(cx);
+        bind_shell_keys(cx);
+        cx.set_global(build_test_app_state(backend, platform));
+        AppState::apply_appearance(cx);
+    });
+    let (handle, page) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1600.0), px(820.0)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| SplitLutPage::new(window, cx)),
+            )
+        })
+        .await
+        .expect("打开 LUT 测试窗口");
+    cx.run_until_parked();
+    let _ = cx.update_window(handle, |_, window, cx| window.render_frame(cx));
+    (page, handle)
+}
+
+#[gpui_kit::test]
+async fn split_lut_r2_scroll_isolation_fixed_header_pane_zoom_and_favorite_star(
+    cx: &mut TestAppContext,
+) {
+    let (page, handle) = open_lut_page(cx).await;
+    let blank = image::RgbaImage::from_pixel(64, 36, image::Rgba([64, 128, 220, 255]));
+    let render_img = Arc::new(gpui_kit::RenderImage::new(vec![image::Frame::new(blank)]));
+    let active_lut = Arc::new(CubeLutData {
+        id: "warm".to_string(),
+        path: "C:/test-material/warm.cube".to_string(),
+        size: 2,
+        title: "warm".to_string(),
+        domain_min: [0.0; 3],
+        domain_max: [1.0; 3],
+        values_f32: vec![0.0; 2 * 2 * 2 * 3],
+        values_f64: None,
+        key_hash: 0,
+        is_builtin: false,
+    });
+    cx.update(|cx| {
+        page.update(cx, |p, cx| {
+            p.frame_size = Some((1920, 1080));
+            p.original_image = Some(render_img.clone());
+            p.preview_image = Some(render_img);
+            p.active_lut = Some(active_lut);
+            cx.notify();
+        });
+    });
+    let _ = cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        // L3：页面高度锁定视口高度，标题初始在顶栏下方可见位置。
+        let page_bounds = window.find("LutPage").bounds();
+        assert!(
+            (f32::from(page_bounds.size.height) - 820.0).abs() < 1.5,
+            "页面高度应锁定视口：{:?}",
+            page_bounds
+        );
+        let header_top_before = window.find("LutHeader").bounds().top();
+        assert!(
+            f32::from(header_top_before) >= 60.0 && f32::from(header_top_before) < 90.0,
+            "标题应在顶栏下方：{header_top_before:?}"
+        );
+
+        // L5：收藏按钮切换 aria label 与状态。
+        assert_eq!(
+            window.find("LutFavToggleButton").label(),
+            Some("收藏此 LUT")
+        );
+        window.click("LutFavToggleButton", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("LutFavToggleButton").label(), Some("取消收藏"));
+        assert!(
+            page.read(cx)
+                .favorite_luts
+                .contains("C:/test-material/warm.cube")
+        );
+        window.click("LutFavToggleButton", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("LutFavToggleButton").label(),
+            Some("收藏此 LUT")
+        );
+
+        // L2①：画布滚轮只缩放，不带动整页/标题。
+        window.scroll("LutPreviewStage", ScrollDelta::Lines(point(0.0, -1.0)), cx);
+        window.render_frame(cx);
+        assert!(
+            (page.read(cx).zoom - 1.0).abs() > 0.01,
+            "画布滚轮应改变缩放：{}",
+            page.read(cx).zoom
+        );
+        let header_top_after_canvas = window.find("LutHeader").bounds().top();
+        assert!(
+            f32::from(header_top_after_canvas - header_top_before).abs() < 0.5,
+            "画布滚轮不得滚动整页标题：{header_top_before:?} -> {header_top_after_canvas:?}"
+        );
+
+        // L2②：右侧参数列滚轮只滚自身，不滚动整页、不缩放画布。
+        page.update(cx, |p, cx| {
+            p.reset_preview_zoom();
+            cx.notify();
+        });
+        window.render_frame(cx);
+        let header_top_before_col = window.find("LutHeader").bounds().top();
+        let panel_top_before = window.find("LutControlsPanel").bounds().top();
+        let zoom_before_col = page.read(cx).zoom;
+        window.scroll("LutMode-color", ScrollDelta::Lines(point(0.0, -3.0)), cx);
+        window.render_frame(cx);
+        let mut panel_top_after = window.find("LutControlsPanel").bounds().top();
+        if f32::from(panel_top_after - panel_top_before).abs() < 0.5 {
+            window.scroll("LutMode-color", ScrollDelta::Lines(point(0.0, 3.0)), cx);
+            window.render_frame(cx);
+            panel_top_after = window.find("LutControlsPanel").bounds().top();
+        }
+        assert!(
+            f32::from(panel_top_after - panel_top_before).abs() > 1.0,
+            "右列滚轮应滚动参数列自身：{panel_top_before:?} -> {panel_top_after:?}"
+        );
+        assert_eq!(page.read(cx).zoom, zoom_before_col, "右列滚轮不得缩放画布");
+        let header_top_after_col = window.find("LutHeader").bounds().top();
+        assert!(
+            f32::from(header_top_after_col - header_top_before_col).abs() < 0.5,
+            "右列滚轮不得滚动标题：{header_top_before_col:?} -> {header_top_after_col:?}"
+        );
+
+        // L2 锚点：SideBySide 用当前栏宽度计算锚点，在右栏中心缩放时 pan 保持 0。
+        page.update(cx, |p, cx| {
+            p.compare_mode = MediaCompareMode::SideBySide;
+            p.reset_preview_zoom();
+            cx.notify();
+        });
+        window.render_frame(cx);
+        let stage = window.find("LutPreviewStage").bounds();
+        let stage_w = f32::from(stage.size.width);
+        let stage_h = f32::from(stage.size.height);
+        let pane_w = ((stage_w - 16.0 - 8.0) * 0.5).max(1.0);
+        let pane_h = (stage_h - 16.0).max(1.0);
+        let right_center = point(
+            stage.left() + px(8.0 + pane_w + 8.0 + pane_w * 0.5),
+            stage.top() + px(8.0 + pane_h * 0.5),
+        );
+        window.dispatch_event(
+            ScrollEvent {
+                position: right_center,
+                delta: ScrollDelta::Lines(point(0.0, -1.0)),
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+        let (zoom, pan_x, pan_y) = {
+            let p = page.read(cx);
+            (p.zoom, p.pan_x, p.pan_y)
+        };
+        assert!(zoom > 1.0, "并排模式滚轮应缩放：{zoom}");
+        assert!(
+            pan_x.abs() < 0.5 && pan_y.abs() < 0.5,
+            "右栏中心缩放锚点应对齐栏中心，pan=({pan_x},{pan_y})"
+        );
+    });
+}
+
+#[gpui_kit::test]
+async fn ingest_m15_active_transfer_curve_and_current_file_progress(cx: &mut TestAppContext) {
+    let temp = std::env::temp_dir().join(format!(
+        "mt-test-ingest-m15-{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let _ = std::fs::create_dir_all(&temp);
+    let backend = Arc::new(FakeBackend::new());
+    let platform = PlatformBundle::fake(temp);
+    cx.update(|cx| {
+        mt_ui::init(cx);
+        bind_shell_keys(cx);
+        cx.set_global(build_test_app_state(backend, platform));
+        AppState::apply_appearance(cx);
+    });
+    let (handle, page) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1480.0), px(1000.0)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| IngestPage::new(window, cx)),
+            )
+        })
+        .await
+        .expect("打开收卡台测试窗口");
+    cx.run_until_parked();
+    let _ = cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("IngestActiveTransferPanel").is_none(),
+            "空闲时不显示实时传输面板"
+        );
+        page.update(cx, |p, cx| {
+            p.is_copying = true;
+            p.apply_ingest_event(IngestEvent::Scanned {
+                total_files: 1,
+                total_bytes: 1000,
+                skipped_xml: 0,
+                skipped_thumbnails: 0,
+                skipped_system: 0,
+            });
+            p.apply_ingest_event(IngestEvent::FileStarted {
+                index: 0,
+                relative_path: "DCIM/CLIP001.MP4".to_string(),
+                size: 1000,
+            });
+            p.apply_ingest_event(IngestEvent::FileProgress {
+                index: 0,
+                copied_bytes: 400,
+                total_bytes: 1000,
+                speed_mb_s: 80.0,
+            });
+            p.apply_ingest_event(IngestEvent::FileProgress {
+                index: 0,
+                copied_bytes: 600,
+                total_bytes: 1000,
+                speed_mb_s: 120.0,
+            });
+            cx.notify();
+        });
+        window.render_frame(cx);
+        let p = page.read(cx);
+        assert_eq!(p.speed_samples, vec![80.0, 120.0]);
+        assert_eq!(p.current_file_name, "CLIP001.MP4");
+        assert_eq!(p.current_file_path, "DCIM/CLIP001.MP4");
+        assert_eq!(p.current_file_copied, 600);
+        assert_eq!(p.current_file_total, 1000);
+        assert!((p.current_file_progress.unwrap_or(0.0) - 0.6).abs() < 0.001);
+        assert!(p.current_file_progress.is_some());
+        assert!(window.try_find("IngestActiveTransferPanel").is_some());
+        assert!(window.try_find("IngestSpeedChart").is_some());
+        assert!(window.try_find("IngestCurrentFileCard").is_some());
+    });
 }

@@ -79,33 +79,78 @@ impl Default for ParserAppOptions {
     }
 }
 
+/// 解析历史条目（与 WinUI `ParserHistoryEntry` 双向兼容）。
+///
+/// 序列化统一写 WinUI 字段名（`OriginalLink` / `MediaItems` / `ThumbnailUrl` /
+/// `LocalPath` / `DownloadStatus` 等 PascalCase），反序列化同时接受 camelCase 别名
+/// 与旧版 GPUI 的 `Link` / `Items` 键；未知字段通过 `extra` 原样保留，回写不丢。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct ParserHistoryEntry {
-    #[serde(default)]
+    #[serde(default, alias = "id")]
     pub id: String,
-    #[serde(default)]
+    #[serde(default, alias = "createdAt")]
     pub created_at: String,
-    #[serde(default)]
-    pub link: String,
-    #[serde(default)]
+    /// WinUI `OriginalLink`（旧 GPUI 写作 `Link`）。
+    #[serde(default, alias = "originalLink", alias = "link", alias = "Link")]
+    pub original_link: String,
+    #[serde(default, alias = "source")]
     pub source: String,
-    #[serde(default)]
+    #[serde(default, alias = "title")]
     pub title: String,
-    #[serde(default)]
+    #[serde(default, alias = "text")]
     pub text: String,
-    #[serde(default)]
+    #[serde(default, alias = "additionalInfo")]
     pub additional_info: String,
-    #[serde(default)]
+    #[serde(default, alias = "summary")]
     pub summary: String,
-    #[serde(default)]
+    #[serde(default, alias = "status")]
     pub status: String,
-    #[serde(default)]
+    #[serde(default, alias = "downloadStatus")]
+    pub download_status: String,
+    #[serde(default, alias = "localPath")]
+    pub local_path: String,
+    #[serde(default, alias = "thumbnailUrl")]
+    pub thumbnail_url: String,
+    #[serde(default, alias = "thumbnailCacheFile")]
     pub thumbnail_cache_file: String,
-    #[serde(default)]
+    #[serde(default, alias = "thumbnailPixelWidth")]
+    pub thumbnail_pixel_width: i32,
+    #[serde(default, alias = "thumbnailPixelHeight")]
+    pub thumbnail_pixel_height: i32,
+    #[serde(default, alias = "usedImageFallback")]
     pub used_image_fallback: bool,
-    #[serde(default)]
-    pub items: Vec<ParserMediaItem>,
+    /// WinUI `MediaItems`（旧 GPUI 写作 `Items`）。
+    #[serde(default, alias = "mediaItems", alias = "items", alias = "Items")]
+    pub media_items: Vec<ParserMediaItem>,
+    /// 保留未识别的 WinUI 字段，避免 GPUI 回写时清掉。
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+impl ParserHistoryEntry {
+    /// 条目是否带可重新解析的原始链接。
+    pub fn has_link(&self) -> bool {
+        !self.original_link.trim().is_empty()
+    }
+
+    /// 历史封面 URL：优先 WinUI `ThumbnailUrl`，其次素材缩略图与图片直链。
+    pub fn cover_url(&self) -> String {
+        if !self.thumbnail_url.trim().is_empty() {
+            return self.thumbnail_url.trim().to_string();
+        }
+        for item in &self.media_items {
+            if !item.thumbnail_url.trim().is_empty() {
+                return item.thumbnail_url.trim().to_string();
+            }
+        }
+        for item in &self.media_items {
+            if item.media_type == "图片" && !item.url.trim().is_empty() {
+                return item.url.trim().to_string();
+            }
+        }
+        String::new()
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -705,4 +750,197 @@ fn unique_download_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
         }
     }
     first
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mt_backend::FakeBackend;
+    use mt_platform::PlatformBundle;
+    use std::sync::Arc;
+
+    fn fresh_service(tag: &str) -> (AssetParserService, PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "mt-parser-svc-{tag}-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let _ = std::fs::create_dir_all(&root);
+        let platform = PlatformBundle::fake(root.clone());
+        let svc = AssetParserService::new(Arc::new(FakeBackend::new()), platform);
+        (svc, root)
+    }
+
+    #[test]
+    fn history_entry_reads_winui_keys_and_camel_case_aliases() {
+        let winui: ParserHistoryEntry = serde_json::from_value(json!({
+            "Id": "w1",
+            "CreatedAt": "2026-12-31T12:00:00+08:00",
+            "OriginalLink": "https://v.douyin.com/orig/",
+            "Source": "parse-video",
+            "Title": "WinUI",
+            "ThumbnailUrl": "https://cdn.example.com/cover.jpg",
+            "ThumbnailCacheFile": "cover.png",
+            "ThumbnailPixelWidth": 640,
+            "ThumbnailPixelHeight": 360,
+            "LocalPath": "D:/out/file.mp4",
+            "DownloadStatus": "Completed",
+            "MediaItems": [{
+                "Id": "m1",
+                "GroupKey": "g1",
+                "Name": "1080P",
+                "Url": "https://cdn.example.com/v.mp4",
+                "ThumbnailUrl": "https://cdn.example.com/t.jpg",
+                "Type": "视频",
+                "Quality": "1080p",
+                "Bitrate": "",
+                "Format": "mp4",
+                "Size": ""
+            }],
+            "FutureField": "keep-me"
+        }))
+        .expect("WinUI 历史应可反序列化");
+        assert_eq!(winui.original_link, "https://v.douyin.com/orig/");
+        assert_eq!(winui.media_items.len(), 1);
+        assert_eq!(winui.thumbnail_url, "https://cdn.example.com/cover.jpg");
+        assert_eq!(winui.local_path, "D:/out/file.mp4");
+        assert_eq!(winui.download_status, "Completed");
+        assert_eq!(winui.thumbnail_pixel_width, 640);
+        assert_eq!(winui.thumbnail_pixel_height, 360);
+        assert_eq!(
+            winui.extra.get("FutureField").and_then(|v| v.as_str()),
+            Some("keep-me")
+        );
+        assert_eq!(winui.cover_url(), "https://cdn.example.com/cover.jpg");
+
+        let alias: ParserHistoryEntry = serde_json::from_value(json!({
+            "id": "old",
+            "createdAt": "2026-12-30",
+            "originalLink": "https://v.douyin.com/camel/",
+            "thumbnailUrl": "https://cdn.example.com/camel.jpg",
+            "localPath": "",
+            "downloadStatus": "",
+            "mediaItems": []
+        }))
+        .expect("camelCase 别名应可反序列化");
+        assert_eq!(alias.original_link, "https://v.douyin.com/camel/");
+        assert_eq!(alias.thumbnail_url, "https://cdn.example.com/camel.jpg");
+
+        let legacy: ParserHistoryEntry = serde_json::from_value(json!({
+            "Id": "gpui-old",
+            "Link": "https://v.douyin.com/legacy/",
+            "Items": [{"Url": "https://cdn.example.com/x.jpg", "Type": "图片"}]
+        }))
+        .expect("旧版 GPUI 历史应可反序列化");
+        assert_eq!(legacy.original_link, "https://v.douyin.com/legacy/");
+        assert_eq!(legacy.media_items.len(), 1);
+        assert_eq!(legacy.cover_url(), "https://cdn.example.com/x.jpg");
+    }
+
+    #[test]
+    fn save_local_store_preserves_winui_fields_and_key_names() {
+        let (svc, root) = fresh_service("roundtrip");
+        let path = svc.platform.paths.parser_history_candidates()[0].clone();
+        std::fs::create_dir_all(path.parent().expect("history parent")).expect("创建历史目录");
+        let winui = json!({
+            "Options": { "DownloadDirectory": "D:/downloads", "ParseSource": "parse-video" },
+            "History": [{
+                "Id": "win-1",
+                "CreatedAt": "2026-12-31T12:00:00+08:00",
+                "OriginalLink": "https://v.douyin.com/winui/",
+                "Source": "parse-video",
+                "Title": "WinUI 历史",
+                "Text": "文案",
+                "Status": "解析完成",
+                "Summary": "完成",
+                "DownloadStatus": "Completed",
+                "LocalPath": "D:/out/video.mp4",
+                "ThumbnailUrl": "https://cdn.example.com/cover.jpg",
+                "ThumbnailCacheFile": "cover.png",
+                "ThumbnailPixelWidth": 640,
+                "ThumbnailPixelHeight": 360,
+                "MediaItems": [{
+                    "Id": "m1",
+                    "GroupKey": "g1",
+                    "Name": "1080P",
+                    "Url": "https://cdn.example.com/v.mp4",
+                    "ThumbnailUrl": "https://cdn.example.com/t.jpg",
+                    "Type": "视频",
+                    "Quality": "1080p",
+                    "Bitrate": "",
+                    "Format": "mp4",
+                    "Size": ""
+                }],
+                "UnknownWinUiField": 42
+            }]
+        });
+        std::fs::write(
+            &path,
+            serde_json::to_string_pretty(&winui).expect("serialize fixture"),
+        )
+        .expect("写入 WinUI 历史夹具");
+
+        let mut data = svc.load_local_store();
+        assert_eq!(data.history.len(), 1);
+        assert_eq!(data.history[0].original_link, "https://v.douyin.com/winui/");
+        assert_eq!(data.history[0].media_items.len(), 1);
+        assert_eq!(
+            data.history[0].thumbnail_url,
+            "https://cdn.example.com/cover.jpg"
+        );
+        let mut added = ParserHistoryEntry {
+            id: "gpui-1".to_string(),
+            original_link: "https://v.douyin.com/gpui/".to_string(),
+            ..Default::default()
+        };
+        added.media_items.push(ParserMediaItem {
+            url: "https://cdn.example.com/new.mp4".to_string(),
+            media_type: "视频".to_string(),
+            ..Default::default()
+        });
+        data.history.push(added);
+        svc.save_local_store(&data).expect("保存历史");
+
+        let persisted = std::fs::read_to_string(&path).expect("读取回写历史");
+        let raw: serde_json::Value = serde_json::from_str(&persisted).expect("解析回写历史 JSON");
+        let entries = raw["History"].as_array().expect("History 数组");
+        let preserved = &entries[0];
+        assert_eq!(
+            preserved.get("OriginalLink").and_then(|v| v.as_str()),
+            Some("https://v.douyin.com/winui/")
+        );
+        assert_eq!(
+            preserved.get("ThumbnailUrl").and_then(|v| v.as_str()),
+            Some("https://cdn.example.com/cover.jpg")
+        );
+        assert_eq!(
+            preserved.get("LocalPath").and_then(|v| v.as_str()),
+            Some("D:/out/video.mp4")
+        );
+        assert_eq!(
+            preserved.get("DownloadStatus").and_then(|v| v.as_str()),
+            Some("Completed")
+        );
+        assert_eq!(
+            preserved.get("UnknownWinUiField").and_then(|v| v.as_i64()),
+            Some(42)
+        );
+        assert_eq!(preserved["MediaItems"].as_array().map(Vec::len), Some(1));
+        assert!(preserved.get("Link").is_none(), "不得改写为旧 Link 键");
+        assert!(preserved.get("Items").is_none(), "不得改写为旧 Items 键");
+        let created = &entries[1];
+        assert_eq!(
+            created.get("OriginalLink").and_then(|v| v.as_str()),
+            Some("https://v.douyin.com/gpui/")
+        );
+        assert_eq!(created["MediaItems"].as_array().map(Vec::len), Some(1));
+
+        let reloaded = svc.load_local_store();
+        assert_eq!(reloaded.history[0].local_path, "D:/out/video.mp4");
+        assert_eq!(reloaded.history[0].download_status, "Completed");
+        assert_eq!(
+            reloaded.history[0].thumbnail_url,
+            "https://cdn.example.com/cover.jpg"
+        );
+        let _ = root;
+    }
 }

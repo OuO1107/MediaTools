@@ -52,6 +52,43 @@ fn compute_image_rect(
     (x, y, draw_w, draw_h)
 }
 
+const SIDE_BY_SIDE_PAD: f32 = 8.0;
+const SIDE_BY_SIDE_GAP: f32 = 8.0;
+
+/// 左右并排两栏的几何：返回 `(左栏起点 x, 右栏起点 x, 栏宽, 栏高)`。
+fn side_by_side_pane_geometry(stage_w: f32, stage_h: f32) -> (f32, f32, f32, f32) {
+    let pane_w = ((stage_w - SIDE_BY_SIDE_PAD * 2.0 - SIDE_BY_SIDE_GAP) * 0.5).max(1.0);
+    let pane_h = (stage_h - SIDE_BY_SIDE_PAD * 2.0).max(1.0);
+    (
+        SIDE_BY_SIDE_PAD,
+        SIDE_BY_SIDE_PAD + pane_w + SIDE_BY_SIDE_GAP,
+        pane_w,
+        pane_h,
+    )
+}
+
+/// 把舞台局部坐标换算为缩放锚点坐标与缩放视口尺寸：
+/// 左右并排模式用光标所在栏的局部坐标与栏宽高，其余模式用整个舞台。
+fn zoom_anchor_for_mode(
+    mode: MediaCompareMode,
+    local_x: f32,
+    local_y: f32,
+    stage_w: f32,
+    stage_h: f32,
+) -> (f32, f32, f32, f32) {
+    if mode != MediaCompareMode::SideBySide {
+        return (local_x, local_y, stage_w, stage_h);
+    }
+    let (left_x, right_x, pane_w, pane_h) = side_by_side_pane_geometry(stage_w, stage_h);
+    let pane_local_x = if local_x >= right_x {
+        local_x - right_x
+    } else {
+        local_x - left_x
+    };
+    let pane_local_y = local_y - SIDE_BY_SIDE_PAD;
+    (pane_local_x, pane_local_y, pane_w, pane_h)
+}
+
 fn ratio_at(
     window_x: f32,
     bounds: gpui_kit::Bounds<gpui_kit::Pixels>,
@@ -123,6 +160,14 @@ pub(super) fn render_lut_stage(
         cx,
         |_, _| StageDrag::None,
     );
+    let measured_redraw = window
+        .use_keyed_state(
+            ElementId::NamedChild(state_id.clone().into(), "measured-redraw".into()),
+            cx,
+            |_, _| Rc::new(Cell::new(false)),
+        )
+        .read(cx)
+        .clone();
 
     let bounds_writer = bounds_cell.clone();
     let probe = canvas(
@@ -145,6 +190,11 @@ pub(super) fn render_lut_stage(
     let stage_w = f32::from(bounds.size.width);
     let stage_h = f32::from(bounds.size.height);
     let measured = stage_w > 2.0 && stage_h > 2.0;
+    // L1：首帧 bounds 尚未测得时主动补一次重绘，不等下一次交互。
+    if !measured && has_media && !measured_redraw.get() {
+        measured_redraw.set(true);
+        cx.notify();
+    }
     let rect_now = compute_image_rect(stage_w, stage_h, image_size, fit_mode, zoom, pan_x, pan_y);
 
     let mut stage = div()
@@ -219,7 +269,9 @@ pub(super) fn render_lut_stage(
             let local_x = f32::from(ev.position.x - b.left());
             let local_y = f32::from(ev.position.y - b.top());
             let factor = 1.15f32.powf(-(delta.clamp(-4.0, 4.0)));
-            this.zoom_preview_at(local_x, local_y, factor, sw, sh);
+            let (anchor_x, anchor_y, view_w, view_h) =
+                zoom_anchor_for_mode(effective_mode, local_x, local_y, sw, sh);
+            this.zoom_preview_at(anchor_x, anchor_y, factor, view_w, view_h);
             window.prevent_default();
             cx.stop_propagation();
             cx.notify();
@@ -430,10 +482,9 @@ pub(super) fn render_lut_stage(
         MediaCompareMode::SideBySide => {
             let left_img = original.clone();
             let right_img = preview.clone().or_else(|| original.clone());
-            let gap = 8.0f32;
-            let pad = 8.0f32;
-            let pane_w = ((stage_w - pad * 2.0 - gap) * 0.5).max(1.0);
-            let pane_h = (stage_h - pad * 2.0).max(1.0);
+            let gap = SIDE_BY_SIDE_GAP;
+            let pad = SIDE_BY_SIDE_PAD;
+            let (_, _, pane_w, pane_h) = side_by_side_pane_geometry(stage_w, stage_h);
             let make_pane = |pic: Option<Arc<RenderImage>>, label: &'static str| {
                 let mut pane = div()
                     .relative()
@@ -520,4 +571,104 @@ pub(super) fn render_lut_stage(
 
     let _ = drag_state.read(cx);
     stage
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compute_image_rect_fit_zoom_and_pan_math() {
+        // 100x50 图像放进 200x100 舞台：Fit 基准缩放 2x。
+        let (x, y, w, h) = compute_image_rect(
+            200.0,
+            100.0,
+            Some((100, 50)),
+            MediaFitMode::Fit,
+            1.0,
+            0.0,
+            0.0,
+        );
+        assert!((x - 0.0).abs() < 0.001);
+        assert!((y - 0.0).abs() < 0.001);
+        assert!((w - 200.0).abs() < 0.001);
+        assert!((h - 100.0).abs() < 0.001);
+
+        // zoom=2：400x200，居中偏移 (-100, -50)，再加 pan (10, -6)。
+        let (x, y, w, h) = compute_image_rect(
+            200.0,
+            100.0,
+            Some((100, 50)),
+            MediaFitMode::Fit,
+            2.0,
+            10.0,
+            -6.0,
+        );
+        assert!((x - (-90.0)).abs() < 0.001);
+        assert!((y - (-56.0)).abs() < 0.001);
+        assert!((w - 400.0).abs() < 0.001);
+        assert!((h - 200.0).abs() < 0.001);
+
+        // ActualSize：1:1 像素，居中 (50, 25)。
+        let (x, y, w, h) = compute_image_rect(
+            200.0,
+            100.0,
+            Some((100, 50)),
+            MediaFitMode::ActualSize,
+            1.0,
+            0.0,
+            0.0,
+        );
+        assert!((x - 50.0).abs() < 0.001);
+        assert!((y - 25.0).abs() < 0.001);
+        assert!((w - 100.0).abs() < 0.001);
+        assert!((h - 50.0).abs() < 0.001);
+
+        // 无尺寸时不除以零：占满舞台。
+        let (_, _, w, h) = compute_image_rect(200.0, 100.0, None, MediaFitMode::Fit, 4.0, 0.0, 0.0);
+        assert_eq!((w, h), (200.0, 100.0));
+    }
+
+    #[test]
+    fn zoom_anchor_uses_current_pane_in_side_by_side() {
+        // 816x416 舞台：pad 8、gap 8 => 两栏各 396x400，左栏 x=8，右栏 x=412。
+        let (left_x, right_x, pane_w, pane_h) = side_by_side_pane_geometry(816.0, 416.0);
+        assert!((left_x - 8.0).abs() < 0.001);
+        assert!((right_x - 412.0).abs() < 0.001);
+        assert!((pane_w - 396.0).abs() < 0.001);
+        assert!((pane_h - 400.0).abs() < 0.001);
+
+        // 右栏内局部 (100, 50) => 舞台坐标 (512, 58)，锚点按右栏局部坐标与栏宽高。
+        let (ax, ay, vw, vh) =
+            zoom_anchor_for_mode(MediaCompareMode::SideBySide, 512.0, 58.0, 816.0, 416.0);
+        assert!((ax - 100.0).abs() < 0.001);
+        assert!((ay - 50.0).abs() < 0.001);
+        assert!((vw - 396.0).abs() < 0.001);
+        assert!((vh - 400.0).abs() < 0.001);
+
+        // 左栏内同一栏局部坐标 (100, 50) => 舞台 (108, 58)。
+        let (ax, ay, vw, vh) =
+            zoom_anchor_for_mode(MediaCompareMode::SideBySide, 108.0, 58.0, 816.0, 416.0);
+        assert!((ax - 100.0).abs() < 0.001);
+        assert!((ay - 50.0).abs() < 0.001);
+        assert!((vw - 396.0).abs() < 0.001);
+        assert!((vh - 400.0).abs() < 0.001);
+
+        // 其它模式仍使用整个舞台尺寸。
+        let (ax, ay, vw, vh) =
+            zoom_anchor_for_mode(MediaCompareMode::Wipe, 108.0, 58.0, 816.0, 416.0);
+        assert_eq!((ax, ay, vw, vh), (108.0, 58.0, 816.0, 416.0));
+    }
+
+    #[test]
+    fn ratio_at_is_stage_relative_and_clamped() {
+        let bounds = gpui_kit::Bounds::new(
+            gpui_kit::point(px(100.0), px(20.0)),
+            gpui_kit::size(px(400.0), px(300.0)),
+        );
+        let rect = (50.0, 0.0, 300.0, 300.0);
+        assert!((ratio_at(100.0 + 50.0 + 150.0, bounds, rect) - 0.5).abs() < 0.001);
+        assert_eq!(ratio_at(0.0, bounds, rect), 0.05);
+        assert_eq!(ratio_at(9999.0, bounds, rect), 0.95);
+    }
 }

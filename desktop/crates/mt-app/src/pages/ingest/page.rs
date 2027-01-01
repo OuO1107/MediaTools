@@ -49,6 +49,14 @@ pub struct IngestPage {
     pub verify_progress: Option<f32>,
     pub current_speed_mb_s: f64,
     pub peak_speed_mb_s: f64,
+    /// M15：实时速率采样（MB/s，最多 60 点）与当前文件进度。
+    pub speed_samples: Vec<f64>,
+    pub current_file_index: Option<usize>,
+    pub current_file_name: String,
+    pub current_file_path: String,
+    pub current_file_copied: u64,
+    pub current_file_total: u64,
+    pub current_file_progress: Option<f32>,
     pub verified_count: usize,
     pub verified_failed_count: usize,
     pub total_files: usize,
@@ -105,6 +113,13 @@ impl IngestPage {
             verify_progress: None,
             current_speed_mb_s: 0.0,
             peak_speed_mb_s: 0.0,
+            speed_samples: Vec::new(),
+            current_file_index: None,
+            current_file_name: String::new(),
+            current_file_path: String::new(),
+            current_file_copied: 0,
+            current_file_total: 0,
+            current_file_progress: None,
             verified_count: 0,
             verified_failed_count: 0,
             total_files: 0,
@@ -142,6 +157,14 @@ impl IngestPage {
         let m = if mp < 10 { mp + 3 } else { mp - 9 };
         let year = y + if m <= 2 { 1 } else { 0 };
         (year as i32, m as u32, d as u32)
+    }
+
+    fn file_name_of(relative_path: &str) -> String {
+        Path::new(relative_path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(relative_path)
+            .to_string()
     }
 
     pub fn format_bytes(bytes: u64) -> String {
@@ -347,6 +370,13 @@ impl IngestPage {
         self.verified_failed_count = 0;
         self.current_speed_mb_s = 0.0;
         self.peak_speed_mb_s = 0.0;
+        self.speed_samples.clear();
+        self.current_file_index = None;
+        self.current_file_name.clear();
+        self.current_file_path.clear();
+        self.current_file_copied = 0;
+        self.current_file_total = 0;
+        self.current_file_progress = None;
         self.copied_bytes = 0;
         self.rows.clear();
         self.last_summary = None;
@@ -452,7 +482,7 @@ impl IngestPage {
         self.bg_task = Some(bg_task);
     }
 
-    fn apply_ingest_event(&mut self, ev: IngestEvent) {
+    pub fn apply_ingest_event(&mut self, ev: IngestEvent) {
         match ev {
             IngestEvent::Phase(p) => self.phase_text = p,
             IngestEvent::Scanned {
@@ -478,27 +508,56 @@ impl IngestPage {
                     self.rows.resize_with(index + 1, IngestFileRow::default);
                 }
                 let r = &mut self.rows[index];
-                r.relative_path = relative_path;
+                r.relative_path = relative_path.clone();
                 r.source_size = size;
                 r.state = "Copying".to_string();
+                self.current_file_index = Some(index);
+                self.current_file_name = Self::file_name_of(&relative_path);
+                self.current_file_path = relative_path;
+                self.current_file_copied = 0;
+                self.current_file_total = size;
+                self.current_file_progress = (size > 0).then_some(0.0);
             }
             IngestEvent::FileProgress {
                 index,
                 copied_bytes,
+                total_bytes,
                 speed_mb_s,
-                ..
             } => {
                 if let Some(r) = self.rows.get_mut(index) {
                     r.copied_bytes = copied_bytes;
                 }
                 self.current_speed_mb_s = speed_mb_s;
                 self.peak_speed_mb_s = self.peak_speed_mb_s.max(speed_mb_s);
+                if speed_mb_s.is_finite() && speed_mb_s >= 0.0 {
+                    self.speed_samples.push(speed_mb_s);
+                    if self.speed_samples.len() > 60 {
+                        let overflow = self.speed_samples.len() - 60;
+                        self.speed_samples.drain(0..overflow);
+                    }
+                }
                 let done: u64 = self.rows.iter().map(|r| r.copied_bytes).sum();
                 self.copied_bytes = done;
                 if self.total_bytes > 0 {
                     self.copy_progress =
                         Some((done as f32 / self.total_bytes as f32).clamp(0.0, 1.0));
                 }
+                if let Some(row) = self.rows.get(index)
+                    && self.current_file_index != Some(index)
+                {
+                    self.current_file_index = Some(index);
+                    self.current_file_name = Self::file_name_of(&row.relative_path);
+                    self.current_file_path = row.relative_path.clone();
+                }
+                let total = if total_bytes > 0 {
+                    total_bytes
+                } else {
+                    self.rows.get(index).map(|r| r.source_size).unwrap_or(0)
+                };
+                self.current_file_copied = copied_bytes;
+                self.current_file_total = total;
+                self.current_file_progress =
+                    (total > 0).then(|| (copied_bytes as f32 / total as f32).clamp(0.0, 1.0));
             }
             IngestEvent::FileDone {
                 index,
@@ -508,8 +567,26 @@ impl IngestPage {
             } => {
                 if let Some(r) = self.rows.get_mut(index) {
                     r.copied_bytes = copied_bytes;
-                    r.state = state;
+                    r.state = state.clone();
                     r.error = error;
+                }
+                if self.current_file_index == Some(index)
+                    && let Some(r) = self.rows.get(index)
+                {
+                    self.current_file_name = Self::file_name_of(&r.relative_path);
+                    self.current_file_path = r.relative_path.clone();
+                    self.current_file_copied = r.copied_bytes.max(copied_bytes);
+                    self.current_file_total = r.source_size;
+                    if r.source_size == 0 {
+                        self.current_file_progress = None;
+                    } else if state == "Copied" || state == "Verified" || state == "Skipped" {
+                        self.current_file_progress = Some(1.0);
+                    } else {
+                        self.current_file_progress = Some(
+                            (self.current_file_copied as f32 / r.source_size as f32)
+                                .clamp(0.0, 1.0),
+                        );
+                    }
                 }
                 let done: u64 = self.rows.iter().map(|r| r.copied_bytes).sum();
                 self.copied_bytes = done;
@@ -551,6 +628,13 @@ impl IngestPage {
         self.is_verifying = true;
         self.verify_progress = Some(0.0);
         self.phase_text = "SHA-256 校验中".to_string();
+        self.speed_samples.clear();
+        self.current_file_index = None;
+        self.current_file_name.clear();
+        self.current_file_path.clear();
+        self.current_file_copied = 0;
+        self.current_file_total = 0;
+        self.current_file_progress = None;
         cx.notify();
 
         let mut rows_bg = self.rows.clone();
