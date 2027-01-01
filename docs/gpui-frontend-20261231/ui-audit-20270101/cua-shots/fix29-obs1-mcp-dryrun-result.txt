@@ -1,0 +1,1 @@
+MCP sort_media dryRun (new exe fix29): ok=true dryRun=true manifestPath="" undoRecordPath="" message=已扫描 11 项
